@@ -424,3 +424,9 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Better Saves specific ignores
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store

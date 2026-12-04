@@ -1,0 +1,9 @@
+* text=auto eol=crlf
+
+*.lua text eol=lf
+*.info text eol=lf
+*.txt text eol=lf
+
+*.cmd text eol=crlf
+
+*.png binary

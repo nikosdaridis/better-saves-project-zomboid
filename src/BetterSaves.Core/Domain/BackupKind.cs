@@ -47,7 +47,7 @@ public enum SaveCompleteness
     Live,
 
     /// <summary>
-    /// The files hold only the player, chunks and world meta the game hot-saved by itself.
+    /// The files hold only the player, chunks and world meta the game writes as it runs.
     /// </summary>
     HotSave,
 

@@ -18,7 +18,7 @@ public enum BackupStep
     AskModToSave,
 
     /// <summary>
-    /// Copy what the game has hot-saved, without asking the mod.
+    /// Copy what the game has written as it runs, without asking the mod.
     /// </summary>
     CaptureHot,
 
@@ -100,7 +100,7 @@ public sealed record SaveSituation
     public required bool HasUnbackedGameSave { get; init; }
 
     /// <summary>
-    /// Whether the mod says the moment suits the game's second-long full save, such as a pause or a sleep.
+    /// Whether the mod says the moment suits a full save, such as a pause or a sleep.
     /// </summary>
     public required bool IsFullSaveWelcome { get; init; }
 

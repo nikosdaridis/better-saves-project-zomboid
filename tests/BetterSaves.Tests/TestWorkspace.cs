@@ -1,5 +1,9 @@
+using System.IO.Compression;
+using BetterSaves.Capture;
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
+using BetterSaves.Infrastructure;
+using BetterSaves.Storage;
 
 namespace BetterSaves.Tests;
 
@@ -21,6 +25,7 @@ internal sealed class TestWorkspace : IDisposable
         Options = (options ?? new BetterSavesOptions()) with { ZomboidUserPath = Path.Combine(RootPath, ZOMBOID_DIRECTORY_NAME) };
         Paths = BetterSavesPaths.Resolve(HomePath, Options);
         Identity = new SaveIdentity(GAME_MODE, SAVE_NAME);
+        Repository = new BackupRepository(Paths, Options, NullLog.Instance, TimeProvider.System);
 
         Directory.CreateDirectory(HomePath);
         Directory.CreateDirectory(SaveDirectoryPath);
@@ -35,6 +40,8 @@ internal sealed class TestWorkspace : IDisposable
     public BetterSavesPaths Paths { get; }
 
     public SaveIdentity Identity { get; }
+
+    public BackupRepository Repository { get; }
 
     public string SaveDirectoryPath => Paths.GetSaveDirectoryPath(Identity);
 
@@ -75,6 +82,14 @@ internal sealed class TestWorkspace : IDisposable
         {
             File.SetLastWriteTimeUtc(filePath, longAgoUtc);
         }
+    }
+
+    public static void RemoveIndexFromBackup(string backupFilePath)
+    {
+        using ZipArchive archive = ZipFile.Open(backupFilePath, ZipArchiveMode.Update);
+        ZipArchiveEntry? indexEntry = archive.GetEntry(ArchiveIndex.ARCHIVE_ENTRY_NAME);
+        Assert.NotNull(indexEntry);
+        indexEntry.Delete();
     }
 
     public static Dictionary<string, byte[]> ReadTree(string directoryPath)

@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/logo.png" alt="Better Saves logo" width="200"></p>
+
 # Better Saves for Project Zomboid
 
 Automatic save backups and in-game restore for Project Zomboid (Build 42).
@@ -15,7 +17,7 @@ Automatic save backups and in-game restore for Project Zomboid (Build 42).
 - **Plain zip files.** A backup can be opened and restored by hand.
 
 A mod cannot copy files, so the copying is done by a small helper program for Windows that the mod helps you set up
-once. Windows, Build 42, singleplayer saves.|
+once. Windows, Build 42, singleplayer saves.
 
 ## Licence
 

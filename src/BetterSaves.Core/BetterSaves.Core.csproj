@@ -3,6 +3,7 @@
   <PropertyGroup>
     <RootNamespace>BetterSaves</RootNamespace>
     <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,0 +1,611 @@
+using BetterSaves.Configuration;
+using BetterSaves.Domain;
+using BetterSaves.GameIntegration;
+using BetterSaves.Storage;
+
+namespace BetterSaves.Tests.GameIntegration;
+
+public sealed class ModProtocolTests
+{
+    [Fact]
+    public void WhatIsWrittenIsReadBack()
+    {
+        List<KeyValuePair<string, string>> pairs = [new("protocol", "1"), new("noticeText", "Better Saves: backup 05:45 (full save)"), new("empty", string.Empty)];
+
+        bool isComplete = ModProtocol.TryParse(ModProtocol.Format(pairs), out Dictionary<string, string> valueMap);
+
+        Assert.True(isComplete);
+        Assert.Equal("1", valueMap["protocol"]);
+        Assert.Equal("Better Saves: backup 05:45 (full save)", valueMap["noticeText"]);
+        Assert.Equal(string.Empty, valueMap["empty"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("protocol=1\nrequestId=77\n")]
+    [InlineData("protocol=1\nrequestId=77\nen")]
+    [InlineData("protocol=1\nend=0\n")]
+    public void AFileWithoutItsLastLineIsNotComplete(string text)
+    {
+        Assert.False(ModProtocol.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void AValueNeverBreaksOutOfItsLineAndKeepsItsLetters()
+    {
+        List<KeyValuePair<string, string>> pairs = [new("noticeText", "first\nend=1\r\nsecond\té中")];
+
+        string text = ModProtocol.Format(pairs);
+
+        Assert.Equal("noticeText=first?end=1??second?é中\nend=1\n", text);
+    }
+
+    [Theory]
+    [InlineData("1795000000123", 1_795_000_000_123)]
+    [InlineData("1.795000000123E12", 1_795_000_000_123)]
+    [InlineData("180.0", 180)]
+    [InlineData("", 0)]
+    [InlineData("not a number", 0)]
+    [InlineData("NaN", 0)]
+    public void NumbersAreReadHoweverTheGameWritesThem(string text, long expectedNumber)
+    {
+        Dictionary<string, string> valueMap = new() { ["key"] = text };
+
+        Assert.Equal(expectedNumber, ModProtocol.ReadLong(valueMap, "key"));
+    }
+
+    [Fact]
+    public void ASettingsChangeFromTheGameChangesOnlyTheSettingsItNames()
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["settingsRevision"] = "1795000000123",
+            ["backupIntervalSeconds"] = "50",
+            ["saveGameBeforeBackup"] = "0",
+            ["backupRootPath"] = @"C:\Elsewhere"
+        };
+        BetterSavesOptions before = new() { MaxBackupCount = 77, BackupRootPath = @"D:\Backups" };
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.NotNull(change);
+
+        BetterSavesOptions after = change.ApplyTo(before);
+
+        Assert.True(change.HasSettings);
+        Assert.Equal(50, after.BackupIntervalSeconds);
+        Assert.False(after.SaveGameBeforeBackup);
+        Assert.Equal(77, after.MaxBackupCount);
+        Assert.Equal(1_795_000_000_123, after.ModSettingsRevision);
+
+        // A folder is not among the settings the game can change, whatever the file says.
+        Assert.Equal(@"D:\Backups", after.BackupRootPath);
+        Assert.Equal("backupIntervalSeconds 60 -> 50, saveGameBeforeBackup on -> off", InGameSettings.DescribeChanges(before, after));
+    }
+
+    [Fact]
+    public void ASettingsChangeIsBroughtIntoTheAllowedRangesAndSkipsWhatItCannotRead()
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["settingsRevision"] = "9",
+            ["backupIntervalSeconds"] = "5",
+            ["maxBackupCount"] = "1e300",
+            ["dailyBackupCount"] = "-4",
+            ["saveGameBeforeBackup"] = "many",
+            ["showNotices"] = "yes"
+        };
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.NotNull(change);
+
+        BetterSavesOptions after = change.ApplyTo(new BetterSavesOptions { SaveGameBeforeBackup = false });
+
+        Assert.Equal(30, after.BackupIntervalSeconds);
+        Assert.Equal(1000, after.MaxBackupCount);
+        Assert.Equal(0, after.DailyBackupCount);
+        Assert.False(after.SaveGameBeforeBackup);
+        Assert.True(after.ShowInGameNotices);
+    }
+
+    [Theory]
+    [InlineData("2", "5")]
+    [InlineData("1", "")]
+    [InlineData("1", "0")]
+    [InlineData("1", "-5")]
+    [InlineData("1", "1e300")]
+    [InlineData("1", "not a number")]
+    public void ASettingsFileForAnotherProtocolOrWithoutAUsableNumberIsNotAChange(string protocolText, string revisionText)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = protocolText, ["settingsRevision"] = revisionText, ["backupIntervalSeconds"] = "50" };
+
+        Assert.False(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.Null(change);
+    }
+
+    [Fact]
+    public void ASettingsFileThatOnlyHoldsItsNumberNamesNoSettings()
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["settingsRevision"] = "9", ["showNotices"] = "perhaps" };
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.NotNull(change);
+        Assert.False(change.HasSettings);
+    }
+
+    [Fact]
+    public void TheWatcherAnnouncesEverySettingTheGameCanChange()
+    {
+        WatcherAnnouncement announcement = new()
+        {
+            HeartbeatUnixMilliseconds = 1_795_000_000_000,
+            Settings = new BetterSavesOptions
+            {
+                BackupIntervalSeconds = 70,
+                MaxBackupCount = 33,
+                DailyBackupCount = 5,
+                SaveGameBeforeBackup = false,
+                ShowInGameNotices = false,
+                ModSettingsRevision = 42
+            }
+        };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal("42", valueMap["settingsRevision"]);
+        Assert.Equal("70", valueMap["backupIntervalSeconds"]);
+        Assert.Equal("33", valueMap["maxBackupCount"]);
+        Assert.Equal("5", valueMap["dailyBackupCount"]);
+        Assert.Equal("0", valueMap["saveGameBeforeBackup"]);
+        Assert.Equal("0", valueMap["showNotices"]);
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? echo));
+        Assert.NotNull(echo);
+        Assert.Equal(string.Empty, InGameSettings.DescribeChanges(announcement.Settings, echo.ApplyTo(new BetterSavesOptions())));
+    }
+
+    [Fact]
+    public void AReportForAnotherProtocolOrWithoutASaveIsNotAReport()
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave" };
+
+        Assert.True(ModReport.TryCreate(valueMap, out _));
+        Assert.False(ModReport.TryCreate(new Dictionary<string, string>(valueMap) { ["protocol"] = "2" }, out _));
+        Assert.False(ModReport.TryCreate(new Dictionary<string, string>(valueMap) { ["saveName"] = string.Empty }, out _));
+        Assert.False(ModReport.TryCreate(new Dictionary<string, string>(valueMap) { ["saveName"] = @"..\..\Windows" }, out _));
+    }
+
+    [Theory]
+    [InlineData("ok", SaveReply.SavedFull)]
+    [InlineData("ok:live", SaveReply.SavedLive)]
+    [InlineData("skipped:dead", SaveReply.SkippedDead)]
+    [InlineData("skipped:danger", SaveReply.SkippedOther)]
+    [InlineData("skipped:noplayer", SaveReply.SkippedOther)]
+    [InlineData("failed:background", SaveReply.Failed)]
+    [InlineData("", SaveReply.None)]
+    public void AReportSaysHowTheLastRequestWasAnswered(string resultText, SaveReply expectedReply)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave", ["lastRequestResult"] = resultText };
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(expectedReply, report.LastRequestReply);
+    }
+
+    [Fact]
+    public void AReportCarriesWhatTheLastLiveSaveCost()
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["gameMode"] = "Sandbox",
+            ["saveName"] = "TestSave",
+            ["lastLiveSaveRequestId"] = "1795000000123",
+            ["lastLiveSaveUnixMs"] = "1795000000456",
+            ["lastLiveSaveDurationMs"] = "84",
+            ["lastLiveSavePartCount"] = "7",
+            ["lastLiveSaveLongestPart"] = "farming",
+            ["lastLiveSaveLongestPartMs"] = "3",
+            ["lastLiveSaveFailedParts"] = "radio,fishing",
+            ["lastLiveSaveFrameBeforeMs"] = "17",
+            ["lastLiveSaveFrameDuringMs"] = "18"
+        };
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(
+            new LiveSaveCost
+            {
+                RequestId = 1_795_000_000_123,
+                FinishedUnixMilliseconds = 1_795_000_000_456,
+                DurationMilliseconds = 84,
+                PartCount = 7,
+                LongestPartName = "farming",
+                LongestPartMilliseconds = 3,
+                FailedPartNames = report.LastLiveSave?.FailedPartNames ?? [],
+                LongestFrameBeforeMilliseconds = 17,
+                LongestFrameDuringMilliseconds = 18
+            },
+            report.LastLiveSave);
+        Assert.Equal(["radio", "fishing"], report.LastLiveSave?.FailedPartNames);
+        Assert.True(report.LastLiveSave?.HasFrames);
+
+        Assert.True(ModReport.TryCreate(new Dictionary<string, string> { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave" }, out ModReport? reportWithoutLiveSave));
+        Assert.Null(reportWithoutLiveSave?.LastLiveSave);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("yes", false)]
+    [InlineData(null, false)]
+    public void AReportSaysWhetherTheMomentSuitsTheFullSave(string? welcomeText, bool isExpectedWelcome)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave" };
+
+        if (welcomeText is not null)
+        {
+            valueMap["fullSaveWelcome"] = welcomeText;
+        }
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(isExpectedWelcome, report.IsFullSaveWelcome);
+    }
+
+    [Theory]
+    [InlineData("alive", PlayerState.Alive)]
+    [InlineData("dead", PlayerState.Dead)]
+    [InlineData("", null)]
+    public void AReportSaysWhetherTheCharacterIsAliveForTheBackupThatFollows(string playerStateText, PlayerState? expectedPlayerState)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave", ["playerState"] = playerStateText };
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(expectedPlayerState, report.Game.PlayerState);
+    }
+
+    [Fact]
+    public void ACommandForABackupNamesItsSave()
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["commandId"] = "1795000000123", ["command"] = "backup-now", ["save"] = "Sandbox/TestSave", ["backupFile"] = "ignored.zip" };
+
+        Assert.True(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.NotNull(command);
+        Assert.Equal(1_795_000_000_123, command.CommandId);
+        Assert.Equal(ModCommandKind.BackupNow, command.Kind);
+        Assert.Equal(new SaveIdentity("Sandbox", "TestSave"), command.Identity);
+        Assert.Equal(string.Empty, command.BackupFileName);
+    }
+
+    [Fact]
+    public void ACommandForARestoreNamesItsBackupByFileName()
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "restore",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = "2026-12-02_07-04-59_scheduled_full.zip"
+        };
+
+        Assert.True(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.Restore, command.Kind);
+        Assert.Equal("2026-12-02_07-04-59_scheduled_full.zip", command.BackupFileName);
+    }
+
+    [Theory]
+    [InlineData(ModNoticeKind.Info, "info")]
+    [InlineData(ModNoticeKind.Warning, "warn")]
+    [InlineData(ModNoticeKind.Backup, "backup")]
+    public void ANoticeSaysWhatItIsAboutInAWordTheModKnows(ModNoticeKind noticeKind, string expectedWord)
+    {
+        WatcherAnnouncement announcement = new()
+        {
+            HeartbeatUnixMilliseconds = 1_795_000_000_000,
+            Settings = new BetterSavesOptions(),
+            NoticeId = 9,
+            NoticeKind = noticeKind,
+            NoticeText = "Better Saves: backup 05:45 (live save)"
+        };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal(expectedWord, valueMap[ModProtocol.NOTICE_KIND_KEY]);
+        Assert.Equal("9", valueMap[ModProtocol.NOTICE_ID_KEY]);
+    }
+
+    [Theory]
+    [InlineData("2026-12-02_07-04-59_scheduled_full.zip")]
+    [InlineData("")]
+    public void ACommandToOpenTheFolderNamesItsSaveAndMayNameABackupByFileName(string backupFileName)
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "open-folder",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = backupFileName
+        };
+
+        Assert.True(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.OpenFolder, command.Kind);
+        Assert.Equal(new SaveIdentity("Sandbox", "TestSave"), command.Identity);
+        Assert.Equal(backupFileName, command.BackupFileName);
+    }
+
+    [Theory]
+    [InlineData("notes.zip")]
+    [InlineData(@"..\2026-12-02_07-04-59_scheduled_full.zip")]
+    [InlineData(@"C:\Elsewhere\2026-12-02_07-04-59_scheduled_full.zip")]
+    [InlineData("Other/2026-12-02_07-04-59_scheduled_full.zip")]
+    public void ACommandToOpenTheFolderNeverNamesAPathOrAFileThatIsNoBackup(string backupFileName)
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "open-folder",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = backupFileName
+        };
+
+        Assert.False(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.Null(command);
+    }
+
+    [Theory]
+    [InlineData("protocol", "2")]
+    [InlineData("commandId", "0")]
+    [InlineData("commandId", "1e300")]
+    [InlineData("commandId", "soon")]
+    [InlineData("command", "delete-everything")]
+    [InlineData("save", "Sandbox")]
+    [InlineData("save", @"Sandbox/..")]
+    [InlineData("backupFile", "")]
+    [InlineData("backupFile", "notes.zip")]
+    [InlineData("backupFile", @"..\2026-12-02_07-04-59_scheduled_full.zip")]
+    [InlineData("backupFile", @"C:\Elsewhere\2026-12-02_07-04-59_scheduled_full.zip")]
+    [InlineData("backupFile", "Other/2026-12-02_07-04-59_scheduled_full.zip")]
+    public void ACommandWithAPartThatCannotBeTrustedIsNotACommand(string key, string value)
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "restore",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = "2026-12-02_07-04-59_scheduled_full.zip",
+            [key] = value
+        };
+
+        Assert.False(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.Null(command);
+    }
+
+    [Fact]
+    public void TheWatcherAnnouncesItsVersionTheListOfBackupsAndTheAnswerToACommand()
+    {
+        WatcherAnnouncement announcement = new()
+        {
+            HeartbeatUnixMilliseconds = 1_795_000_000_000,
+            Settings = new BetterSavesOptions(),
+            WatcherVersion = "1.2.0",
+            BackupListRevision = 1_795_000_000_050,
+            CommandId = 1_795_000_000_123,
+            CommandState = ModCommandState.Failed,
+            CommandText = "That backup no longer exists."
+        };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal("1.2.0", valueMap["watcherVersion"]);
+        Assert.Equal("1795000000050", valueMap["backupsRevision"]);
+        Assert.Equal("1795000000123", valueMap["commandId"]);
+        Assert.Equal("failed", valueMap["commandState"]);
+        Assert.Equal("That backup no longer exists.", valueMap["commandText"]);
+
+        Assert.Equal(new AnnouncedCommand(1_795_000_000_123, ModCommandState.Failed, "That backup no longer exists."), AnnouncedCommand.TryCreate(valueMap));
+    }
+
+    [Fact]
+    public void TheListNamesTheGamesPictureOfABackupOnlyOnceItLiesWhereTheModLoadsIt()
+    {
+        SaveIdentity identity = new("Sandbox", "TestSave");
+        DateTimeOffset createdUtc = new(2026, 12, 2, 5, 4, 59, TimeSpan.Zero);
+        BackupListing listing = new()
+        {
+            Backup = new BackupDescriptor
+            {
+                FilePath = @"C:\Backups\Sandbox\TestSave\2026-12-02_07-04-59_scheduled_full.zip",
+                Identity = identity,
+                CreatedLocal = new DateTime(2026, 12, 2, 7, 4, 59),
+                Kind = BackupKind.Scheduled,
+                Completeness = SaveCompleteness.FullSave,
+                SizeBytes = 1_000
+            },
+            CreatedUtc = createdUtc,
+            Picture = new SavePicture(createdUtc.AddMinutes(-2), 150_000)
+        };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(BackupListMessage.ToEntryPairs([listing], TimeZoneInfo.Utc)), out Dictionary<string, string> valueMap));
+
+        Assert.Equal(string.Empty, valueMap["1.picture"]);
+        Assert.Equal("0", valueMap["1.pictureUnixMs"]);
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(BackupListMessage.ToEntryPairs([listing with { PictureFileName = "better-saves-0123456789abcdef.png" }], TimeZoneInfo.Utc)), out valueMap));
+
+        Assert.Equal("better-saves-0123456789abcdef.png", valueMap["1.picture"]);
+        Assert.Equal(ModProtocol.ToText(createdUtc.AddMinutes(-2).ToUnixTimeMilliseconds()), valueMap["1.pictureUnixMs"]);
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("yes", false)]
+    [InlineData(null, false)]
+    public void ACommandSaysWhetherTheModIsDoneWithIt(string? handledValue, bool isExpectedHandled)
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "restore",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = "2026-12-02_07-04-59_scheduled_full.zip"
+        };
+
+        if (handledValue is not null)
+        {
+            valueMap["handled"] = handledValue;
+        }
+
+        Assert.True(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.NotNull(command);
+        Assert.Equal(isExpectedHandled, command.IsHandledByMod);
+    }
+
+    [Fact]
+    public void TheWatcherSaysWhetherItIsBusyAndUntilWhenARestoreWaits()
+    {
+        WatcherAnnouncement announcement = new()
+        {
+            HeartbeatUnixMilliseconds = 1_795_000_000_000,
+            Settings = new BetterSavesOptions(),
+            CommandId = 1_795_000_000_123,
+            CommandState = ModCommandState.Ready,
+            CommandDeadlineUnixMilliseconds = 1_795_000_180_000,
+            CommandProgressPercent = 47,
+            IsBusy = true
+        };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal("1", valueMap["busy"]);
+        Assert.Equal("1795000180000", valueMap["commandDeadlineUnixMs"]);
+        Assert.Equal("47", valueMap["commandProgress"]);
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format((announcement with { IsBusy = false, CommandDeadlineUnixMilliseconds = 0, CommandProgressPercent = null }).ToPairs()), out valueMap));
+
+        Assert.Equal("0", valueMap["busy"]);
+        Assert.Equal("0", valueMap["commandDeadlineUnixMs"]);
+        Assert.Equal(string.Empty, valueMap["commandProgress"]);
+    }
+
+    [Fact]
+    public void AnAnnouncementWithoutACommandHasNoAnswerToReadBack()
+    {
+        WatcherAnnouncement announcement = new() { HeartbeatUnixMilliseconds = 1_795_000_000_000, Settings = new BetterSavesOptions() };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal(string.Empty, valueMap["commandState"]);
+        Assert.Null(AnnouncedCommand.TryCreate(valueMap));
+    }
+
+    [Fact]
+    public void TheListOfBackupsSaysWhatThePlayerNeedsToPickOne()
+    {
+        SaveIdentity identity = new("Sandbox", "Ελλάδα 1993");
+        TimeZoneInfo twoHoursAhead = TimeZoneInfo.CreateCustomTimeZone("Test", TimeSpan.FromHours(2), "Test", "Test");
+        List<BackupListing> listings =
+        [
+            new()
+            {
+                Backup = new BackupDescriptor
+                {
+                    FilePath = @"C:\Backups\Sandbox\Ελλάδα 1993\2026-12-02_07-04-59_scheduled_full.zip",
+                    Identity = identity,
+                    CreatedLocal = new DateTime(2026, 12, 2, 7, 4, 59),
+                    Kind = BackupKind.Scheduled,
+                    Completeness = SaveCompleteness.FullSave,
+                    SizeBytes = 23_282_810
+                },
+                CreatedUtc = new DateTimeOffset(2026, 12, 2, 5, 4, 59, 250, TimeSpan.Zero),
+                Game = new GameSnapshotInfo { GameDateText = "1993-07-21 09:40", CharacterName = "Jane Doe", PlayerState = PlayerState.Dead }
+            },
+            new()
+            {
+                Backup = new BackupDescriptor
+                {
+                    FilePath = @"C:\Backups\Sandbox\Ελλάδα 1993\2026-12-02_06-00-00_sessionend_closed.zip",
+                    Identity = identity,
+                    CreatedLocal = new DateTime(2026, 12, 2, 6, 0, 0),
+                    Kind = BackupKind.SessionEnd,
+                    Completeness = SaveCompleteness.Closed,
+                    SizeBytes = 100
+                },
+                CreatedUtc = new DateTimeOffset(2026, 12, 2, 4, 0, 0, TimeSpan.Zero)
+            }
+        ];
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(BackupListMessage.ToEntryPairs(listings, twoHoursAhead)), out Dictionary<string, string> valueMap));
+
+        Assert.Equal("2", valueMap["count"]);
+        Assert.Equal("Sandbox/Ελλάδα 1993", valueMap["1.save"]);
+        Assert.Equal("2026-12-02_07-04-59_scheduled_full.zip", valueMap["1.file"]);
+        Assert.Equal("1796187899250", valueMap["1.unixMs"]);
+        Assert.Equal("2026-12-02 07:04", valueMap["1.timeText"]);
+        Assert.Equal("scheduled", valueMap["1.why"]);
+        Assert.Equal("full", valueMap["1.completeness"]);
+        Assert.Equal("23282810", valueMap["1.sizeBytes"]);
+        Assert.Equal("1993-07-21 09:40", valueMap["1.gameDateText"]);
+        Assert.Equal("Jane Doe", valueMap["1.characterName"]);
+        Assert.Equal("dead", valueMap["1.playerState"]);
+
+        // A backup made without the mod says nothing about the game, and the list leaves those values empty.
+        Assert.Equal("sessionend", valueMap["2.why"]);
+        Assert.Equal("closed", valueMap["2.completeness"]);
+        Assert.Equal(string.Empty, valueMap["2.gameDateText"]);
+        Assert.Equal(string.Empty, valueMap["2.characterName"]);
+        Assert.Equal(string.Empty, valueMap["2.playerState"]);
+    }
+
+    [Fact]
+    public void TheListOfBackupsNamesOnlyTheNewestOfASaveWithVeryManyBackups()
+    {
+        const int EXTRA_BACKUP_COUNT = 5;
+
+        List<BackupListing> listings = [];
+        DateTime newestLocal = new(2026, 12, 2, 12, 0, 0);
+        string[] saveNames = ["First", "Second"];
+
+        foreach (string saveName in saveNames)
+        {
+            for (int backupIndex = 0; backupIndex < BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + EXTRA_BACKUP_COUNT; backupIndex++)
+            {
+                DateTime createdLocal = newestLocal.AddMinutes(-backupIndex);
+
+                listings.Add(new BackupListing
+                {
+                    Backup = new BackupDescriptor
+                    {
+                        FilePath = Path.Combine(@"C:\Backups\Sandbox", saveName, BackupNaming.BuildFileName(createdLocal, BackupKind.Scheduled, SaveCompleteness.HotSave)),
+                        Identity = new SaveIdentity("Sandbox", saveName),
+                        CreatedLocal = createdLocal,
+                        Kind = BackupKind.Scheduled,
+                        Completeness = SaveCompleteness.HotSave,
+                        SizeBytes = 1
+                    },
+                    CreatedUtc = new DateTimeOffset(createdLocal, TimeSpan.Zero)
+                });
+            }
+        }
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(BackupListMessage.ToEntryPairs(listings, TimeZoneInfo.Utc)), out Dictionary<string, string> valueMap));
+
+        int lastEntryNumber = BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE * 2;
+
+        Assert.Equal(lastEntryNumber.ToString(), valueMap["count"]);
+        Assert.Equal("Sandbox/First", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE}.save"]);
+        Assert.Equal("Sandbox/Second", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + 1}.save"]);
+        Assert.Equal("2026-12-02 12:00", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + 1}.timeText"]);
+        Assert.False(valueMap.ContainsKey($"{lastEntryNumber + 1}.save"));
+    }
+}

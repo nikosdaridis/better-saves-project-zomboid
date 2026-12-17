@@ -15,6 +15,8 @@ public sealed record BetterSavesPaths
     private const string ZOMBOID_DIRECTORY_NAME = "Zomboid";
     private const string SAVES_DIRECTORY_NAME = "Saves";
     private const string LUA_DIRECTORY_NAME = "Lua";
+    private const string MOD_STORAGE_DIRECTORY_NAME = "mod_storage";
+    private const string MOD_STORAGE_NAME = "bettersaves";
     private const string MOD_CHANNEL_DIRECTORY_NAME = "BetterSaves";
     private const string RESTORE_STAGING_DIRECTORY_NAME = "BetterSavesRestore";
 
@@ -35,6 +37,10 @@ public sealed record BetterSavesPaths
     public required string SavesRootPath { get; init; }
 
     public required string ModChannelDirectoryPath { get; init; }
+
+    public required string ModStorageRootPath { get; init; }
+
+    public required string ModStorageChannelDirectoryPath { get; init; }
 
     /// <summary>
     /// On the same volume as the saves, so the final swap is a rename.
@@ -78,6 +84,8 @@ public sealed record BetterSavesPaths
             ? Path.Combine(homeDirectoryPath, BACKUP_DIRECTORY_NAME)
             : Path.GetFullPath(options.BackupRootPath);
 
+        string modStorageRootPath = Path.Combine(zomboidUserPath, MOD_STORAGE_DIRECTORY_NAME);
+
         return new BetterSavesPaths
         {
             HomeDirectoryPath = homeDirectoryPath,
@@ -89,6 +97,8 @@ public sealed record BetterSavesPaths
             ZomboidUserPath = zomboidUserPath,
             SavesRootPath = Path.Combine(zomboidUserPath, SAVES_DIRECTORY_NAME),
             ModChannelDirectoryPath = Path.Combine(zomboidUserPath, LUA_DIRECTORY_NAME, MOD_CHANNEL_DIRECTORY_NAME),
+            ModStorageRootPath = modStorageRootPath,
+            ModStorageChannelDirectoryPath = Path.Combine(modStorageRootPath, MOD_STORAGE_NAME, MOD_CHANNEL_DIRECTORY_NAME),
             RestoreStagingRootPath = Path.Combine(zomboidUserPath, RESTORE_STAGING_DIRECTORY_NAME)
         };
     }

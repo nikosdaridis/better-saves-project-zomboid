@@ -1,0 +1,7 @@
+name=Better Saves
+id=BetterSaves
+author=nikosdaridis
+description=Automatic backups of your save while you play, and a way back to any of them from inside the game. A Better Saves window in the main menu and the pause menu lists the backups, makes one on request and goes back to one: the game leaves the save, the save is replaced and loaded again. Before each backup the mod has the game save the cars, farming, traps and your character in small parts, without stopping it; while you sleep or the game is paused, the game makes its full save. While a backup is made, Spiffo packs a moving box in the bottom-right corner. The copying is done by a small helper program for Windows that the mod helps you set up once: press Finish setup in the Better Saves window. The settings are in Options, Mods, Better Saves. It changes nothing in the game world. Singleplayer saves only.
+modversion=0.1.0
+versionMin=42.0.0
+poster=poster.png

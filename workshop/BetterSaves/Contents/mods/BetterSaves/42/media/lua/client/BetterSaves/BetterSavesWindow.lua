@@ -1,0 +1,1070 @@
+-- A game update that changes one of the game's screens must cost a button here, never the backups or that screen.
+
+require "BetterSaves/BetterSavesClient"
+
+if not (BetterSaves and ISPanel and ISButton and ISScrollingListBox and ISModalRichText and ISComboBox) then
+    return
+end
+
+local MOD_ID = "BetterSaves"
+local SETUP_DIRECTORY_NAME = "Setup"
+local MULTIPLAYER_GAME_MODE = "Multiplayer"
+local MODAL_YES = "YES"
+local PLAYER_STATE_DEAD = "dead"
+local COMPLETENESS_HOT = "hot"
+
+local FONT_HEIGHT_SMALL = getTextManager():getFontHeight(UIFont.Small)
+local FONT_HEIGHT_MEDIUM = getTextManager():getFontHeight(UIFont.Medium)
+local BUTTON_HEIGHT = FONT_HEIGHT_SMALL + 6
+local BORDER_SPACING = 10
+local ROW_PADDING = 4
+
+local QUIET_BUTTON_OPACITY = 0.7
+
+local LIST_MINIMUM_ROW_COUNT = 5
+local SCROLL_BAR_ROOM = BORDER_SPACING * 2
+
+local CONFIRMATION_WIDTH_IN_LINES = 22
+local CONFIRMATION_HEIGHT_IN_LINES = 8
+
+-- Both are the game's own numbers, from its MainScreen.lua.
+local LOGO = { MARGIN = 50, REFERENCE_SCREEN_WIDTH = 1920 }
+
+-- OWN_SIZE is how large the game writes the picture of a save, and OWN_FONT_HEIGHT is its small font at 1x.
+local PICTURE = { OWN_SIZE = 256, OWN_FONT_HEIGHT = 19, MAXIMUM_SCALE = 2, MINIMUM_SIZE = 64, OLDER_FROM_MS = 30000, STRIP_OPACITY = 0.7 }
+
+local PROGRESS = { WIDTH_IN_LINES = 10, INSET = 1, FULL_PERCENT = 100 }
+
+local TIME = {
+    MILLISECONDS_PER_SECOND = 1000,
+    MILLISECONDS_PER_MINUTE = 60000,
+    MILLISECONDS_PER_HOUR = 3600000,
+    MILLISECONDS_PER_DAY = 86400000,
+}
+
+local MONTH_NAMES = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+
+-- Each of these is the widest text of its kind, so no row is ever cut.
+local TIME_TEMPLATE = "2026-12-28 23:59"
+local GAME_DATE_TEMPLATE = "28 %s 1993, 23:59"
+local WIDEST_AGES_MS = { 0, 59 * TIME.MILLISECONDS_PER_MINUTE, 23 * TIME.MILLISECONDS_PER_HOUR, 999 * TIME.MILLISECONDS_PER_DAY }
+
+local COLOR = {
+    TEXT = { r = 0.9, g = 0.9, b = 0.9 },
+    MUTED = { r = 0.6, g = 0.6, b = 0.6 },
+    GOOD = { r = 0.55, g = 0.95, b = 0.55 },
+    WARNING = { r = 1.0, g = 0.6, b = 0.3 },
+    DEAD = { r = 0.95, g = 0.45, b = 0.45 },
+    BAR_BACKGROUND = { r = 0.15, g = 0.15, b = 0.15 },
+}
+
+local TEXT = {
+    TITLE = "Better Saves",
+    TITLE_FOR_SAVE = "Better Saves: backups of ",
+    PAUSE_MENU_BUTTON = "Better Saves: backups",
+    MAIN_MENU_BUTTON = "Better Saves",
+    MAIN_MENU_BUTTON_SETUP = "Better Saves: finish setup",
+    MAIN_MENU_BUTTON_UPDATE = "Better Saves: update ready",
+    LOAD_SCREEN_BUTTON = "Backups",
+    DEATH_BUTTON = "Go back to a backup",
+    BACK_UP_NOW = "Back up now",
+    RESTORE = "Go back to this backup",
+    OPEN_FOLDER = "Open folder",
+    CLOSE = "Close",
+    FINISH_SETUP = "Finish setup",
+    SWITCH_ON = "Switch on in all of them",
+    NO_BACKUPS = "No backups of this save yet.",
+    NO_SAVES = "No backups yet.",
+    PICK_A_BACKUP = "Pick a backup on the left.",
+    NO_PICTURE = "No picture",
+    PICTURE_OLDER = "Picture %s older",
+    SPAN_SECONDS = " s",
+    SPAN_MINUTES = " min",
+    SPAN_HOURS = " h",
+    SPAN_DAYS = " d",
+    ROW_GAME_DATE_UNKNOWN = "No in-game date",
+    DEAD = ", dead",
+    DEAD_MARK = "  (dead)",
+    CUT_OFF = "...",
+    CONFIRM_RESTORE = "Go back to the backup from %s?",
+    CONFIRM_KEPT = "Your save as it is now is kept as a backup.",
+    CONFIRM_DEAD = "The character is dead in this backup.",
+    SAVES_WITHOUT_MOD = "Better Saves is switched off in %s of your saves.",
+    SAVES_SWITCHED_ON = "Better Saves is switched on in %s more of your saves.",
+    WINDOWS_ONLY = "Better Saves needs Windows.",
+    PERCENT = "%s%%  ",
+    SECONDS = "  (%s s)",
+}
+
+local SETUP_STEPS = "Press Finish setup, then double-click Install."
+-- The keys are the words of BetterSaves.HEALTH.
+local HEALTH_LINE_MAP = {
+    protected = "Active.",
+    checking = "Looking for the Better Saves helper...",
+    missing = "One step left. " .. SETUP_STEPS,
+    stopped = "Better Saves is NOT running. " .. SETUP_STEPS,
+    outdated = "Better Saves needs an update. " .. SETUP_STEPS,
+}
+local UPDATE_READY_LINE = HEALTH_LINE_MAP.protected .. " Update ready. " .. SETUP_STEPS
+
+-- The keys are words of BackupNaming.cs.
+local ROW_TAG = {
+    gamesave = "the game saved",
+    sessionend = "on quitting",
+    manual = "you asked",
+    prerestore = "before going back",
+    full = "complete",
+    closed = "complete",
+    live = "live save",
+    hot = "no full save",
+}
+
+local runGuarded = BetterSaves.runGuarded
+local HEALTH = BetterSaves.HEALTH
+
+local function measureText(text, font)
+    return getTextManager():MeasureStringX(font or UIFont.Small, text)
+end
+
+local function measureWidest(texts, font)
+    local widest = 0
+    for _, text in ipairs(texts) do
+        widest = math.max(widest, measureText(text, font))
+    end
+    return widest
+end
+
+local function fitText(text, width, font)
+    if measureText(text, font) <= width then
+        return text
+    end
+    local roomWidth = width - measureText(TEXT.CUT_OFF, font)
+    local fittingLength = 0
+    local tooLongLength = #text
+    while tooLongLength - fittingLength > 1 do
+        local length = math.floor((fittingLength + tooLongLength) / 2)
+        if measureText(string.sub(text, 1, length), font) <= roomWidth then
+            fittingLength = length
+        else
+            tooLongLength = length
+        end
+    end
+    return string.sub(text, 1, fittingLength) .. TEXT.CUT_OFF
+end
+
+local function isHealthy(health)
+    return health == HEALTH.PROTECTED
+end
+
+local function needsSetup(health)
+    return health == HEALTH.MISSING or health == HEALTH.STOPPED or health == HEALTH.OUTDATED
+end
+
+local function isWindows()
+    if type(isSystemWindows) ~= "function" then
+        return true
+    end
+    local succeeded, answer = pcall(isSystemWindows)
+    return not succeeded or answer == true
+end
+
+local function toSaveName(saveKey)
+    local separatorIndex = string.find(saveKey, "/", 1, true)
+    return separatorIndex and string.sub(saveKey, separatorIndex + 1) or saveKey
+end
+
+local function openSetupFolder()
+    local modInfo = getModInfoByID(MOD_ID)
+    showFolderInDesktop(modInfo:getCommonDir() .. getFileSeparator() .. SETUP_DIRECTORY_NAME)
+end
+
+local function findSavesWithoutMod()
+    local folders = {}
+    for _, folder in ipairs(getFullSaveDirectoryTable()) do
+        local saveInfo = getSaveInfo(folder)
+        local isLocalSave = saveInfo and saveInfo.gameMode ~= nil and saveInfo.gameMode ~= MULTIPLAYER_GAME_MODE
+        if isLocalSave and saveInfo.activeMods and not saveInfo.activeMods:isModActive(MOD_ID) then
+            folders[#folders + 1] = folder
+        end
+    end
+    return folders
+end
+
+local function switchModOnForSave(folder)
+    local saveInfo = getSaveInfo(folder)
+    local defaultMods = ActiveMods.getById("default")
+    local currentMods = ActiveMods.getById("currentGame")
+
+    currentMods:copyFrom(saveInfo.activeMods or defaultMods)
+    currentMods:setModActive(MOD_ID, true)
+    manipulateSavefile(folder, "WriteModsDotTxt")
+
+    -- The game expects this list to be the default one while no save is being set up.
+    currentMods:copyFrom(defaultMods)
+end
+
+BetterSavesWindow = ISPanel:derive("BetterSavesWindow")
+BetterSavesWindow.instance = nil
+
+local loadedPictureMap = {}
+local missingPictureMap = {}
+
+local function findPicture(backup)
+    local pictureName = backup.picture
+    if pictureName == "" or missingPictureMap[pictureName] then
+        return nil
+    end
+    local picture = loadedPictureMap[pictureName]
+    if picture then
+        return picture
+    end
+
+    -- The game never retries a picture it once failed to load, so it is asked only for a file that is there.
+    local picturePath = BetterSaves.getPicturePath(pictureName)
+    local succeeded, texture = pcall(function()
+        return fileExists(picturePath) and getTexture(picturePath) or nil
+    end)
+    if succeeded and texture then
+        loadedPictureMap[pictureName] = texture
+        return texture
+    end
+    missingPictureMap[pictureName] = true
+    return nil
+end
+
+local function toGameDate(gameDateText)
+    local year, month, day, clock = string.match(gameDateText, "^(%d+)%-(%d+)%-(%d+) (%d+:%d+)$")
+    local monthName = month and MONTH_NAMES[tonumber(month)]
+    if not monthName then
+        return gameDateText
+    end
+    return tostring(tonumber(day)) .. " " .. monthName .. " " .. year .. ", " .. clock
+end
+
+-- A backup without a full save says so first, whatever it was made for.
+local function findRowTag(backup)
+    if backup.completeness == COMPLETENESS_HOT then
+        return ROW_TAG.hot
+    end
+    return ROW_TAG[backup.why] or ROW_TAG[backup.completeness] or backup.completeness
+end
+
+local function describeSpan(milliseconds)
+    if milliseconds < TIME.MILLISECONDS_PER_MINUTE then
+        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_SECOND)) .. TEXT.SPAN_SECONDS
+    elseif milliseconds < TIME.MILLISECONDS_PER_HOUR then
+        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_MINUTE)) .. TEXT.SPAN_MINUTES
+    elseif milliseconds < TIME.MILLISECONDS_PER_DAY then
+        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_HOUR)) .. TEXT.SPAN_HOURS
+    end
+    return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_DAY)) .. TEXT.SPAN_DAYS
+end
+
+local function describePictureOlder(backup)
+    local olderMs = backup.unixMs - backup.pictureUnixMs
+    if backup.picture == "" or backup.pictureUnixMs <= 0 or olderMs < PICTURE.OLDER_FROM_MS then
+        return nil
+    end
+    return string.format(TEXT.PICTURE_OLDER, describeSpan(olderMs))
+end
+
+local function buildRow(backup, characterLineWidth, pictureLineWidth)
+    local isDead = backup.playerState == PLAYER_STATE_DEAD
+    local gameDate = backup.gameDateText ~= "" and toGameDate(backup.gameDateText) or nil
+    local characterLine = nil
+    if backup.characterName ~= "" then
+        characterLine = fitText(backup.characterName .. (isDead and TEXT.DEAD or ""), characterLineWidth)
+    end
+    local pictureOlderLine = describePictureOlder(backup)
+    if pictureOlderLine then
+        pictureOlderLine = fitText(pictureOlderLine, pictureLineWidth)
+    end
+
+    return {
+        backup = backup,
+        file = backup.file,
+        isDead = isDead,
+        gameDateLine = (gameDate or TEXT.ROW_GAME_DATE_UNKNOWN) .. (isDead and TEXT.DEAD_MARK or ""),
+        characterLine = characterLine,
+        pictureOlderLine = pictureOlderLine,
+        pictureOlderWidth = pictureOlderLine and measureText(pictureOlderLine) or 0,
+        tag = findRowTag(backup),
+        age = "",
+    }
+end
+
+local function refreshAge(row)
+    row.age = BetterSaves.describeAge(row.backup.unixMs)
+end
+
+local function findLogoRight(screenWidth)
+    local succeeded, logoRight = pcall(function()
+        local mainScreen = MainScreen.instance
+        local logo = mainScreen.logoTexture
+        local scale = math.min(mainScreen:calcLogoHeight() / logo:getHeight(), screenWidth / LOGO.REFERENCE_SCREEN_WIDTH)
+        return LOGO.MARGIN * (screenWidth / LOGO.REFERENCE_SCREEN_WIDTH) + logo:getWidth() * scale
+    end)
+    return succeeded and type(logoRight) == "number" and logoRight or nil
+end
+
+local function measureRowWidth()
+    local nowMs = getTimestampMs()
+    local ages = {}
+    for index, ageMs in ipairs(WIDEST_AGES_MS) do
+        ages[index] = BetterSaves.describeAge(nowMs - ageMs)
+    end
+    local gameDates = { TEXT.ROW_GAME_DATE_UNKNOWN .. TEXT.DEAD_MARK }
+    for _, monthName in ipairs(MONTH_NAMES) do
+        gameDates[#gameDates + 1] = string.format(GAME_DATE_TEMPLATE, monthName) .. TEXT.DEAD_MARK
+    end
+    local tags = {}
+    for _, tag in pairs(ROW_TAG) do
+        tags[#tags + 1] = tag
+    end
+
+    local firstLineWidth = measureText(TIME_TEMPLATE) + BORDER_SPACING + measureWidest(ages)
+    local secondLineWidth = measureWidest(gameDates, UIFont.Medium) + BORDER_SPACING + measureWidest(tags)
+    return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
+end
+
+local function measureStatusWidth()
+    local setupButtonWidth = measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 2
+    local linesWithSetup = { HEALTH_LINE_MAP.missing, HEALTH_LINE_MAP.stopped, HEALTH_LINE_MAP.outdated, UPDATE_READY_LINE }
+    local linesWithoutSetup = { HEALTH_LINE_MAP.protected, HEALTH_LINE_MAP.checking, TEXT.WINDOWS_ONLY }
+    return math.max(measureWidest(linesWithSetup) + BORDER_SPACING + setupButtonWidth, measureWidest(linesWithoutSetup))
+end
+
+local function planLayout(isInSave, savesLine, screenWidth, screenHeight)
+    local layout = {}
+    local maximumWidth = screenWidth - BORDER_SPACING * 2
+    local maximumHeight = screenHeight - BORDER_SPACING * 2
+
+    layout.statusY = BORDER_SPACING + FONT_HEIGHT_MEDIUM + ROW_PADDING
+    local nextY = layout.statusY + BUTTON_HEIGHT + BORDER_SPACING
+    layout.savesLineY = nextY
+    local hasSavesLine = not isInSave and savesLine ~= nil
+    if hasSavesLine then
+        nextY = nextY + BUTTON_HEIGHT + BORDER_SPACING
+    end
+    layout.pickerY = nextY
+    if not isInSave then
+        nextY = nextY + BUTTON_HEIGHT + BORDER_SPACING
+    end
+    layout.bodyY = nextY
+    local heightAroundBody = layout.bodyY + BORDER_SPACING + BUTTON_HEIGHT + BORDER_SPACING
+    local bodyRoom = maximumHeight - heightAroundBody
+
+    local rowWidth = measureRowWidth()
+    local underPictureHeight = FONT_HEIGHT_SMALL + ROW_PADDING * 2 + BUTTON_HEIGHT
+    local pictureSide = math.min(PICTURE.OWN_SIZE * FONT_HEIGHT_SMALL / PICTURE.OWN_FONT_HEIGHT, PICTURE.OWN_SIZE * PICTURE.MAXIMUM_SCALE)
+    pictureSide = math.floor(math.min(pictureSide, bodyRoom - ROW_PADDING - underPictureHeight, maximumWidth - BORDER_SPACING * 3 - rowWidth))
+    if pictureSide < PICTURE.MINIMUM_SIZE then
+        pictureSide = 0
+    end
+    layout.pictureSide = pictureSide
+
+    local detailsWidth = math.max(pictureSide, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
+    local savesWidth = hasSavesLine and (measureText(savesLine) + BORDER_SPACING * 3 + measureText(TEXT.SWITCH_ON)) or 0
+    local buttonsWidth = measureText(TEXT.BACK_UP_NOW) + measureText(TEXT.OPEN_FOLDER) + measureText(TEXT.CLOSE) + BORDER_SPACING * 8
+    local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, measureStatusWidth(), savesWidth, buttonsWidth)
+    layout.width = math.min(maximumWidth, contentWidth + BORDER_SPACING * 2)
+    layout.listWidth = layout.width - BORDER_SPACING * 3 - detailsWidth
+    layout.detailsX = BORDER_SPACING + layout.listWidth + BORDER_SPACING
+    layout.detailsWidth = detailsWidth
+
+    layout.rowHeight = FONT_HEIGHT_SMALL + FONT_HEIGHT_MEDIUM + ROW_PADDING * 3
+    layout.characterY = layout.bodyY + (pictureSide > 0 and pictureSide + ROW_PADDING or 0)
+    layout.restoreY = layout.characterY + FONT_HEIGHT_SMALL + ROW_PADDING * 2
+    local detailsHeight = layout.restoreY + BUTTON_HEIGHT - layout.bodyY
+    layout.bodyHeight = math.min(bodyRoom, math.max(detailsHeight, layout.rowHeight * LIST_MINIMUM_ROW_COUNT))
+    layout.height = heightAroundBody + layout.bodyHeight
+    layout.buttonY = layout.height - BORDER_SPACING - BUTTON_HEIGHT
+    return layout
+end
+
+local function addButton(window, x, y, title, onClick)
+    local button = ISButton:new(x, y, measureText(title) + BORDER_SPACING * 2, BUTTON_HEIGHT, title, window, onClick)
+    button:initialise()
+    button:instantiate()
+    window:addChild(button)
+    return button
+end
+
+function BetterSavesWindow:createChildren()
+    local layout = self.layout
+
+    self.setupButton = addButton(self, 0, layout.statusY, TEXT.FINISH_SETUP, BetterSavesWindow.onFinishSetup)
+    self.setupButton:setX(self.width - BORDER_SPACING - self.setupButton.width)
+    self.switchOnButton = addButton(self, 0, layout.savesLineY, TEXT.SWITCH_ON, BetterSavesWindow.onSwitchOn)
+    self.switchOnButton:setX(self.width - BORDER_SPACING - self.switchOnButton.width)
+
+    self.savePicker = ISComboBox:new(BORDER_SPACING, layout.pickerY, self.width - BORDER_SPACING * 2, BUTTON_HEIGHT, self, BetterSavesWindow.onSavePicked)
+    self.savePicker:initialise()
+    self.savePicker:instantiate()
+    self:addChild(self.savePicker)
+
+    self.list = ISScrollingListBox:new(BORDER_SPACING, layout.bodyY, layout.listWidth, layout.bodyHeight)
+    self.list:initialise()
+    self.list:instantiate()
+    self.list.font = UIFont.Small
+    self.list.itemheight = layout.rowHeight
+    self.list.drawBorder = true
+    self.list.doDrawItem = BetterSavesWindow.drawBackupRow
+    self.list:setOnMouseDoubleClick(self, BetterSavesWindow.onRestorePressed)
+    self:addChild(self.list)
+
+    self.noPictureWidth = measureText(TEXT.NO_PICTURE)
+    self.restoreButton = addButton(self, layout.detailsX, layout.restoreY, TEXT.RESTORE, BetterSavesWindow.onRestorePressed)
+    self.restoreButton:enableAcceptColor()
+
+    self.backUpButton = addButton(self, BORDER_SPACING, layout.buttonY, TEXT.BACK_UP_NOW, BetterSavesWindow.onBackUpNow)
+    self.closeButton = addButton(self, 0, layout.buttonY, TEXT.CLOSE, BetterSavesWindow.close)
+    self.closeButton:setX(self.width - BORDER_SPACING - self.closeButton.width)
+    self.folderButton = addButton(self, 0, layout.buttonY, TEXT.OPEN_FOLDER, BetterSavesWindow.onOpenFolder)
+    self.folderButton:setX(self.closeButton.x - BORDER_SPACING - self.folderButton.width)
+end
+
+function BetterSavesWindow:fillSavePicker()
+    local pickedIndex = 0
+
+    self.savePicker:clear()
+    for _, save in ipairs(BetterSaves.getSaves()) do
+        self.savePicker:addOptionWithData(save.key, save.key)
+        if self.saveKey and string.lower(save.key) == string.lower(self.saveKey) then
+            pickedIndex = self.savePicker:getOptionCount()
+        end
+    end
+
+    if self.saveKey and pickedIndex == 0 then
+        -- The window is about this save even though it has no backups yet.
+        self.savePicker:addOptionWithData(self.saveKey, self.saveKey)
+        pickedIndex = self.savePicker:getOptionCount()
+    elseif not self.saveKey and self.savePicker:getOptionCount() > 0 then
+        pickedIndex = 1
+        self.saveKey = self.savePicker:getOptionData(pickedIndex)
+    end
+    self.savePicker.selected = pickedIndex
+end
+
+function BetterSavesWindow:fillList()
+    local pickedRow = self:getPickedRow()
+    local pickedFile = self.fileToPick or (pickedRow and pickedRow.file)
+    self.fileToPick = nil
+
+    -- A picture that could not be loaded may be there now.
+    missingPictureMap = {}
+
+    self.list:clear()
+    for _, backup in ipairs(BetterSaves.getBackups(self.saveKey)) do
+        local row = buildRow(backup, self.layout.detailsWidth, self.layout.pictureSide - ROW_PADDING * 2)
+        refreshAge(row)
+        self.list:addItem(backup.file, row)
+        if backup.file == pickedFile then
+            self.list.selected = #self.list.items
+        end
+    end
+    self.shownRevision = BetterSaves.getBackupListRevision()
+    self.agesMinute = math.floor(getTimestampMs() / TIME.MILLISECONDS_PER_MINUTE)
+end
+
+function BetterSavesWindow:getPickedRow()
+    local pickedItem = self.list.items[self.list.selected]
+    return pickedItem and pickedItem.item or nil
+end
+
+function BetterSavesWindow:getPickedBackup()
+    local pickedRow = self:getPickedRow()
+    return pickedRow and pickedRow.backup or nil
+end
+
+function BetterSavesWindow:refresh()
+    local loadedSaveKey = BetterSaves.getLoadedSave()
+    local health = BetterSaves.getHealth()
+    local readyHelperVersion = isWindows() and BetterSaves.getReadyHelperVersion() or nil
+    local isBusy = BetterSaves.isBusy()
+    local hasNewList = self.shownRevision ~= BetterSaves.getBackupListRevision()
+
+    if loadedSaveKey then
+        self.saveKey = loadedSaveKey
+    elseif hasNewList then
+        self:fillSavePicker()
+    end
+    if hasNewList then
+        self:fillList()
+    end
+
+    local minute = math.floor(getTimestampMs() / TIME.MILLISECONDS_PER_MINUTE)
+    if minute ~= self.agesMinute then
+        self.agesMinute = minute
+        for _, item in ipairs(self.list.items) do
+            refreshAge(item.item)
+        end
+    end
+
+    self.health = health
+    self.readyHelperVersion = readyHelperVersion
+    self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
+    self.setupButton:setVisible((needsSetup(health) and isWindows()) or readyHelperVersion ~= nil)
+    self.switchOnButton:setVisible(loadedSaveKey == nil and #self.savesWithoutMod > 0)
+    self.backUpButton:setVisible(loadedSaveKey ~= nil)
+    self.backUpButton:setEnable(isHealthy(health) and not isBusy)
+    self.restoreButton:setVisible(self:getPickedRow() ~= nil)
+    self.restoreButton:setEnable(isHealthy(health) and not isBusy and self:getPickedRow() ~= nil)
+    self.folderButton:setVisible(self.saveKey ~= nil and BetterSaves.canOpenBackupFolder())
+    self.folderButton:setEnable(not isBusy)
+end
+
+function BetterSavesWindow:prerender()
+    ISPanel.prerender(self)
+    runGuarded("bringing the Better Saves window up to date", BetterSavesWindow.refresh, self)
+    runGuarded("drawing the Better Saves window", BetterSavesWindow.drawTexts, self)
+end
+
+function BetterSavesWindow:drawTexts()
+    self:drawHeader()
+    self:drawStatus()
+    self:drawDetails()
+end
+
+function BetterSavesWindow:drawHeader()
+    if self.saveKey ~= self.titleSaveKey then
+        self.titleSaveKey = self.saveKey
+        local title = self.saveKey and (TEXT.TITLE_FOR_SAVE .. toSaveName(self.saveKey)) or TEXT.TITLE
+        self.title = fitText(title, self.width - BORDER_SPACING * 2, UIFont.Medium)
+    end
+    self:drawText(self.title, BORDER_SPACING, BORDER_SPACING, 1, 1, 1, 1, UIFont.Medium)
+
+    if self.savesLine and not BetterSaves.getLoadedSave() then
+        self:drawText(self.savesLine, BORDER_SPACING, self.layout.savesLineY + (BUTTON_HEIGHT - FONT_HEIGHT_SMALL) / 2, COLOR.TEXT.r, COLOR.TEXT.g, COLOR.TEXT.b, 1, UIFont.Small)
+    end
+
+    if #self.list.items == 0 then
+        local emptyText = self.saveKey and TEXT.NO_BACKUPS or TEXT.NO_SAVES
+        self:drawText(emptyText, self.list.x + ROW_PADDING * 2, self.list.y + ROW_PADDING * 2, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+    end
+end
+
+-- Only the first that holds is shown, so the order is by what matters most.
+function BetterSavesWindow:findStatus()
+    if not isWindows() then
+        return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
+    end
+    if needsSetup(self.health) then
+        return HEALTH_LINE_MAP[self.health], COLOR.WARNING, nil
+    end
+    if self.problemText then
+        return self.problemText, COLOR.WARNING, nil
+    end
+    local activity = BetterSaves.getActivity()
+    if activity then
+        return self:describeActivity(activity), activity.isWarning and COLOR.WARNING or COLOR.GOOD, activity.progressPercent
+    end
+    if self.health == HEALTH.CHECKING then
+        return HEALTH_LINE_MAP.checking, COLOR.MUTED, nil
+    end
+    if self.readyHelperVersion then
+        return UPDATE_READY_LINE, COLOR.GOOD, nil
+    end
+    return HEALTH_LINE_MAP[self.health] or "", COLOR.GOOD, nil
+end
+
+function BetterSavesWindow:drawStatus()
+    local text, color, progressPercent = self:findStatus()
+    local textX = BORDER_SPACING
+    local textY = self.layout.statusY + (BUTTON_HEIGHT - FONT_HEIGHT_SMALL) / 2
+    if progressPercent then
+        local barWidth = FONT_HEIGHT_SMALL * PROGRESS.WIDTH_IN_LINES
+        self:drawPercentBar(textX, textY + PROGRESS.INSET, barWidth, FONT_HEIGHT_SMALL - PROGRESS.INSET * 2, progressPercent)
+        textX = textX + barWidth + BORDER_SPACING
+    end
+
+    local rightX = self.setupButton:isVisible() and (self.setupButton.x - BORDER_SPACING) or (self.width - BORDER_SPACING)
+    if text ~= self.statusSourceText or rightX - textX ~= self.statusRoomWidth then
+        self.statusSourceText = text
+        self.statusRoomWidth = rightX - textX
+        self.statusText = fitText(text, self.statusRoomWidth)
+    end
+    self:drawText(self.statusText, textX, textY, color.r, color.g, color.b, 1, UIFont.Small)
+end
+
+function BetterSavesWindow:drawDetails()
+    local layout = self.layout
+    local row = self:getPickedRow()
+    if not row then
+        if #self.list.items > 0 then
+            self:drawText(TEXT.PICK_A_BACKUP, layout.detailsX, layout.bodyY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+        end
+        return
+    end
+
+    local side = layout.pictureSide
+    if side > 0 then
+        local picture = findPicture(row.backup)
+        if picture then
+            self:drawTextureScaledAspect(picture, layout.detailsX, layout.bodyY, side, side, 1, 1, 1, 1)
+            if row.pictureOlderLine then
+                self:drawPictureOlderStrip(row, layout.detailsX, layout.bodyY + side, side)
+            end
+        else
+            self:drawRect(layout.detailsX, layout.bodyY, side, side, 1, COLOR.BAR_BACKGROUND.r, COLOR.BAR_BACKGROUND.g, COLOR.BAR_BACKGROUND.b)
+            local noPictureX = layout.detailsX + math.floor((side - self.noPictureWidth) / 2)
+            local noPictureY = layout.bodyY + math.floor((side - FONT_HEIGHT_SMALL) / 2)
+            self:drawText(TEXT.NO_PICTURE, noPictureX, noPictureY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+        end
+        self:drawRectBorder(layout.detailsX, layout.bodyY, side, side, 0.5, 1, 1, 1)
+    end
+
+    if row.characterLine then
+        local characterColor = row.isDead and COLOR.DEAD or COLOR.TEXT
+        self:drawText(row.characterLine, layout.detailsX, layout.characterY, characterColor.r, characterColor.g, characterColor.b, 1, UIFont.Small)
+    end
+end
+
+function BetterSavesWindow:drawPictureOlderStrip(row, x, bottomY, width)
+    local stripHeight = FONT_HEIGHT_SMALL + ROW_PADDING * 2
+    local stripY = bottomY - stripHeight
+    self:drawRect(x, stripY, width, stripHeight, PICTURE.STRIP_OPACITY, 0, 0, 0)
+    local textX = x + math.floor((width - row.pictureOlderWidth) / 2)
+    self:drawText(row.pictureOlderLine, textX, stripY + ROW_PADDING, COLOR.TEXT.r, COLOR.TEXT.g, COLOR.TEXT.b, 1, UIFont.Small)
+end
+
+function BetterSavesWindow:drawPercentBar(x, y, width, height, percent)
+    local filledWidth = math.floor(width * math.max(0, math.min(percent, PROGRESS.FULL_PERCENT)) / PROGRESS.FULL_PERCENT)
+    self:drawRect(x, y, width, height, 1, COLOR.BAR_BACKGROUND.r, COLOR.BAR_BACKGROUND.g, COLOR.BAR_BACKGROUND.b)
+    if filledWidth > 0 then
+        self:drawRect(x, y, filledWidth, height, 1, COLOR.GOOD.r, COLOR.GOOD.g, COLOR.GOOD.b)
+    end
+    self:drawRectBorder(x, y, width, height, 1, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b)
+end
+
+function BetterSavesWindow:describeActivity(activity)
+    local percent = activity.progressPercent
+    local seconds = nil
+    if not percent and BetterSaves.isBusy() then
+        seconds = math.floor((getTimestampMs() - activity.changedAtMs) / TIME.MILLISECONDS_PER_SECOND)
+    end
+
+    if activity ~= self.describedActivity or activity.text ~= self.describedText or percent ~= self.describedPercent or seconds ~= self.describedSeconds then
+        self.describedActivity = activity
+        self.describedText = activity.text
+        self.describedPercent = percent
+        self.describedSeconds = seconds
+        if percent then
+            self.activityLine = string.format(TEXT.PERCENT, tostring(math.floor(percent))) .. activity.text
+        elseif seconds then
+            self.activityLine = activity.text .. string.format(TEXT.SECONDS, tostring(seconds))
+        else
+            self.activityLine = activity.text
+        end
+    end
+    return self.activityLine
+end
+
+-- The list passes itself as the first argument and draws its next row at the y that comes back.
+function BetterSavesWindow.drawBackupRow(list, y, item, isAlternate)
+    local row = item.item
+    local rowHeight = list.itemheight
+    local width = list:getWidth()
+
+    if list.selected == item.index then
+        list:drawRect(0, y, width, rowHeight - 1, 0.3, 0.7, 0.35, 0.15)
+    elseif list.mouseoverselected == item.index then
+        list:drawRect(0, y, width, rowHeight - 1, 0.1, 1, 1, 1)
+    end
+    list:drawRectBorder(0, y, width, rowHeight - 1, 0.5, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b)
+
+    local leftX = ROW_PADDING * 2
+    local rightX = width - SCROLL_BAR_ROOM
+    local firstLineY = y + ROW_PADDING
+    local secondLineY = firstLineY + FONT_HEIGHT_SMALL + ROW_PADDING
+    local dateColor = row.isDead and COLOR.DEAD or COLOR.TEXT
+
+    list:drawText(row.backup.timeText, leftX, firstLineY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+    list:drawTextRight(row.age, rightX, firstLineY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+    list:drawText(row.gameDateLine, leftX, secondLineY, dateColor.r, dateColor.g, dateColor.b, 1, UIFont.Medium)
+    list:drawTextRight(row.tag, rightX, secondLineY + FONT_HEIGHT_MEDIUM - FONT_HEIGHT_SMALL, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+
+    return y + rowHeight
+end
+
+function BetterSavesWindow:onSavePicked()
+    self.saveKey = self.savePicker:getOptionData(self.savePicker.selected)
+    self.problemText = nil
+    self:fillList()
+end
+
+function BetterSavesWindow:onFinishSetup()
+    runGuarded("opening the folder with Install", openSetupFolder)
+end
+
+function BetterSavesWindow:onSwitchOn()
+    local switchedOnCount = 0
+    for _, folder in ipairs(self.savesWithoutMod) do
+        local succeeded = pcall(switchModOnForSave, folder)
+        if succeeded then
+            switchedOnCount = switchedOnCount + 1
+        end
+    end
+    self.savesWithoutMod = {}
+    self.savesLine = string.format(TEXT.SAVES_SWITCHED_ON, tostring(switchedOnCount))
+end
+
+function BetterSavesWindow:onBackUpNow()
+    local wasAsked, problem = BetterSaves.backUpNow()
+    self.problemText = not wasAsked and problem or nil
+end
+
+function BetterSavesWindow:onOpenFolder()
+    local backup = self:getPickedBackup()
+    local wasAsked, problem = BetterSaves.openBackupFolder(self.saveKey, backup and backup.file or "")
+    self.problemText = not wasAsked and problem or nil
+end
+
+function BetterSavesWindow:onRestorePressed()
+    local backup = self:getPickedBackup()
+    if not backup or BetterSaves.isBusy() or not isHealthy(BetterSaves.getHealth()) then
+        return
+    end
+
+    local question = string.format(TEXT.CONFIRM_RESTORE, backup.timeText .. " (" .. BetterSaves.describeAge(backup.unixMs) .. ")")
+    local text = question .. " <LINE> <LINE> " .. TEXT.CONFIRM_KEPT
+    if backup.playerState == PLAYER_STATE_DEAD then
+        text = text .. " <LINE> <LINE> " .. TEXT.CONFIRM_DEAD
+    end
+
+    local screenWidth = getCore():getScreenWidth()
+    local screenHeight = getCore():getScreenHeight()
+    local dialogWidth = FONT_HEIGHT_SMALL * CONFIRMATION_WIDTH_IN_LINES
+    local dialogHeight = FONT_HEIGHT_SMALL * CONFIRMATION_HEIGHT_IN_LINES
+    local dialogX = math.floor((screenWidth - dialogWidth) / 2)
+    local dialogY = math.floor((screenHeight - dialogHeight) / 2)
+    local dialog = ISModalRichText:new(dialogX, dialogY, dialogWidth, dialogHeight, text, true, self, BetterSavesWindow.onRestoreConfirmed)
+    dialog.backup = backup
+    dialog:initialise()
+    dialog:addToUIManager()
+    dialog:setAlwaysOnTop(true)
+    dialog:bringToTop()
+    self.confirmation = dialog
+end
+
+function BetterSavesWindow:onRestoreConfirmed(button)
+    local dialog = self.confirmation
+    self.confirmation = nil
+    if not dialog or button.internal ~= MODAL_YES then
+        return
+    end
+
+    local wasAsked, problem = BetterSaves.restore(dialog.backup.save, dialog.backup.file)
+    self.problemText = not wasAsked and problem or nil
+end
+
+function BetterSavesWindow:close()
+    if self.confirmation then
+        pcall(function() self.confirmation:removeFromUIManager() end)
+        self.confirmation = nil
+    end
+    self:setVisible(false)
+    self:removeFromUIManager()
+    if BetterSavesWindow.instance == self then
+        BetterSavesWindow.instance = nil
+    end
+end
+
+function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
+    savesWithoutMod = savesWithoutMod or {}
+    local screenWidth = getCore():getScreenWidth()
+    local screenHeight = getCore():getScreenHeight()
+    local isInSave = BetterSaves.getLoadedSave() ~= nil
+    local savesLine = #savesWithoutMod > 0 and string.format(TEXT.SAVES_WITHOUT_MOD, tostring(#savesWithoutMod)) or nil
+    local layout = planLayout(isInSave, savesLine, screenWidth, screenHeight)
+    -- Between two dots the game draws texts blurred.
+    local x = math.floor((screenWidth - layout.width) / 2)
+
+    local logoRight = findLogoRight(screenWidth)
+    if logoRight and x < logoRight + BORDER_SPACING then
+        local roomRight = screenWidth - logoRight - BORDER_SPACING * 2
+        if roomRight >= layout.width then
+            x = math.floor(logoRight + BORDER_SPACING + (roomRight - layout.width) / 2)
+        end
+    end
+
+    local window = ISPanel:new(x, math.floor((screenHeight - layout.height) / 2), layout.width, layout.height)
+    setmetatable(window, self)
+    self.__index = self
+
+    window.backgroundColor = { r = 0, g = 0, b = 0, a = 0.92 }
+    window.borderColor = { r = 0.4, g = 0.4, b = 0.4, a = 1 }
+    window.moveWithMouse = true
+    window.layout = layout
+    window.saveKey = saveKey
+    window.fileToPick = fileToPick
+    window.shownRevision = -1
+    window.agesMinute = -1
+    window.health = HEALTH.CHECKING
+    window.readyHelperVersion = nil
+    -- Not nil, which stands for no save, so that a window about no save gets its title too.
+    window.titleSaveKey = false
+    window.savesWithoutMod = savesWithoutMod
+    window.savesLine = savesLine
+    window.problemText = nil
+    return window
+end
+
+-- With nil for the save, the player picks one in the window.
+function BetterSavesWindow.open(saveKey, fileToPick)
+    if BetterSavesWindow.instance then
+        BetterSavesWindow.instance:close()
+    end
+
+    -- This reads files of every save, so it runs once here and never for every frame.
+    local savesWithoutMod = {}
+    if not BetterSaves.getLoadedSave() then
+        runGuarded("looking for saves without the mod", function()
+            savesWithoutMod = findSavesWithoutMod()
+        end)
+    end
+
+    local window = BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
+    window:initialise()
+    window:addToUIManager()
+    window:setAlwaysOnTop(true)
+    window:bringToTop()
+    BetterSavesWindow.instance = window
+    return window
+end
+
+local function addCornerButton(mainScreen, anchorButton, title, onClick)
+    local width = math.max(anchorButton.width, measureText(title) + BORDER_SPACING * 2)
+    local button = ISButton:new(anchorButton.x + anchorButton.width - width, anchorButton.y - BORDER_SPACING - BUTTON_HEIGHT, width, BUTTON_HEIGHT, title, mainScreen, onClick)
+    button:initialise()
+    button.borderColor = { r = 1, g = 1, b = 1, a = QUIET_BUTTON_OPACITY }
+    button.textColor = { r = 1, g = 1, b = 1, a = QUIET_BUTTON_OPACITY }
+    button:setAnchorLeft(false)
+    button:setAnchorTop(false)
+    button:setAnchorRight(true)
+    button:setAnchorBottom(true)
+    mainScreen:addChild(button)
+
+    -- The game hides its own corner buttons while one of its screens is open, and this one goes with them.
+    local setBottomPanelVisible = mainScreen.bottomPanel.setVisible
+    mainScreen.bottomPanel.setVisible = function(bottomPanel, isVisible)
+        setBottomPanelVisible(bottomPanel, isVisible)
+        pcall(function() button:setVisible(isVisible) end)
+    end
+    return button
+end
+
+local function addPauseMenuButton()
+    local mainScreen = MainScreen and MainScreen.instance
+    if not mainScreen or mainScreen.inGame ~= true or mainScreen.betterSavesButton or isClient() then
+        return
+    end
+    local anchorButton = mainScreen.modListDetail or mainScreen.reportBug
+    if not anchorButton then
+        return
+    end
+
+    mainScreen.betterSavesButton = addCornerButton(mainScreen, anchorButton, TEXT.PAUSE_MENU_BUTTON, function()
+        runGuarded("opening the Better Saves window", BetterSavesWindow.open, BetterSaves.getLoadedSave())
+    end)
+end
+
+local function addMainMenuButton()
+    local mainScreen = MainScreen and MainScreen.instance
+    if not mainScreen or mainScreen.inGame == true or mainScreen.betterSavesButton then
+        return
+    end
+    local anchorButton = mainScreen.termsOfService or mainScreen.reportBug
+    if not anchorButton then
+        return
+    end
+
+    -- The button keeps the width it is made with, so it is made for its longest title.
+    local longestTitle = measureText(TEXT.MAIN_MENU_BUTTON_UPDATE) > measureText(TEXT.MAIN_MENU_BUTTON_SETUP)
+        and TEXT.MAIN_MENU_BUTTON_UPDATE or TEXT.MAIN_MENU_BUTTON_SETUP
+    local button = addCornerButton(mainScreen, anchorButton, longestTitle, function()
+        runGuarded("opening the Better Saves window", BetterSavesWindow.open, nil)
+    end)
+    button:setTitle(TEXT.MAIN_MENU_BUTTON_SETUP)
+
+    local drawButton = button.prerender
+    button.prerender = function(self)
+        pcall(function()
+            local isSetupNeeded = needsSetup(BetterSaves.getHealth()) and isWindows()
+            local isUpdateReady = isWindows() and BetterSaves.getReadyHelperVersion() ~= nil
+            local title = isSetupNeeded and TEXT.MAIN_MENU_BUTTON_SETUP or (isUpdateReady and TEXT.MAIN_MENU_BUTTON_UPDATE or TEXT.MAIN_MENU_BUTTON)
+            if title == self.shownBetterSavesTitle then
+                return
+            end
+            self.shownBetterSavesTitle = title
+
+            local color = isSetupNeeded and COLOR.WARNING or COLOR.TEXT
+            local opacity = isSetupNeeded and 1 or QUIET_BUTTON_OPACITY
+            self:setTitle(title)
+            -- Each gets a table of its own, since the game changes the border colour in place.
+            self.textColor = { r = color.r, g = color.g, b = color.b, a = opacity }
+            self.borderColor = { r = color.r, g = color.g, b = color.b, a = opacity }
+        end)
+        drawButton(self)
+    end
+    mainScreen.betterSavesButton = button
+end
+
+local function addLoadScreenButton()
+    local mainScreen = MainScreen and MainScreen.instance
+    local loadScreen = mainScreen and mainScreen.loadScreen
+    if not loadScreen or loadScreen.betterSavesButton or not loadScreen.deleteButton or not loadScreen.listbox then
+        return
+    end
+
+    local width = measureText(TEXT.LOAD_SCREEN_BUTTON) + BORDER_SPACING * 4
+    local button = ISButton:new(loadScreen.deleteButton.x - BORDER_SPACING - width, loadScreen.deleteButton.y, width, BUTTON_HEIGHT, TEXT.LOAD_SCREEN_BUTTON, loadScreen, function()
+        local pickedItem = loadScreen.listbox.items[loadScreen.listbox.selected]
+        if pickedItem and pickedItem.item and pickedItem.item.gameMode and pickedItem.item.saveName then
+            runGuarded("opening the Better Saves window", BetterSavesWindow.open, pickedItem.item.gameMode .. "/" .. pickedItem.item.saveName)
+        end
+    end)
+    button:initialise()
+    button:instantiate()
+    button:setAnchorLeft(false)
+    button:setAnchorRight(true)
+    button:setAnchorTop(false)
+    button:setAnchorBottom(true)
+    button.borderColor = { r = 1, g = 1, b = 1, a = 0.1 }
+    loadScreen:addChild(button)
+    loadScreen.betterSavesButton = button
+
+    -- The game decides in every frame whether Play is shown, and this button follows it.
+    local drawLoadScreen = loadScreen.render
+    loadScreen.render = function(self)
+        drawLoadScreen(self)
+        pcall(function() button:setVisible(self.playButton:isVisible()) end)
+    end
+end
+
+local function showDeathScreenButton(deathScreen)
+    local width = math.max(deathScreen.width, measureText(TEXT.DEATH_BUTTON) + BORDER_SPACING * 2)
+    local button = ISButton:new(deathScreen.x + (deathScreen.width - width) / 2, deathScreen.y - BORDER_SPACING - BUTTON_HEIGHT, width, BUTTON_HEIGHT, TEXT.DEATH_BUTTON, deathScreen, function()
+        local saveKey = BetterSaves.getLoadedSave()
+        local backup = BetterSaves.findNewestLivingBackup(saveKey)
+        runGuarded("opening the Better Saves window", BetterSavesWindow.open, saveKey, backup and backup.file or nil)
+    end)
+    button:initialise()
+    button:instantiate()
+    button.backgroundColor.a = 0.8
+    button.borderColor.a = 0.3
+    button:addToUIManager()
+    button:setAlwaysOnTop(true)
+
+    -- Once the character is dead, the game takes the controls from any window that does not ask to keep them.
+    pcall(function() button.javaObject:setIgnoreLossControl(true) end)
+
+    -- The death screen can move, and it hides for good once the player starts a new character.
+    local drawButton = button.prerender
+    button.prerender = function(self)
+        local wasAsked, isDeathScreenShown = pcall(function() return deathScreen:isVisible() end)
+        if not wasAsked or not isDeathScreenShown then
+            self:setVisible(false)
+            self:removeFromUIManager()
+            return
+        end
+        self:setX(deathScreen.x + (deathScreen.width - self.width) / 2)
+        self:setY(deathScreen.y - BORDER_SPACING - BUTTON_HEIGHT)
+        drawButton(self)
+    end
+    return button
+end
+
+local function addDeathScreenButton(player)
+    if not BetterSaves.getLoadedSave() or not ISPostDeathUI or not ISPostDeathUI.instance then
+        return
+    end
+    local deathScreen = ISPostDeathUI.instance[player:getPlayerNum()]
+    if not deathScreen or deathScreen.hasBetterSavesHook or not deathScreen.buttonExit then
+        return
+    end
+    deathScreen.hasBetterSavesHook = true
+
+    local drawDeathScreen = deathScreen.prerender
+    deathScreen.prerender = function(self)
+        drawDeathScreen(self)
+        if not self.betterSavesButton and self.buttonExit:isVisible() then
+            -- Set before the button is made, so a failure is not tried again on every frame.
+            self.betterSavesButton = true
+            runGuarded("adding the Better Saves button to the death screen", function()
+                self.betterSavesButton = showDeathScreenButton(self)
+            end)
+        end
+    end
+end
+
+local hasOfferedSetup = false
+
+local function offerSetup()
+    -- Only a helper that was never set up opens the window by itself.
+    if hasOfferedSetup or BetterSavesWindow.instance or BetterSaves.getHealth() ~= HEALTH.MISSING or not isWindows() then
+        return
+    end
+    local mainScreen = MainScreen and MainScreen.instance
+    if not mainScreen or mainScreen.inGame == true or not mainScreen.betterSavesButton or not mainScreen.bottomPanel:isVisible() then
+        return
+    end
+    hasOfferedSetup = true
+    BetterSavesWindow.open(nil)
+end
+
+local hasReopenedForGoBack = false
+
+-- The game resets its screens on the way back from a save, so a restore under way needs its window again.
+local function reopenForGoBack()
+    if hasReopenedForGoBack or BetterSavesWindow.instance then
+        return
+    end
+    local saveKey, backupFile = BetterSaves.getGoBackFromSave()
+    local mainScreen = MainScreen and MainScreen.instance
+    if not saveKey or not mainScreen or mainScreen.inGame == true or not mainScreen.bottomPanel:isVisible() then
+        return
+    end
+    hasReopenedForGoBack = true
+    BetterSavesWindow.open(saveKey, backupFile)
+    BetterSavesWindow.instance.isReopenedForGoBack = true
+end
+
+local function closeWhenSaveLoads()
+    local window = BetterSavesWindow.instance
+    local activity = BetterSaves.getActivity()
+    if window and window.isReopenedForGoBack and activity and activity.isLoadingSave then
+        window:close()
+    end
+end
+
+-- The game builds its menu screen anew at the main menu and for every save, so the buttons are added each time.
+local function onMainMenuEnter()
+    runGuarded("adding the Better Saves button to the main menu", addMainMenuButton)
+    runGuarded("adding the Backups button to the Load screen", addLoadScreenButton)
+end
+
+local function onMainMenuFrame()
+    runGuarded("offering to finish the setup", offerSetup)
+    runGuarded("showing the go-back at the main menu", reopenForGoBack)
+    runGuarded("closing the window of the go-back", closeWhenSaveLoads)
+end
+
+local function onGameStart()
+    runGuarded("adding the Better Saves button to the pause menu", addPauseMenuButton)
+end
+
+local function onPlayerDeath(player)
+    runGuarded("adding the Better Saves button to the death screen", addDeathScreenButton, player)
+end
+
+if Events.OnMainMenuEnter then
+    Events.OnMainMenuEnter.Add(onMainMenuEnter)
+end
+if Events.OnFETick then
+    Events.OnFETick.Add(onMainMenuFrame)
+end
+Events.OnGameStart.Add(onGameStart)
+if Events.OnPlayerDeath then
+    Events.OnPlayerDeath.Add(onPlayerDeath)
+end

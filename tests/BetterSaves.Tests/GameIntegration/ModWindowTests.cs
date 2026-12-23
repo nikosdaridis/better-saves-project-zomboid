@@ -1,0 +1,1225 @@
+using System.Globalization;
+using BetterSaves.Configuration;
+using BetterSaves.Domain;
+using BetterSaves.GameIntegration;
+using BetterSaves.Storage;
+
+namespace BetterSaves.Tests.GameIntegration;
+
+public sealed class ModWindowTests : IDisposable
+{
+    private const long START_UNIX_MILLISECONDS = 1_795_000_000_000;
+    private const string LUA_DIRECTORY_NAME = "Lua";
+    // The helper version that BetterSavesClient.lua asks for.
+    private const string REQUIRED_WATCHER_VERSION = "0.1.0";
+    private const string NEWER_WATCHER_VERSION = "0.2.0";
+    private const string TOO_OLD_WATCHER_VERSION = "0.0.9";
+    private const string MOD_DIRECTORY_NAME = "WorkshopMod";
+    private const string RELEASE_FILE_PATH = "common/Setup/release.txt";
+    private const string RELEASE_FINGERPRINT = "3f6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4";
+    private const string SETUP_FOLDER_PATH = @"C:\Workshop\mods\BetterSaves\common\Setup";
+    private const string UPDATE_READY_START = "Update ready";
+    private const string UPDATE_READY_TITLE = "Better Saves: update ready";
+
+    // Twice the BORDER_SPACING of BetterSavesWindow.lua.
+    private const int MENU_BUTTON_TITLE_PADDING = 20;
+
+    // The game's small font draws the title for an update this much wider than the one for the setup.
+    private const int WIDER_TITLE_EXTRA_WIDTH = 11;
+    private const string OTHER_SAVE_NAME = "AnotherSave";
+    private const string CHARACTER_NAME = "Jane Doe";
+    private const string BACK_UP_BUTTON = "backUpButton";
+    private const string RESTORE_BUTTON = "restoreButton";
+    private const string FOLDER_BUTTON = "folderButton";
+    private const string CLOSE_BUTTON = "closeButton";
+    private const string SETUP_BUTTON = "setupButton";
+    private const string SWITCH_ON_BUTTON = "switchOnButton";
+    private const string SAVE_PICKER = "savePicker";
+    private const string DEATH_BUTTON_TITLE = "Go back to a backup";
+    private const string YES = "YES";
+    private const string NO = "NO";
+    private const char ROW_SEPARATOR = '|';
+    private const int POLL_STEP_MILLISECONDS = 600;
+    private const int MILLISECONDS_PER_MINUTE = 60_000;
+
+    private const int ELAPSED_STEP_MILLISECONDS = 12_000;
+
+    // Ten lines of the small font in these tests, each 16 dots high.
+    private const double PROGRESS_BAR_WIDTH = 160;
+
+    private const long PICTURE_LENGTH_BYTES = 4;
+
+    private const string PICTURE_OLDER_PREFIX = "Picture ";
+
+    // The kinds of drawing that UserInterfaceStandIn.lua records.
+    private const string PICTURE_DRAWING = "picture";
+    private const string RECT_DRAWING = "rect";
+
+    // A margin of 50 dots and a logo of 800.
+    private const double LOGO_RIGHT = 850;
+
+    // As long as BetterSavesClient.lua keeps showing the last answer.
+    private const int ACTIVITY_VISIBLE_MILLISECONDS = 20_000;
+
+    private const string WINDOW = "BetterSavesWindow.instance";
+    private const string LIST = "list";
+    private const string LIST_TYPE = "ISScrollingListBox";
+    private const char FIELD_SEPARATOR = '\t';
+    private const double TOLERANCE = 0.001;
+    private const int FOUR_K_WIDTH = 3840;
+    private const int FOUR_K_HEIGHT = 2160;
+
+    // The OWN_SIZE and the MINIMUM_SIZE of BetterSavesWindow.lua.
+    private const double PICTURE_OWN_SIDE = 256;
+    private const double PICTURE_MINIMUM_SIDE = 64;
+
+    // Too long for its place in the window at any text size.
+    private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
+
+    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+
+    private readonly TestWorkspace _workspace = new();
+    private readonly ModChannel _channel;
+    private readonly string _luaDirectoryPath;
+    private readonly string _saveKey;
+    private readonly SaveIdentity _otherIdentity = new(TestWorkspace.GAME_MODE, OTHER_SAVE_NAME);
+    private readonly ModScriptHost _mod;
+    private long _nowUnixMilliseconds = START_UNIX_MILLISECONDS;
+
+    public ModWindowTests()
+    {
+        _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
+        _luaDirectoryPath = Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME);
+        _saveKey = _workspace.Identity.ToString();
+        _mod = new ModScriptHost(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            // The mod catches its own failures, so a test would pass over them without this.
+            Assert.Empty(_mod.ReportedProblems);
+        }
+        finally
+        {
+            _workspace.Dispose();
+        }
+    }
+
+    [Fact]
+    public void ThePauseMenuOpensTheWindowWithTheBackupsOfTheLoadedSave()
+    {
+        StartGameWithBackups();
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Equal([BackupFileName(minutesAgo: 3), BackupFileName(minutesAgo: 6)], ReadWindowRows());
+        Assert.Contains($"Better Saves: backups of {TestWorkspace.SAVE_NAME}", frame, StringComparison.Ordinal);
+        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+
+        Assert.Contains("3 min ago", frame, StringComparison.Ordinal);
+        Assert.Contains("21 Jul 1993, 09:40", frame, StringComparison.Ordinal);
+        Assert.Contains("No in-game date  (dead)", frame, StringComparison.Ordinal);
+
+        // The newest backup is picked by itself, and the character is alive in it.
+        Assert.Contains(CHARACTER_NAME, frame, StringComparison.Ordinal);
+        Assert.DoesNotContain($"{CHARACTER_NAME},", frame, StringComparison.Ordinal);
+
+        PickWindowRow(2);
+        string secondFrame = DrawFrame();
+
+        Assert.Contains($"{CHARACTER_NAME}, dead", secondFrame, StringComparison.Ordinal);
+
+        Assert.False(IsWindowControlVisible(SAVE_PICKER));
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+        Assert.False(IsWindowControlVisible(SWITCH_ON_BUTTON));
+        Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
+        Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
+    }
+
+    [Fact]
+    public void GoingBackAsksOnceMoreAndOnlyThenLeavesTheCommandForTheWatcher()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        PickWindowRow(2);
+
+        ClickWindowButton(RESTORE_BUTTON);
+        string? question = ReadConfirmationText();
+
+        Assert.NotNull(question);
+        Assert.Contains("6 min ago", question, StringComparison.Ordinal);
+        Assert.Contains("kept as a backup", question, StringComparison.Ordinal);
+        Assert.Contains("dead in this backup", question, StringComparison.Ordinal);
+        Assert.Null(_channel.TryReadCommand());
+
+        AnswerConfirmation(YES);
+        ModCommand? command = _channel.TryReadCommand();
+        string frame = DrawFrame();
+
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.Restore, command.Kind);
+        Assert.Equal(_workspace.Identity, command.Identity);
+        Assert.Equal(BackupFileName(minutesAgo: 6), command.BackupFileName);
+        Assert.Contains("Asking for the backup...", frame, StringComparison.Ordinal);
+
+        Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+        Assert.False(IsWindowButtonUsable(BACK_UP_BUTTON));
+    }
+
+    [Fact]
+    public void AnsweringNoLeavesEverythingAsItIs()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(RESTORE_BUTTON);
+        AnswerConfirmation(NO);
+        DrawFrame();
+
+        Assert.Null(_channel.TryReadCommand());
+        Assert.Null(ReadConfirmationText());
+        Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
+        Assert.Equal(0, _mod.ExitToMenuCallCount);
+    }
+
+    [Fact]
+    public void BackUpNowLeavesTheCommandAndTheWindowSaysHowFarItIs()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(BACK_UP_BUTTON);
+        ModCommand? command = _channel.TryReadCommand();
+
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.BackupNow, command.Kind);
+        Assert.Contains("Asking for a backup...", DrawFrame(), StringComparison.Ordinal);
+
+        Announce(backupListRevision: 5, commandId: command.CommandId, commandState: ModCommandState.Working);
+        AdvanceAndTick();
+
+        Assert.Contains("Making the backup...", DrawFrame(), StringComparison.Ordinal);
+
+        // The watcher writes the new list before it says that the backup is made.
+        WriteBackupList(revision: 6, Listing(_workspace.Identity, minutesAgo: 0), Listing(_workspace.Identity, minutesAgo: 3), Listing(_workspace.Identity, minutesAgo: 6));
+        Announce(backupListRevision: 6, commandId: command.CommandId, commandState: ModCommandState.Done);
+        AdvanceAndTick();
+        string frame = DrawFrame();
+
+        Assert.Contains("The backup is made.", frame, StringComparison.Ordinal);
+        Assert.Equal(3, ReadWindowRows().Count);
+        Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
+    }
+
+    [Fact]
+    public void OpenFolderAsksTheHelperToShowTheBackupsWithThePickedOneSelected()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        PickWindowRow(2);
+        string pickedFileName = ReadPickedFile();
+
+        Assert.True(ReadButtonRight(BACK_UP_BUTTON) < ReadButtonLeft(FOLDER_BUTTON));
+        Assert.True(ReadButtonRight(FOLDER_BUTTON) < ReadButtonLeft(CLOSE_BUTTON));
+
+        ClickWindowButton(FOLDER_BUTTON);
+        ModCommand? command = _channel.TryReadCommand();
+
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.OpenFolder, command.Kind);
+        Assert.Equal(_workspace.Identity, command.Identity);
+        Assert.Equal(pickedFileName, command.BackupFileName);
+        Assert.Contains("Asking Better Saves to open the folder...", DrawFrame(), StringComparison.Ordinal);
+        Assert.False(IsWindowButtonUsable(FOLDER_BUTTON));
+
+        Announce(backupListRevision: 5, commandId: command.CommandId, commandState: ModCommandState.Done);
+        AdvanceAndTick();
+
+        Assert.Contains("Opened in File Explorer.", DrawFrame(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Alt+Tab", DrawFrame(), StringComparison.Ordinal);
+        Assert.True(IsWindowButtonUsable(FOLDER_BUTTON));
+    }
+
+    [Fact]
+    public void ThePickedBackupShowsItsPictureAndOnlyThePickedOneIsLoaded()
+    {
+        string pictureFileName = WritePicture("better-saves-0123456789abcdef.png");
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40") with
+            {
+                Picture = new SavePicture(DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-3), PICTURE_LENGTH_BYTES),
+                PictureFileName = pictureFileName
+            },
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:30"));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        DrawFrame();
+        List<string> drawnPictures = ReadDrawnPictures();
+
+        string expectedPicturePath = Path.Combine(_workspace.Paths.ModChannelDirectoryPath, "pictures", pictureFileName);
+        Assert.Equal([expectedPicturePath], drawnPictures);
+
+        // A second frame draws the picture again and must not load it again.
+        DrawFrame();
+
+        Assert.Equal([expectedPicturePath], _mod.LoadedPicturePaths);
+
+        PickWindowRow(2);
+        string frame = DrawFrame();
+
+        Assert.Contains("No picture", frame, StringComparison.Ordinal);
+        Assert.Empty(ReadDrawnPictures());
+        Assert.Single(_mod.LoadedPicturePaths);
+    }
+
+    [Fact]
+    public void APictureOlderThanItsBackupSaysByHowMuchOnAStripAcrossItsBottom()
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            ListingWithPicture(minutesAgo: 3, TimeSpan.FromMinutes(6), "better-saves-0000000000000001.png"),
+            ListingWithPicture(minutesAgo: 6, TimeSpan.FromSeconds(7.2), "better-saves-0000000000000002.png"),
+            ListingWithPicture(minutesAgo: 9, TimeSpan.FromSeconds(45), "better-saves-0000000000000003.png"),
+            ListingWithPicture(minutesAgo: 12, TimeSpan.FromHours(17.5), "better-saves-0000000000000004.png"),
+            ListingWithPicture(minutesAgo: 15, TimeSpan.FromDays(3), "better-saves-0000000000000005.png"));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        DrawFrame();
+        Box picture = Assert.Single(ReadDrawnBoxes(PICTURE_DRAWING));
+        DrawnText line = Assert.Single(ReadDrawnTexts(_mod), IsPictureOlderLine);
+        Box strip = Assert.Single(ReadDrawnBoxes(RECT_DRAWING), box => IsStripOf(box, picture));
+
+        Assert.Equal("Picture 6 min older", line.Text);
+        Assert.True(strip.Contains(line.Box));
+        Assert.InRange(strip.Height, line.Box.Height, picture.Height / 4);
+
+        // As after a full save, this picture is only seconds older than its backup.
+        PickWindowRow(2);
+        DrawFrame();
+
+        Assert.Single(ReadDrawnBoxes(PICTURE_DRAWING));
+        Assert.DoesNotContain(ReadDrawnTexts(_mod), IsPictureOlderLine);
+        Assert.DoesNotContain(ReadDrawnBoxes(RECT_DRAWING), box => IsStripOf(box, picture));
+
+        Assert.Equal("Picture 45 s older", ReadPictureOlderLine(3));
+        Assert.Equal("Picture 17 h older", ReadPictureOlderLine(4));
+        Assert.Equal("Picture 3 d older", ReadPictureOlderLine(5));
+    }
+
+    [Fact]
+    public void APictureNameThatTheHelperDidNotGiveIsNeverLoaded()
+    {
+        WritePicture("better-saves-0123456789abcdef.png");
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3) with
+            {
+                Picture = new SavePicture(DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS), PICTURE_LENGTH_BYTES),
+                PictureFileName = @"..\..\better-saves-0123456789abcdef.png"
+            });
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        Assert.Contains("No picture", DrawFrame(), StringComparison.Ordinal);
+        Assert.Empty(_mod.LoadedPicturePaths);
+    }
+
+    [Fact]
+    public void InsideASaveTheBackupsFollowTheLinesAboutTheHelperWithoutAGap()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        double listY = _mod.Evaluate("return BetterSavesWindow.instance.list.y").Number;
+        double savesLineY = _mod.Evaluate("return BetterSavesWindow.instance.layout.savesLineY").Number;
+        double pickerY = _mod.Evaluate("return BetterSavesWindow.instance.layout.pickerY").Number;
+
+        Assert.Equal(savesLineY, pickerY);
+        Assert.Equal(pickerY, listY);
+    }
+
+    [Fact]
+    public void TheWindowEndsWhereWhatItShowsEnds()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Box window = ReadBox(_mod, WINDOW);
+        Box list = ReadBox(_mod, WINDOW + ".list");
+        Box restore = ReadBox(_mod, WINDOW + ".restoreButton");
+        Box close = ReadBox(_mod, WINDOW + ".closeButton");
+        double margin = list.X - window.X;
+        double pictureSide = _mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number;
+        List<DrawnText> texts = ReadDrawnTexts(_mod);
+        DrawnText character = Assert.Single(texts, static text => text.Text == CHARACTER_NAME);
+
+        // The title and one line about the helper.
+        Assert.Equal(2, texts.Count(text => text.Box.Bottom <= list.Y));
+
+        Assert.Equal(character.Box.X, restore.X);
+        Assert.InRange(restore.Y - character.Box.Bottom, 0, margin);
+
+        Assert.Equal(window.Right - margin, character.Box.X + pictureSide);
+        Assert.Equal(window.Bottom - margin, close.Bottom);
+    }
+
+    [Fact]
+    public void TheLineUnderTheTitleSaysWhatThePlayerAskedForAndThenAgainThatBackupsAreMade()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(BACK_UP_BUTTON);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+        Announce(backupListRevision: 5, commandId: commandId, commandState: ModCommandState.Done);
+        AdvanceAndTick();
+        string frame = DrawFrame();
+
+        Assert.Contains("The backup is made.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain("Active.", frame, StringComparison.Ordinal);
+
+        _nowUnixMilliseconds += ACTIVITY_VISIBLE_MILLISECONDS;
+        Announce(backupListRevision: 5, commandId: commandId, commandState: ModCommandState.Done);
+        AdvanceAndTick();
+        frame = DrawFrame();
+
+        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain("The backup is made.", frame, StringComparison.Ordinal);
+    }
+
+    [InstalledGameTheory]
+    [InlineData("1x", 1920, 1080)]
+    [InlineData("2x", 2560, 1440)]
+    [InlineData("3x", 1366, 768)]
+    [InlineData("4x", 3840, 2160)]
+    [InlineData("4x", 1280, 720)]
+    public void WithTheGamesOwnFontsTheWindowFitsTheScreenAndEveryTextFitsItsPlace(string textSize, int screenWidth, int screenHeight)
+    {
+        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
+        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
+
+        foreach (bool isInSave in new[] { true, false })
+        {
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave);
+            string place = isInSave ? "in a save" : "in the main menu";
+            Box window = ReadBox(mod, WINDOW);
+            double margin = ReadBox(mod, $"{WINDOW}.{LIST}").X - window.X;
+            Box insideMargins = new(window.X + margin, window.Y + margin, window.Width - margin * 2, window.Height - margin * 2);
+            List<Box> shownControls = [.. WINDOW_CONTROLS.Where(control => mod.Evaluate($"return {WINDOW}.{control}:isVisible()").Boolean).Select(control => ReadBox(mod, $"{WINDOW}.{control}"))];
+
+            Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(window), $"{place}: the window {window} is not all on the screen.");
+            Assert.InRange(mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number, PICTURE_MINIMUM_SIDE, double.MaxValue);
+
+            List<DrawnText> texts = ReadDrawnTexts(mod);
+            Assert.True(IsOnWholeDots(window), $"{place}: the window stands between dots, at {window}.");
+            Assert.All(texts, text => Assert.True(IsOnWholeDots(text.Box), $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
+
+            List<DrawnText> rowTexts = [.. texts.Where(static text => text.OwnerType == LIST_TYPE)];
+            foreach (DrawnText text in texts.Where(static text => text.OwnerType != LIST_TYPE))
+            {
+                Assert.True(insideMargins.Contains(text.Box), $"{place}: \"{text.Text}\" at {text.Box} is outside the margins of the window {insideMargins}.");
+                Assert.False(shownControls.Exists(control => control.Overlaps(text.Box)), $"{place}: \"{text.Text}\" at {text.Box} runs into a button or the list.");
+            }
+
+            foreach (DrawnText text in rowTexts)
+            {
+                // On the right the list keeps two margins free for its scroll bar.
+                Box rowRoom = text.Owner with { Width = text.Owner.Width - margin * 2 };
+                Assert.True(text.Box.X >= rowRoom.X - TOLERANCE && text.Box.Right <= rowRoom.Right + TOLERANCE, $"{place}: \"{text.Text}\" at {text.Box} is outside its row {rowRoom}.");
+            }
+            for (int first = 0; first < rowTexts.Count; first++)
+            {
+                for (int second = first + 1; second < rowTexts.Count; second++)
+                {
+                    Box firstBox = rowTexts[first].Box;
+                    Box secondBox = rowTexts[second].Box;
+                    bool isSideBySide = firstBox.Y < secondBox.Bottom && secondBox.Y < firstBox.Bottom;
+                    double gap = Math.Max(secondBox.X - firstBox.Right, firstBox.X - secondBox.Right);
+                    Assert.True(!isSideBySide || gap >= margin - TOLERANCE, $"{place}: \"{rowTexts[first].Text}\" and \"{rowTexts[second].Text}\" are {gap} dots apart.");
+                }
+            }
+
+            Assert.Empty(mod.ReportedProblems);
+        }
+    }
+
+    [InstalledGameFact]
+    public void OnAFourKScreenWithTheLargestTextTheWindowTakesAThirdOfTheWidthAndShowsTheWholePicture()
+    {
+        GameFonts fonts = InstalledGame.ReadFonts("4x") ?? throw new InvalidOperationException("The game was not found.");
+        ModScriptHost mod = OpenWindowOnScreen(new UserInterfaceScreen(FOUR_K_WIDTH, FOUR_K_HEIGHT, fonts), isInSave: true);
+        Box window = ReadBox(mod, WINDOW);
+
+        Assert.True(window.Width < FOUR_K_WIDTH / 3.0, $"The window is {window.Width} dots wide.");
+        Assert.True(window.Height < FOUR_K_HEIGHT / 2.0, $"The window is {window.Height} dots tall.");
+
+        // A line of the largest text is 38 dots tall, twice the 19 of the smallest.
+        Assert.Equal(PICTURE_OWN_SIDE * 2, mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number);
+        Assert.Empty(mod.ReportedProblems);
+    }
+
+    [Fact]
+    public void TheWindowStandsBesideTheGamesLogoWhereThereIsRoom()
+    {
+        _mod.Evaluate(
+            """
+            MainScreen.instance.logoTexture = { getWidth = function() return 800 end, getHeight = function() return 400 end }
+            MainScreen.instance.calcLogoHeight = function() return 400 end
+            """);
+        StartGameWithBackups();
+
+        ClickMenuScreenButton();
+        double windowX = _mod.Evaluate("return BetterSavesWindow.instance.x").Number;
+
+        Assert.True(windowX >= LOGO_RIGHT, $"The window starts at {windowX}, over the logo, which ends at {LOGO_RIGHT}.");
+    }
+
+    [Fact]
+    public void WhileTheBackupIsUnpackedTheWindowShowsABarAndThePercent()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(RESTORE_BUTTON);
+        AnswerConfirmation(YES);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+
+        Announce(commandId: commandId, commandState: ModCommandState.Working, commandProgressPercent: 47);
+        AdvanceAndTick();
+        string frame = DrawFrame();
+        List<DrawnRect> rects = ReadDrawnRects();
+
+        Assert.Contains("47%  Checking and unpacking the backup...", frame, StringComparison.Ordinal);
+
+        DrawnRect bar = Assert.Single(rects, static rect => rect.Width == PROGRESS_BAR_WIDTH);
+        DrawnRect filled = Assert.Single(rects, rect => rect.X == bar.X && rect.Y == bar.Y && rect.Width < bar.Width);
+
+        Assert.Equal(Math.Floor(PROGRESS_BAR_WIDTH * 47 / 100.0), filled.Width);
+
+        Announce(commandId: commandId, commandState: ModCommandState.Working, commandProgressPercent: 100);
+        AdvanceAndTick();
+
+        Assert.Contains("100%  Checking and unpacking the backup...", DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AStepThatCannotBeMeasuredCountsItsSeconds()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(BACK_UP_BUTTON);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+        Announce(commandId: commandId, commandState: ModCommandState.Working);
+        AdvanceAndTick();
+
+        Assert.Contains("Making the backup...  (0 s)", DrawFrame(), StringComparison.Ordinal);
+
+        Announce(commandId: commandId, commandState: ModCommandState.Working);
+        AdvanceAndTick(ELAPSED_STEP_MILLISECONDS);
+        string frame = DrawFrame();
+
+        Assert.Contains("Making the backup...  (12 s)", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(ReadDrawnRects(), static rect => rect.Width == PROGRESS_BAR_WIDTH);
+    }
+
+    [Fact]
+    public void AGoBackStillUnderWayAtTheMainMenuOpensTheWindowAgainUntilTheSaveLoads()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(RESTORE_BUTTON);
+        AnswerConfirmation(YES);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+        Announce(commandId: commandId, commandState: ModCommandState.Ready);
+        AdvanceAndTick();
+
+        Assert.Equal(1, _mod.ExitToMenuCallCount);
+
+        // On the way to the main menu the game resets its screens, the window with them.
+        _mod.Evaluate("BetterSavesWindow.instance:close() MainScreen.instance.inGame = false");
+        _mod.EnterMainMenu();
+        Announce(commandId: commandId, commandState: ModCommandState.Ready);
+        AdvanceAndTickInMenu();
+        string frame = DrawFrame();
+
+        Assert.True(IsWindowOpen());
+        Assert.Contains("It goes in place once the game closes the save.", frame, StringComparison.Ordinal);
+
+        Announce(commandId: commandId, commandState: ModCommandState.Done);
+        AdvanceAndTickInMenu();
+
+        Assert.Equal([_saveKey], _mod.LoadedSaves);
+        Assert.False(IsWindowOpen());
+
+        AdvanceAndTickInMenu();
+
+        Assert.False(IsWindowOpen());
+    }
+
+    [Fact]
+    public void ARowThePlayerHadPickedStaysPickedWhenTheListGrows()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        PickWindowRow(2);
+
+        WriteBackupList(revision: 6, Listing(_workspace.Identity, minutesAgo: 0), Listing(_workspace.Identity, minutesAgo: 3), Listing(_workspace.Identity, minutesAgo: 6));
+        Announce(backupListRevision: 6);
+        AdvanceAndTick();
+        DrawFrame();
+
+        Assert.Equal(BackupFileName(minutesAgo: 6), ReadPickedFile());
+    }
+
+    [Fact]
+    public void WithoutTheHelperTheMainMenuAsksToFinishTheSetupAndTheButtonOpensTheFolder()
+    {
+        _mod.EnterMainMenu();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Contains("One step left.", frame, StringComparison.Ordinal);
+        Assert.Contains("double-click Install", frame, StringComparison.Ordinal);
+        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
+        Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+        Assert.False(IsWindowControlVisible(BACK_UP_BUTTON));
+
+        ClickWindowButton(SETUP_BUTTON);
+
+        Assert.Equal(SETUP_FOLDER_PATH, _mod.Evaluate("return TestUi.openedFolders[1]").String);
+
+        // The helper is installed and writes its first sign of life.
+        Announce();
+        AdvanceAndTickInMenu();
+        frame = DrawFrame();
+
+        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+        Assert.Equal("Better Saves", ReadMenuScreenButtonTitle());
+    }
+
+    [Fact]
+    public void APlayerWhoHasJustSubscribedIsShownTheOneStepThatIsLeft()
+    {
+        _mod.EnterMainMenu();
+
+        Assert.False(IsWindowOpen());
+
+        _mod.FrontEndTick();
+
+        Assert.True(IsWindowOpen());
+        Assert.Contains("One step left.", DrawFrame(), StringComparison.Ordinal);
+
+        _mod.Evaluate("BetterSavesWindow.instance:close()");
+        AdvanceAndTickInMenu();
+        AdvanceAndTickInMenu();
+
+        Assert.False(IsWindowOpen());
+    }
+
+    [Fact]
+    public void AHelperThatIsInstalledNeverOpensTheWindowByItself()
+    {
+        _mod.EnterMainMenu();
+        Announce();
+
+        AdvanceAndTickInMenu();
+        AdvanceAndTickInMenu();
+
+        Assert.False(IsWindowOpen());
+    }
+
+    [Fact]
+    public void ANewerHelperThatIsReadyIsOfferedInTheWindowWhileEverythingKeepsWorking()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        StartGameWithBackups();
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Contains("Active. Update ready. Press Finish setup, then double-click Install.", frame, StringComparison.Ordinal);
+
+        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
+        Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
+        Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
+
+        ClickWindowButton(SETUP_BUTTON);
+
+        Assert.Equal(SETUP_FOLDER_PATH, _mod.Evaluate("return TestUi.openedFolders[1]").String);
+
+        // The player has run Install, and the newer helper writes its first sign of life.
+        Announce(backupListRevision: 5, watcherVersion: NEWER_WATCHER_VERSION);
+        AdvanceAndTick();
+        frame = DrawFrame();
+
+        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+    }
+
+    [Fact]
+    public void TheMainMenuSaysThatANewerHelperIsReadyAndNeverOpensTheWindowForIt()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+        Announce();
+
+        AdvanceAndTickInMenu();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal(UPDATE_READY_TITLE, ReadMenuScreenButtonTitle());
+
+        Assert.False(IsWindowOpen());
+
+        Announce(watcherVersion: NEWER_WATCHER_VERSION);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal("Better Saves", ReadMenuScreenButtonTitle());
+        Assert.False(IsWindowOpen());
+    }
+
+    [Fact]
+    public void TheMainMenuButtonIsMadeForItsLongestTitle()
+    {
+        // Every letter is of one width here, so this makes the one title wider as the game's font does.
+        _mod.Evaluate(
+            $$"""
+            local readStandInTextManager = getTextManager
+            getTextManager = function()
+                local textManager = readStandInTextManager()
+                local measureEvenly = textManager.MeasureStringX
+                textManager.MeasureStringX = function(self, font, text)
+                    return measureEvenly(self, font, text) + (text == "{{UPDATE_READY_TITLE}}" and {{WIDER_TITLE_EXTRA_WIDTH}} or 0)
+                end
+                return textManager
+            end
+            """);
+
+        _mod.EnterMainMenu();
+
+        double titleWidth = _mod.Evaluate($"return getTextManager():MeasureStringX(UIFont.Small, '{UPDATE_READY_TITLE}')").Number;
+        double buttonWidth = _mod.Evaluate("return MainScreen.instance.betterSavesButton.width").Number;
+        double buttonRightEdge = _mod.Evaluate("local button = MainScreen.instance.betterSavesButton return button.x + button.width").Number;
+        double gameButtonRightEdge = _mod.Evaluate("local button = MainScreen.instance.termsOfService return button.x + button.width").Number;
+
+        Assert.Equal(titleWidth + MENU_BUTTON_TITLE_PADDING, buttonWidth);
+
+        Assert.Equal(gameButtonRightEdge, buttonRightEdge);
+        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+    }
+
+    [Fact]
+    public void WhileTheHelperIsMissingTheSetupComesBeforeANewerHelper()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+
+        AdvanceAndTickInMenu();
+        string frame = DrawFrame();
+
+        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+        Assert.Contains("One step left.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AHelperThatIsTooOldForTheModIsSentToInstallAndOffersNothingUntilThen()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+        Announce(watcherVersion: TOO_OLD_WATCHER_VERSION);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Contains("Better Saves needs an update. Press Finish setup, then double-click Install.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
+        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
+        Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+    }
+
+    [Fact]
+    public void OnAnotherSystemTheWindowSaysThatItNeedsWindowsAndOffersNoSetup()
+    {
+        _mod.Evaluate("TestUi.isWindows = false");
+        _mod.EnterMainMenu();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal("Better Saves", ReadMenuScreenButtonTitle());
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Contains("needs Windows", frame, StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+    }
+
+    [Fact]
+    public void TheLoadScreenOpensTheBackupsOfTheSaveThatIsPickedThere()
+    {
+        _mod.EnterMainMenu();
+        WriteBackupList(revision: 5, Listing(_otherIdentity, minutesAgo: 1), Listing(_workspace.Identity, minutesAgo: 3), Listing(_workspace.Identity, minutesAgo: 6));
+        Announce(backupListRevision: 5);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        // No save is picked on the Load screen yet.
+        Assert.False(_mod.Evaluate("return MainScreen.instance.loadScreen.betterSavesButton:isVisible()").Boolean);
+
+        _mod.Evaluate($"TestUi.pickSaveOnLoadScreen('{TestWorkspace.GAME_MODE}', '{OTHER_SAVE_NAME}')");
+        DrawFrame();
+        _mod.Evaluate("MainScreen.instance.loadScreen.betterSavesButton:forceClick()");
+        string frame = DrawFrame();
+
+        Assert.Equal([BackupFileName(minutesAgo: 1)], ReadWindowRows());
+        Assert.Contains($"Better Saves: backups of {OTHER_SAVE_NAME}", frame, StringComparison.Ordinal);
+        Assert.True(IsWindowControlVisible(SAVE_PICKER));
+        Assert.False(IsWindowControlVisible(BACK_UP_BUTTON));
+
+        _mod.Evaluate($"BetterSavesWindow.instance.{SAVE_PICKER}:pick(2)");
+        DrawFrame();
+
+        Assert.Equal([BackupFileName(minutesAgo: 3), BackupFileName(minutesAgo: 6)], ReadWindowRows());
+
+        ClickWindowButton(RESTORE_BUTTON);
+        string? question = ReadConfirmationText();
+
+        Assert.NotNull(question);
+        Assert.DoesNotContain("main menu", question, StringComparison.Ordinal);
+        Assert.Contains("kept as a backup", question, StringComparison.Ordinal);
+
+        AnswerConfirmation(YES);
+
+        Assert.Equal(BackupFileName(minutesAgo: 3), _channel.TryReadCommand()?.BackupFileName);
+        Assert.Equal(_workspace.Identity, _channel.TryReadCommand()?.Identity);
+    }
+
+    [Fact]
+    public void TheDeathScreenOffersTheNewestBackupInWhichTheCharacterIsAlive()
+    {
+        _mod.StartGame();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: 3), Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+
+        _mod.IsPlayerDead = true;
+        _mod.RaisePlayerDeath();
+        _nowUnixMilliseconds += MILLISECONDS_PER_MINUTE;
+
+        // A backup asked for after the death holds the death.
+        WriteBackupList(
+            revision: 6,
+            Listing(_workspace.Identity, minutesAgo: -1, PlayerState.Dead, CHARACTER_NAME),
+            Listing(_workspace.Identity, minutesAgo: 3),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME));
+        Announce(backupListRevision: 6);
+        AdvanceAndTick();
+        DrawFrame();
+
+        Assert.False(HasOpenButton(DEATH_BUTTON_TITLE));
+
+        _mod.Evaluate("TestUi.showDeathScreenButtons()");
+        DrawFrame();
+
+        Assert.True(HasOpenButton(DEATH_BUTTON_TITLE));
+
+        _mod.Evaluate($"TestUi.findOpenButton('{DEATH_BUTTON_TITLE}'):forceClick()");
+        DrawFrame();
+
+        Assert.Equal(3, ReadWindowRows().Count);
+        Assert.Equal(BackupFileName(minutesAgo: 3), ReadPickedFile());
+
+        // The player starts a new character instead.
+        _mod.Evaluate("TestUi.hideDeathScreen()");
+        DrawFrame();
+
+        Assert.False(HasOpenButton(DEATH_BUTTON_TITLE));
+    }
+
+    [Fact]
+    public void SavesThatDoNotLoadTheModAreSwitchedOnWhenThePlayerAsksForIt()
+    {
+        _mod.Evaluate(
+            """
+            TestUi.saves = {
+                { folder = "Sandbox/WithoutTheMod", gameMode = "Sandbox", hasModList = true, isModActive = false },
+                { folder = "Sandbox/WithTheMod", gameMode = "Sandbox", hasModList = true, isModActive = true },
+                { folder = "Multiplayer/OnAServer", gameMode = "Multiplayer", hasModList = true, isModActive = false },
+                { folder = "Sandbox/FromBeforeModLists", gameMode = "Sandbox", hasModList = false, isModActive = false },
+            }
+            """);
+        _mod.EnterMainMenu();
+        Announce();
+        AdvanceAndTickInMenu();
+
+        ClickMenuScreenButton();
+        string frame = DrawFrame();
+
+        Assert.Contains("switched off in 1 of your saves", frame, StringComparison.Ordinal);
+        Assert.True(IsWindowButtonUsable(SWITCH_ON_BUTTON));
+        Assert.Equal(0, _mod.Evaluate("return #TestUi.savefileWrites").Number);
+
+        ClickWindowButton(SWITCH_ON_BUTTON);
+        frame = DrawFrame();
+
+        Assert.Equal("Sandbox/WithoutTheMod|WriteModsDotTxt|BetterSaves", _mod.Evaluate("return table.concat(TestUi.savefileWrites, ';')").String);
+        Assert.Contains("switched on in 1 more of your saves", frame, StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SWITCH_ON_BUTTON));
+    }
+
+    [Fact]
+    public void AScreenOfTheGameThatHasChangedCostsAButtonAndNothingElse()
+    {
+        // A game update has renamed the corner buttons of the menu and rebuilt the Load screen.
+        _mod.Evaluate(
+            """
+            MainScreen.instance.reportBug = nil
+            MainScreen.instance.termsOfService = nil
+            MainScreen.instance.modListDetail = nil
+            MainScreen.instance.loadScreen.deleteButton = nil
+            """);
+
+        _mod.EnterMainMenu();
+        Announce();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.False(_mod.Evaluate("return MainScreen.instance.betterSavesButton ~= nil").Boolean);
+        Assert.False(_mod.Evaluate("return MainScreen.instance.loadScreen.betterSavesButton ~= nil").Boolean);
+
+        Assert.Equal("protected", _mod.GetHealth());
+    }
+
+    private void StartGameWithBackups()
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_otherIdentity, minutesAgo: 1),
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40"),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Dead, CHARACTER_NAME));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+    }
+
+    private string DrawFrame() => _mod.Evaluate("return TestUi.drawFrame()").String;
+
+    private void ClickMenuScreenButton() => _mod.Evaluate("MainScreen.instance.betterSavesButton:forceClick()");
+
+    private string ReadMenuScreenButtonTitle() => _mod.Evaluate("return MainScreen.instance.betterSavesButton.title").String;
+
+    private List<string> ReadWindowRows()
+    {
+        string rows = _mod.Evaluate(
+            $$"""
+            local files = {}
+            for _, row in ipairs(BetterSavesWindow.instance.list.items) do
+                files[#files + 1] = row.item.file
+            end
+            return table.concat(files, "{{ROW_SEPARATOR}}")
+            """).String;
+
+        return [.. rows.Split(ROW_SEPARATOR, StringSplitOptions.RemoveEmptyEntries)];
+    }
+
+    private void PickWindowRow(int rowNumber) => _mod.Evaluate($"BetterSavesWindow.instance.list.selected = {rowNumber}");
+
+    private string ReadPickedFile() => _mod.Evaluate("return BetterSavesWindow.instance:getPickedBackup().file").String;
+
+    private void ClickWindowButton(string buttonName) => _mod.Evaluate($"BetterSavesWindow.instance.{buttonName}:forceClick()");
+
+    private bool IsWindowControlVisible(string controlName) => _mod.Evaluate($"return BetterSavesWindow.instance.{controlName}:isVisible()").Boolean;
+
+    private double ReadButtonLeft(string buttonName) => _mod.Evaluate($"return BetterSavesWindow.instance.{buttonName}.x").Number;
+
+    private double ReadButtonRight(string buttonName) =>
+        _mod.Evaluate($"local button = BetterSavesWindow.instance.{buttonName} return button.x + button.width").Number;
+
+    private bool IsWindowButtonUsable(string buttonName) =>
+        _mod.Evaluate($"local button = BetterSavesWindow.instance.{buttonName} return button:isVisible() and button:isEnabled()").Boolean;
+
+    private bool HasOpenButton(string title) => _mod.Evaluate($"return TestUi.findOpenButton('{title}') ~= nil").Boolean;
+
+    private bool IsWindowOpen() => _mod.Evaluate("return BetterSavesWindow.instance ~= nil").Boolean;
+
+    private string? ReadConfirmationText() =>
+        _mod.Evaluate("local dialog = TestUi.findOpen('ISModalRichText') return dialog and dialog.text or nil") is { Type: MoonSharp.Interpreter.DataType.String } text ? text.String : null;
+
+    private void AnswerConfirmation(string buttonName) => _mod.Evaluate($"TestUi.findOpen('ISModalRichText'):answer('{buttonName}')");
+
+    private void ReleaseModWithHelper(string helperVersion)
+    {
+        string modDirectoryPath = Path.Combine(_workspace.RootPath, MOD_DIRECTORY_NAME);
+        string releaseFilePath = Path.Combine(modDirectoryPath, RELEASE_FILE_PATH);
+
+        Directory.CreateDirectory(Path.GetDirectoryName(releaseFilePath) ?? modDirectoryPath);
+        File.WriteAllText(releaseFilePath, $"helperVersion={helperVersion}\nhelperSha256={RELEASE_FINGERPRINT}\nrepository=someone/some-repository\n");
+        _mod.ModDirectoryPath = modDirectoryPath;
+    }
+
+    private void Announce(
+        long backupListRevision = 0,
+        long commandId = 0,
+        ModCommandState commandState = ModCommandState.None,
+        string watcherVersion = REQUIRED_WATCHER_VERSION,
+        int? commandProgressPercent = null)
+    {
+        bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
+        {
+            WatcherVersion = watcherVersion,
+            HeartbeatUnixMilliseconds = _nowUnixMilliseconds,
+            Settings = new BetterSavesOptions(),
+            BackupListRevision = backupListRevision,
+            CommandId = commandId,
+            CommandState = commandState,
+            CommandProgressPercent = commandProgressPercent
+        });
+
+        Assert.True(wasWritten);
+    }
+
+    private string WritePicture(string pictureFileName)
+    {
+        string picturesDirectoryPath = Path.Combine(_workspace.Paths.ModChannelDirectoryPath, "pictures");
+        Directory.CreateDirectory(picturesDirectoryPath);
+        File.WriteAllBytes(Path.Combine(picturesDirectoryPath, pictureFileName), [1, 2, 3, 4]);
+        return pictureFileName;
+    }
+
+    private List<string> ReadDrawnPictures() =>
+    [
+        .. _mod.Evaluate("return table.concat(TestUi.drawnPictures, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    ];
+
+    private List<Box> ReadDrawnBoxes(string kind) =>
+    [
+        .. _mod.Evaluate(
+            $$"""
+            local lines = {}
+            for _, drawing in ipairs(TestUi.drawings) do
+                if drawing.kind == "{{kind}}" then
+                    lines[#lines + 1] = table.concat({ drawing.x, drawing.y, drawing.width, drawing.height }, "{{FIELD_SEPARATOR}}")
+                end
+            end
+            return table.concat(lines, "\n")
+            """).String
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(static line => line.Split(FIELD_SEPARATOR).Select(static value => double.Parse(value, CultureInfo.InvariantCulture)).ToArray())
+            .Select(static values => new Box(values[0], values[1], values[2], values[3]))
+    ];
+
+    /// <summary>
+    /// Picks the row first, and returns null when no such line is drawn for it.
+    /// </summary>
+    private string? ReadPictureOlderLine(int rowNumber)
+    {
+        PickWindowRow(rowNumber);
+        DrawFrame();
+        return ReadDrawnTexts(_mod).SingleOrDefault(IsPictureOlderLine)?.Text;
+    }
+
+    private static bool IsPictureOlderLine(DrawnText text) => text.Text.StartsWith(PICTURE_OLDER_PREFIX, StringComparison.Ordinal);
+
+    private static bool IsStripOf(Box box, Box picture) => box.X == picture.X && box.Width == picture.Width && box.Bottom == picture.Bottom;
+
+    private BackupListing ListingWithPicture(int minutesAgo, TimeSpan pictureOlderBy, string pictureFileName)
+    {
+        BackupListing listing = Listing(_workspace.Identity, minutesAgo, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40");
+        return listing with
+        {
+            Picture = new SavePicture(listing.CreatedUtc - pictureOlderBy, PICTURE_LENGTH_BYTES),
+            PictureFileName = WritePicture(pictureFileName)
+        };
+    }
+
+    private List<DrawnRect> ReadDrawnRects() =>
+    [
+        .. _mod.Evaluate("return TestUi.describeDrawnRects()").String
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(static line => line.Split(','))
+            .Select(static parts => new DrawnRect(double.Parse(parts[0], CultureInfo.InvariantCulture), double.Parse(parts[1], CultureInfo.InvariantCulture), double.Parse(parts[2], CultureInfo.InvariantCulture), double.Parse(parts[3], CultureInfo.InvariantCulture)))
+    ];
+
+    private sealed record DrawnRect(double X, double Y, double Width, double Height);
+
+    private sealed record Box(double X, double Y, double Width, double Height)
+    {
+        public double Right => X + Width;
+
+        public double Bottom => Y + Height;
+
+        public bool Contains(Box other) =>
+            other.X >= X - TOLERANCE && other.Right <= Right + TOLERANCE && other.Y >= Y - TOLERANCE && other.Bottom <= Bottom + TOLERANCE;
+
+        public bool Overlaps(Box other) =>
+            other.X < Right - TOLERANCE && X < other.Right - TOLERANCE && other.Y < Bottom - TOLERANCE && Y < other.Bottom - TOLERANCE;
+    }
+
+    /// <summary>
+    /// The owner is the box of the element that drew the text.
+    /// </summary>
+    private sealed record DrawnText(string Text, Box Box, string OwnerType, Box Owner);
+
+    private static bool IsOnWholeDots(Box box) => double.IsInteger(box.X) && double.IsInteger(box.Y);
+
+    private static Box ReadBox(ModScriptHost mod, string element)
+    {
+        string box = mod.Evaluate(
+            $$"""
+            local element = {{element}}
+            local x, y = 0, 0
+            local current = element
+            while current do
+                x = x + (current.x or 0)
+                y = y + (current.y or 0)
+                current = current.parent
+            end
+            return table.concat({ x, y, element.width, element.height }, "{{FIELD_SEPARATOR}}")
+            """).String;
+        double[] values = [.. box.Split(FIELD_SEPARATOR).Select(static value => double.Parse(value, CultureInfo.InvariantCulture))];
+        return new Box(values[0], values[1], values[2], values[3]);
+    }
+
+    private static List<DrawnText> ReadDrawnTexts(ModScriptHost mod)
+    {
+        string drawings = mod.Evaluate(
+            $$"""
+            local lines = {}
+            for _, drawing in ipairs(TestUi.drawings) do
+                if drawing.kind == "text" then
+                    lines[#lines + 1] = table.concat({
+                        drawing.text, drawing.x, drawing.y, drawing.width, drawing.height,
+                        drawing.ownerType, drawing.ownerX, drawing.ownerY, drawing.ownerWidth, drawing.ownerHeight,
+                    }, "{{FIELD_SEPARATOR}}")
+                end
+            end
+            return table.concat(lines, "\n")
+            """).String;
+
+        List<DrawnText> texts = [];
+        foreach (string line in drawings.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] fields = line.Split(FIELD_SEPARATOR);
+            double[] numbers = [.. fields.Where(static (_, index) => index is not 0 and not 5).Select(static field => double.Parse(field, CultureInfo.InvariantCulture))];
+            texts.Add(new DrawnText(fields[0], new Box(numbers[0], numbers[1], numbers[2], numbers[3]), fields[5], new Box(numbers[4], numbers[5], numbers[6], numbers[7])));
+        }
+        return texts;
+    }
+
+    private ModScriptHost OpenWindowOnScreen(UserInterfaceScreen screen, bool isInSave)
+    {
+        ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, LONG_CHARACTER_NAME, "1993-09-28 23:59"),
+            Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40"),
+            Listing(_workspace.Identity, minutesAgo: 600, PlayerState.Dead, CHARACTER_NAME),
+            Listing(_workspace.Identity, minutesAgo: 9_000));
+
+        if (isInSave)
+        {
+            mod.StartGame();
+            Announce(backupListRevision: 5);
+            _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+            mod.Tick();
+        }
+        else
+        {
+            // Two saves do not load the mod, so the window has its line about them.
+            mod.Evaluate(
+                """
+                TestUi.saves = {
+                    { folder = "Sandbox/Riverside", gameMode = "Sandbox", hasModList = true, isModActive = false },
+                    { folder = "Survivor/West Point", gameMode = "Survivor", hasModList = true, isModActive = false },
+                }
+                """);
+            mod.EnterMainMenu();
+            Announce(backupListRevision: 5);
+            _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+            mod.FrontEndTick();
+        }
+
+        mod.Evaluate("MainScreen.instance.betterSavesButton:forceClick()");
+        mod.Evaluate("TestUi.drawFrame()");
+        return mod;
+    }
+
+    private void WriteBackupList(long revision, params BackupListing[] listings) =>
+        Assert.True(_channel.TryWriteBackupList(revision, listings, TimeZoneInfo.Utc));
+
+    /// <summary>
+    /// Describes a backup that was made the given number of minutes before the test began.
+    /// </summary>
+    private static BackupListing Listing(SaveIdentity identity, int minutesAgo, PlayerState? playerState = null, string? characterName = null, string? gameDateText = null)
+    {
+        DateTimeOffset createdUtc = DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-minutesAgo);
+
+        return new BackupListing
+        {
+            Backup = new BackupDescriptor
+            {
+                FilePath = Path.Combine(@"C:\Backups", identity.GameMode, identity.SaveName, BackupFileName(minutesAgo)),
+                Identity = identity,
+                CreatedLocal = createdUtc.UtcDateTime,
+                Kind = BackupKind.Scheduled,
+                Completeness = SaveCompleteness.FullSave,
+                SizeBytes = 1_000
+            },
+            CreatedUtc = createdUtc,
+            Game = playerState is null && characterName is null && gameDateText is null
+                ? null
+                : new GameSnapshotInfo { PlayerState = playerState, CharacterName = characterName, GameDateText = gameDateText }
+        };
+    }
+
+    private static string BackupFileName(int minutesAgo) => BackupNaming.BuildFileName(
+        DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-minutesAgo).UtcDateTime,
+        BackupKind.Scheduled,
+        SaveCompleteness.FullSave);
+
+    private void AdvanceAndTick(int milliseconds = POLL_STEP_MILLISECONDS)
+    {
+        _nowUnixMilliseconds += milliseconds;
+        _mod.Tick();
+    }
+
+    private void AdvanceAndTickInMenu(int milliseconds = POLL_STEP_MILLISECONDS)
+    {
+        _nowUnixMilliseconds += milliseconds;
+        _mod.FrontEndTick();
+    }
+}

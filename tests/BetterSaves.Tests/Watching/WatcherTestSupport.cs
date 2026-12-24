@@ -1,0 +1,309 @@
+using System.Diagnostics;
+using BetterSaves.Configuration;
+using BetterSaves.Domain;
+using BetterSaves.Infrastructure;
+using BetterSaves.Tests.GameIntegration;
+using BetterSaves.Watching;
+
+namespace BetterSaves.Tests.Watching;
+
+internal static class WatcherTestTimings
+{
+    /// <summary>
+    /// The interval is an hour, so only the first backup of a test falls due by itself.
+    /// </summary>
+    public static readonly WatcherTimings FAST = new()
+    {
+        QuietBeforeCapture = TimeSpan.FromMilliseconds(150),
+        QuietWaitTimeout = TimeSpan.FromSeconds(3),
+        ClosedSaveQuiet = TimeSpan.FromMilliseconds(150),
+        SaveAnswerTimeout = TimeSpan.FromSeconds(2),
+        LiveSaveProofTimeout = TimeSpan.FromSeconds(1),
+        MinimumBackupSpacing = TimeSpan.Zero,
+        ActiveTick = TimeSpan.FromMilliseconds(50),
+        IdleTick = TimeSpan.FromMilliseconds(50),
+        MinimumTickSpacing = TimeSpan.FromMilliseconds(10),
+        HeartbeatInterval = TimeSpan.FromMilliseconds(200),
+        RestoreRetryInterval = TimeSpan.FromMilliseconds(50),
+        BackupIntervalOverride = TimeSpan.FromHours(1)
+    };
+}
+
+internal static class GameStandIn
+{
+    public const string LIVE_SAVE_MARKER_FILE_NAME = "map_t.bin";
+
+    private static readonly string[] FULL_SAVE_MARKER_FILE_NAMES = ["map_ver.bin", "map.bin"];
+    private static readonly byte[] CLOCK_AFTER_BACKGROUND_SAVE = [5, 6, 7, 8];
+
+    /// <summary>
+    /// The test process stands for the game, since it is certain to be running.
+    /// </summary>
+    public static string GetProcessName()
+    {
+        using Process currentProcess = Process.GetCurrentProcess();
+        return currentProcess.ProcessName;
+    }
+
+    public static void WriteFullSave(TestWorkspace workspace, string otherFileName, byte[] otherFileContent)
+    {
+        foreach (string markerFileName in FULL_SAVE_MARKER_FILE_NAMES)
+        {
+            workspace.WriteSaveFile(markerFileName, [1, 2, 3, 4]);
+        }
+
+        workspace.WriteSaveFile(otherFileName, otherFileContent);
+    }
+
+    public static void WriteLiveSavePart(TestWorkspace workspace, string partName)
+    {
+        if (partName == ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+        {
+            workspace.WriteSaveFile(LIVE_SAVE_MARKER_FILE_NAME, CLOCK_AFTER_BACKGROUND_SAVE);
+        }
+    }
+
+    /// <summary>
+    /// Only a write after the mod's request can then count as the game's background save.
+    /// </summary>
+    public static void AgeTheClockFile(TestWorkspace workspace) =>
+        File.SetLastWriteTimeUtc(Path.Combine(workspace.SaveDirectoryPath, LIVE_SAVE_MARKER_FILE_NAME), DateTime.UtcNow.AddHours(-1));
+}
+
+internal static class Waiting
+{
+    private const int POLL_MILLISECONDS = 50;
+
+    private static readonly TimeSpan TIMEOUT = TimeSpan.FromSeconds(30);
+
+    public static void Until(Func<bool> isReached, string failureMessage) =>
+        For(() => isReached() ? failureMessage : null, failureMessage);
+
+    public static TResult For<TResult>(Func<TResult?> tryGet, string failureMessage)
+        where TResult : class
+    {
+        long waitStartedTimestamp = Stopwatch.GetTimestamp();
+
+        while (Stopwatch.GetElapsedTime(waitStartedTimestamp) < TIMEOUT)
+        {
+            if (tryGet() is TResult result)
+            {
+                return result;
+            }
+
+            Thread.Sleep(POLL_MILLISECONDS);
+        }
+
+        throw new Xunit.Sdk.XunitException(failureMessage);
+    }
+}
+
+internal sealed class RecordingLog : IBetterSavesLog
+{
+    private readonly Lock _linesLock = new();
+    private readonly List<string> _lines = [];
+
+    public void Info(string message) => Add($"INFO  {message}");
+
+    public void Warning(string message) => Add($"WARN  {message}");
+
+    public void Error(string message, Exception? exception = null) => Add($"ERROR {message} {exception}");
+
+    public override string ToString()
+    {
+        lock (_linesLock)
+        {
+            return string.Join(Environment.NewLine, _lines);
+        }
+    }
+
+    private void Add(string line)
+    {
+        lock (_linesLock)
+        {
+            _lines.Add(line);
+        }
+    }
+}
+
+internal sealed class RecordingFileExplorer : IFileExplorer
+{
+    public const string DIRECTORY_PREFIX = "folder ";
+
+    public const string FILE_PREFIX = "file ";
+
+    private readonly Lock _shownLock = new();
+    private readonly List<string> _shownPaths = [];
+
+    public bool IsBroken { get; set; }
+
+    public IReadOnlyList<string> ShownPaths
+    {
+        get
+        {
+            lock (_shownLock)
+            {
+                return [.. _shownPaths];
+            }
+        }
+    }
+
+    public void ShowDirectory(string directoryPath) => Show(DIRECTORY_PREFIX + directoryPath);
+
+    public void ShowFile(string filePath) => Show(FILE_PREFIX + filePath);
+
+    private void Show(string shownPath)
+    {
+        if (IsBroken)
+        {
+            throw new System.ComponentModel.Win32Exception("The system cannot find the file specified.");
+        }
+
+        lock (_shownLock)
+        {
+            _shownPaths.Add(shownPath);
+        }
+    }
+}
+
+internal sealed class RunningWatcher : IDisposable
+{
+    private readonly TestWorkspace _workspace;
+    private readonly RecordingLog _log = new();
+    private readonly CancellationTokenSource _stopSource = new();
+    private readonly WatcherService _service;
+    private readonly Thread _thread;
+
+    public RunningWatcher(TestWorkspace workspace, WatcherTimings timings, bool usesSettingsFile = false)
+    {
+        _workspace = workspace;
+
+        if (usesSettingsFile)
+        {
+            // With the defaults the watcher would work on the real game folder of whoever runs the tests.
+            BetterSavesOptionsStore.Save(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath), workspace.Options);
+        }
+
+        // A test must never open a window on the desktop.
+        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, _log, usesSettingsFile ? null : workspace.Options, FileExplorer);
+        _thread = new Thread(() => _service.Run(_stopSource.Token)) { IsBackground = true };
+        _thread.Start();
+    }
+
+    public string Log => _log.ToString();
+
+    public RecordingFileExplorer FileExplorer { get; } = new();
+
+    public List<BackupDescriptor> WaitForBackups(int expectedCount) => Waiting.For(
+        () => _workspace.Repository.ListBackups(_workspace.Identity) is { } backups && backups.Count >= expectedCount ? backups : null,
+        $"The watcher did not make {expectedCount} backup(s) in time. Its log:{Environment.NewLine}{_log}");
+
+    public bool WaitForExit(TimeSpan timeout) => _thread.Join(timeout);
+
+    public void Dispose()
+    {
+        _stopSource.Cancel();
+        _thread.Join();
+        _service.Dispose();
+        _stopSource.Dispose();
+    }
+}
+
+internal sealed class SimulatedGame : IDisposable
+{
+    public const string LUA_DIRECTORY_NAME = "Lua";
+
+    private const int GAME_FRAME_MILLISECONDS = 20;
+
+    private readonly TestWorkspace _workspace;
+    private readonly string _luaDirectoryPath;
+    private readonly bool _hasModStorage;
+    private CancellationTokenSource _stopSource = new();
+    private Thread? _frameThread;
+
+    public SimulatedGame(TestWorkspace workspace, bool hasModStorage = false)
+    {
+        _workspace = workspace;
+        _luaDirectoryPath = Path.Combine(workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME);
+        _hasModStorage = hasModStorage;
+        Mod = LoadScripts();
+    }
+
+    /// <summary>
+    /// <see cref="EnterMainMenu"/> and <see cref="LoadSave"/> load the scripts anew, so this is then another one.
+    /// </summary>
+    public ModScriptHost Mod { get; private set; }
+
+    public void Start()
+    {
+        Mod.StartGame();
+        RunFrames(static mod => mod.Tick());
+    }
+
+    public void EnterMainMenu()
+    {
+        StopFrames();
+        Mod = LoadScripts();
+        RunFrames(static mod => mod.FrontEndTick());
+    }
+
+    public void LoadSave()
+    {
+        StopFrames();
+        Mod = LoadScripts();
+        Start();
+    }
+
+    public void StopFrames()
+    {
+        _stopSource.Cancel();
+        _frameThread?.Join();
+        _frameThread = null;
+        _stopSource.Dispose();
+        _stopSource = new CancellationTokenSource();
+    }
+
+    public string WaitForDrawnText(string expectedPart) => Waiting.For(
+        () => Mod.Draw() is string drawnText && drawnText.Contains(expectedPart, StringComparison.Ordinal) ? drawnText : null,
+        $"The mod never showed a line with \"{expectedPart}\".");
+
+    public string WaitForCornerText(string expectedPart) => Waiting.For(
+        () =>
+        {
+            Mod.Draw();
+            return Mod.DrawnTexts.Find(drawnText => drawnText.Text.Contains(expectedPart, StringComparison.Ordinal))?.Text;
+        },
+        $"The mod never drew a line with \"{expectedPart}\" in the corner.");
+
+    public void Dispose()
+    {
+        _stopSource.Cancel();
+        _frameThread?.Join();
+        _stopSource.Dispose();
+    }
+
+    private ModScriptHost LoadScripts() =>
+        new(_luaDirectoryPath, static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), hasModStorage: _hasModStorage)
+        {
+            OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(_workspace, partName)
+        };
+
+    private void RunFrames(Action<ModScriptHost> runFrame)
+    {
+        ModScriptHost mod = Mod;
+        CancellationToken stopToken = _stopSource.Token;
+
+        _frameThread = new Thread(() =>
+        {
+            while (!stopToken.IsCancellationRequested)
+            {
+                runFrame(mod);
+                Thread.Sleep(GAME_FRAME_MILLISECONDS);
+            }
+        })
+        {
+            IsBackground = true
+        };
+        _frameThread.Start();
+    }
+}

@@ -1,0 +1,910 @@
+using System.IO.Compression;
+using System.Text;
+using BetterSaves.Configuration;
+using BetterSaves.Domain;
+using BetterSaves.GameIntegration;
+using BetterSaves.Infrastructure;
+using BetterSaves.Restore;
+using BetterSaves.Storage;
+using BetterSaves.Tests.GameIntegration;
+using BetterSaves.Watching;
+
+namespace BetterSaves.Tests.Watching;
+
+public sealed class WatcherServiceTests
+{
+    private const string NO_SUCH_PROCESS_NAME = "better-saves-no-such-game";
+    private const string FARMING_FILE_NAME = "gos_farming.bin";
+    private const string CONTENT_BEFORE_SAVE = "farming as it was at load";
+    private const string CONTENT_AFTER_SAVE = "farming as it is now";
+
+    // The mod draws this line only where the picture of Spiffo is missing.
+    private const string BACKED_UP_TEXT = "Backed up";
+
+    // The name that ModScriptHost gives its system of farms.
+    private const string FARMING_SYSTEM_NAME = "farming";
+
+    private const string LIVE_SAVE_FRAMES_LOG_TEXT = "Frames around the live save";
+
+    private static readonly TimeSpan BACKUP_WAIT_TIMEOUT = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan NO_BACKUP_OBSERVATION_TIME = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SHORT_BACKUP_INTERVAL = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan SLOW_FULL_SAVE_TIME = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan FULL_SAVE_TIME = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan BACKGROUND_SAVE_DELAY = TimeSpan.FromMilliseconds(500);
+    private static readonly WatcherTimings FAST_TIMINGS = WatcherTestTimings.FAST;
+
+    [Fact]
+    public void ASaveThatNoGameHasLoadedIsBackedUpAsItIs()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(BackupKind.SessionEnd, backup.Kind);
+        Assert.Equal(SaveCompleteness.Closed, backup.Completeness);
+        Assert.True(BackupVerifier.Verify(backup.FilePath, CancellationToken.None).IsValid);
+    }
+
+    [Fact]
+    public void WithTheModTheGameIsSavedWithoutStoppingBeforeTheCopy()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        workspace.WriteSaveFile(FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_BEFORE_SAVE));
+        using SimulatedGame game = new(workspace);
+        game.Mod.HasSpiffoPicture = false;
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Mod.OnLiveSavePart = partName =>
+        {
+            if (partName == FARMING_SYSTEM_NAME)
+            {
+                workspace.WriteSaveFile(FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_AFTER_SAVE));
+            }
+
+            GameStandIn.WriteLiveSavePart(workspace, partName);
+        };
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        BackupManifest? manifest = BackupVerifier.TryReadManifest(backup.FilePath);
+
+        Assert.Equal(BackupKind.Scheduled, backup.Kind);
+        Assert.Equal(SaveCompleteness.Live, backup.Completeness);
+        Assert.Equal(0, game.Mod.SaveGameCallCount);
+        Assert.Equal(game.Mod.LiveSaveFrameCount, game.Mod.SavedLiveSaveParts.Count);
+        Assert.Equal(CONTENT_AFTER_SAVE, ReadArchivedText(backup.FilePath, FARMING_FILE_NAME));
+        Assert.NotNull(manifest);
+        Assert.Equal(SaveCompleteness.Live, manifest.Completeness);
+        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}", manifest.Game?.CharacterName);
+        Assert.Equal(ModScriptHost.GAME_VERSION, manifest.Game?.GameVersion);
+        Assert.Null(manifest.Game?.FullSaveDurationMilliseconds);
+        Assert.Contains($"{game.Mod.LiveSaveFrameCount} parts, one per frame", watcher.Log, StringComparison.Ordinal);
+
+        Assert.Equal(BACKED_UP_TEXT, game.WaitForCornerText(BACKED_UP_TEXT));
+
+        WaitUntil(
+            () => watcher.Log.Contains(LIVE_SAVE_FRAMES_LOG_TEXT, StringComparison.Ordinal),
+            $"The frames around the live save never reached the log. The watcher's log:{Environment.NewLine}{watcher.Log}");
+    }
+
+    [Fact]
+    public void AWatcherThatStartsAgainDoesNotLogTheFramesOfALiveSaveItDidNotAskFor()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(workspace, partName);
+        game.Start();
+        RunAWatcherUntilItLogsTheFramesOfALiveSave(workspace);
+
+        game.StopFrames();
+        using RunningWatcher secondWatcher = new(workspace, FAST_TIMINGS);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.DoesNotContain(LIVE_SAVE_FRAMES_LOG_TEXT, secondWatcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AWatcherThatStartsAgainDuringAPauseDoesNotLogTheFramesOfTheLiveSaveBefore()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(workspace, partName);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        RunAWatcherUntilItLogsTheFramesOfALiveSave(workspace);
+
+        // In a pause the second watcher gets a full save, which leaves the earlier live save in the mod's report.
+        game.Mod.IsPausedByKey = true;
+        using RunningWatcher secondWatcher = new(workspace, FAST_TIMINGS);
+        secondWatcher.WaitForBackups(2);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+        Assert.DoesNotContain(LIVE_SAVE_FRAMES_LOG_TEXT, secondWatcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheWatcherWaitsForTheGamesBackgroundSaveBeforeItCopies()
+    {
+        byte[] clockAfterTheLiveSave = [4, 4, 4, 4];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        GameStandIn.AgeTheClockFile(workspace);
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnLiveSavePart = partName =>
+        {
+            if (partName != ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+            {
+                return;
+            }
+
+            _ = Task.Run(() =>
+            {
+                Thread.Sleep(BACKGROUND_SAVE_DELAY);
+                workspace.WriteSaveFile(GameStandIn.LIVE_SAVE_MARKER_FILE_NAME, clockAfterTheLiveSave);
+            });
+        };
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { LiveSaveProofTimeout = BACKUP_WAIT_TIMEOUT });
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(SaveCompleteness.Live, backup.Completeness);
+        Assert.Equal(clockAfterTheLiveSave, ReadArchivedBytes(backup.FilePath, GameStandIn.LIVE_SAVE_MARKER_FILE_NAME));
+    }
+
+    [Fact]
+    public void ALiveSaveWhoseBackgroundSaveNeverRanIsNotLabelledLive()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        GameStandIn.AgeTheClockFile(workspace);
+        using SimulatedGame game = new(workspace);
+
+        game.Mod.OnLiveSavePart = null;
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(SaveCompleteness.HotSave, backup.Completeness);
+        Assert.Equal(game.Mod.LiveSaveFrameCount, game.Mod.SavedLiveSaveParts.Count);
+        Assert.Contains($"did not write {GameStandIn.LIVE_SAVE_MARKER_FILE_NAME}", watcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ASleepingCharacterGetsTheGamesFullSaveBeforeTheCopy()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        workspace.WriteSaveFile(FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_BEFORE_SAVE));
+        using SimulatedGame game = new(workspace);
+        game.Mod.HasSpiffoPicture = false;
+        game.Mod.IsPlayerAsleep = true;
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        BackupManifest? manifest = BackupVerifier.TryReadManifest(backup.FilePath);
+
+        Assert.Equal(SaveCompleteness.FullSave, backup.Completeness);
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+        Assert.Empty(game.Mod.SavedLiveSaveParts);
+        Assert.Equal(CONTENT_AFTER_SAVE, ReadArchivedText(backup.FilePath, FARMING_FILE_NAME));
+        Assert.NotNull(manifest);
+        Assert.Equal(SaveCompleteness.FullSave, manifest.Completeness);
+        Assert.Equal(BACKED_UP_TEXT, game.WaitForCornerText(BACKED_UP_TEXT));
+    }
+
+    [Fact]
+    public void APausedGameGetsItsFullSaveAndABackupLongBeforeTheBackupIsDue()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () =>
+        {
+            Thread.Sleep(FULL_SAVE_TIME);
+            WriteFullSave(workspace);
+        };
+        game.Start();
+
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[0];
+
+        workspace.WriteSaveFile("map_meta.bin", [7, 7, 7]);
+        game.Mod.IsPausedByKey = true;
+        BackupDescriptor secondBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.Equal(SaveCompleteness.Live, firstBackup.Completeness);
+        Assert.Equal(SaveCompleteness.FullSave, secondBackup.Completeness);
+        Assert.Equal(BackupKind.Scheduled, secondBackup.Kind);
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+        Assert.Contains("the mod is asked for the game's full save now", watcher.Log, StringComparison.Ordinal);
+        Assert.Contains("it held the game still for", watcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnAGameThatGivesTheModStorageOfItsOwnTheBackupsKnowTheGameAndAPauseStillGetsTheFullSave()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace, hasModStorage: true);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[0];
+        game.Mod.IsPausedByKey = true;
+        BackupDescriptor secondBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.True(File.Exists(Path.Combine(workspace.Paths.ModStorageChannelDirectoryPath, ModProtocol.MOD_FILE_NAME)));
+        Assert.False(File.Exists(Path.Combine(workspace.Paths.ModChannelDirectoryPath, ModProtocol.MOD_FILE_NAME)));
+        Assert.Equal(SaveCompleteness.Live, firstBackup.Completeness);
+        Assert.Equal(ModScriptHost.GAME_DATE_TEXT, BackupVerifier.TryReadManifest(firstBackup.FilePath)?.Game?.GameDateText);
+        Assert.Equal(SaveCompleteness.FullSave, secondBackup.Completeness);
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void APauseRightAfterABackupGetsTheFullSaveThoughThePausedGameWritesNothing()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[0];
+
+        game.Mod.IsPausedByKey = true;
+        BackupDescriptor secondBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.Equal(SaveCompleteness.Live, firstBackup.Completeness);
+        Assert.Equal(SaveCompleteness.FullSave, secondBackup.Completeness);
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void AFullSaveThatLeftNoTraceOnDiskIsNotLabelledFull()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.IsPlayerAsleep = true;
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(1, game.Mod.SaveGameCallCount);
+        Assert.Equal(SaveCompleteness.HotSave, backup.Completeness);
+    }
+
+    [Fact]
+    public void AModThatStopsAnsweringDoesNotStopTheBackups()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+
+        // The mod reports once as the save loads, and no frame ever runs after it.
+        game.Mod.StartGame();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(0, game.Mod.SaveGameCallCount);
+        Assert.Equal(BackupKind.Scheduled, backup.Kind);
+        Assert.Equal(SaveCompleteness.HotSave, backup.Completeness);
+    }
+
+    [Fact]
+    public void ADeadCharacterGetsNoScheduledBackupButAManualOne()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.IsPlayerDead = true;
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Empty(workspace.Repository.ListBackups(workspace.Identity));
+
+        WatcherCommands.RequestBackupNow(workspace.Paths.CommandDirectoryPath, workspace.Identity);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(BackupKind.Manual, backup.Kind);
+        Assert.Equal(SaveCompleteness.HotSave, backup.Completeness);
+        Assert.Equal(0, game.Mod.SaveGameCallCount);
+        Assert.Empty(game.Mod.SavedLiveSaveParts);
+    }
+
+    [Fact]
+    public void EveryBackupFollowsALiveSaveAndNoneStopsTheGame()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { BackupIntervalOverride = SHORT_BACKUP_INTERVAL });
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[0];
+
+        // Any write will do, since a save without changes gets no scheduled backup.
+        workspace.WriteSaveFile("map_meta.bin", [7, 7, 7]);
+        BackupDescriptor secondBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.Equal(SaveCompleteness.Live, firstBackup.Completeness);
+        Assert.Equal(SaveCompleteness.Live, secondBackup.Completeness);
+        Assert.Equal(BackupKind.Scheduled, secondBackup.Kind);
+        Assert.Equal(0, game.Mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void ASettingChangedInTheGameIsWrittenIntoTheSettingsFileAndConfirmedInTheGame()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Mod.BuildOptionsScreen();
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true);
+        watcher.WaitForBackups(1);
+
+        game.Mod.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
+        game.Mod.SetTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY, false);
+        game.Mod.PressApply();
+
+        BetterSavesOptions savedOptions = WaitFor(
+            () => TryReadSettingsFile(workspace) is { MaxBackupCount: 40 } changedOptions ? changedOptions : null,
+            $"The change made in the game never reached the settings file. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.False(savedOptions.SaveGameBeforeBackup);
+        Assert.True(savedOptions.ModSettingsRevision > 0);
+
+        Assert.Equal(workspace.Options.ZomboidUserPath, savedOptions.ZomboidUserPath);
+        Assert.Equal(workspace.Options.GameProcessName, savedOptions.GameProcessName);
+        Assert.Equal(workspace.Options.BackupIntervalSeconds, savedOptions.BackupIntervalSeconds);
+
+        Assert.Contains("keeping 40", game.WaitForDrawnText("settings saved"), StringComparison.Ordinal);
+        Assert.Equal(40, game.Mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY).OptionValue);
+
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        WaitUntil(() => channel.TryReadSettingsChange() is { HasSettings: false }, "The mod never cleared the change the watcher had taken.");
+    }
+
+    [Fact]
+    public void AnEditOfTheSettingsFileShowsUpOnTheOptionsPageOfTheGame()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Mod.BuildOptionsScreen();
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true);
+        watcher.WaitForBackups(1);
+
+        BetterSavesOptionsStore.Save(
+            BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath),
+            workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
+
+        WaitUntil(
+            () => game.Mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY) == new SliderReading(70, 70, "70", 600),
+            $"The options page never showed the edited settings file. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(new TickBoxReading(false, false), game.Mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));
+    }
+
+    [Fact]
+    public void ASettingsFileThatIsBrokenIsNotReplacedByAChangeFromTheGame()
+    {
+        const string BROKEN_SETTINGS_TEXT = "{ \"backupIntervalSeconds\": ";
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Mod.BuildOptionsScreen();
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true);
+        watcher.WaitForBackups(1);
+        string configurationFilePath = BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath);
+
+        File.WriteAllText(configurationFilePath, BROKEN_SETTINGS_TEXT);
+        game.Mod.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
+        game.Mod.PressApply();
+
+        WaitUntil(
+            () => WatcherStatusStore.TryRead(workspace.Paths.StatusFilePath) is { LastError: string lastError } && lastError.Contains("could not be saved", StringComparison.Ordinal),
+            $"The watcher never said that it could not save the change. Its log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(BROKEN_SETTINGS_TEXT, File.ReadAllText(configurationFilePath));
+
+        BetterSavesOptionsStore.Save(configurationFilePath, workspace.Options with { DailyBackupCount = 4 });
+        BetterSavesOptions savedOptions = WaitFor(
+            () => TryReadSettingsFile(workspace) is { MaxBackupCount: 40 } changedOptions ? changedOptions : null,
+            $"The change made in the game was not taken after the settings file was repaired. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(4, savedOptions.DailyBackupCount);
+    }
+
+    [Fact]
+    public void ABackupCanBeAskedForThroughTheCommandFolder()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+
+        WatcherCommands.RequestBackupNow(workspace.Paths.CommandDirectoryPath, identity: null);
+        List<BackupDescriptor> backups = watcher.WaitForBackups(2);
+
+        // Both can fall into the same second, where the file names do not say which came first.
+        Assert.Contains(backups, static backup => backup.Kind == BackupKind.Manual && backup.Completeness == SaveCompleteness.Closed);
+        Assert.Contains(backups, static backup => backup.Kind == BackupKind.SessionEnd);
+    }
+
+    [Fact]
+    public void ASaveCanBeRestoredWhileTheWatcherRuns()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        workspace.WriteSaveFile("map_t.bin", [9, 9, 9]);
+
+        RestoreResult result = new SaveRestorer(workspace.Paths, workspace.Repository, NullLog.Instance).Restore(backup, CancellationToken.None);
+        Dictionary<string, byte[]> restoredContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+
+        Assert.NotNull(result.SafetyBackup);
+        Assert.Equal(originalContentMap.Keys.Order(StringComparer.Ordinal), restoredContentMap.Keys.Order(StringComparer.Ordinal));
+        Assert.All(originalContentMap, entry => Assert.True(entry.Value.AsSpan().SequenceEqual(restoredContentMap[entry.Key]), $"{entry.Key} differs."));
+    }
+
+    [Fact]
+    public void TheListOfBackupsIsWrittenForTheGameAndItsNumberAnnounced()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        Dictionary<string, string> listValueMap = WaitFor(
+            () => TryReadChannelFile(channel.BackupListFilePath) is { } valueMap && valueMap.GetValueOrDefault(ModProtocol.BACKUP_COUNT_KEY) == "1" ? valueMap : null,
+            $"The list of backups never named the backup. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(workspace.Identity.ToString(), listValueMap["1.save"]);
+        Assert.Equal(backup.FileName, listValueMap["1.file"]);
+        Assert.Equal("sessionend", listValueMap["1.why"]);
+        Assert.Equal("closed", listValueMap["1.completeness"]);
+        Assert.Equal(backup.SizeBytes.ToString(), listValueMap["1.sizeBytes"]);
+
+        WaitUntil(
+            () => TryReadChannelFile(channel.AnnouncementFilePath)?.GetValueOrDefault(ModProtocol.BACKUPS_REVISION_KEY) == listValueMap[ModProtocol.REVISION_KEY],
+            "The watcher never announced the number of the list it wrote.");
+    }
+
+    [Fact]
+    public void TheGamesPictureOfABackupIsPutWhereTheGameCanLoadItAndNamedInTheList()
+    {
+        byte[] gamePicture = [0x89, 0x50, 0x4E, 0x47, 9, 9];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        workspace.WriteSaveFile("thumb.png", gamePicture);
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        Dictionary<string, string> listValueMap = WaitFor(
+            () => TryReadChannelFile(channel.BackupListFilePath) is { } valueMap && valueMap.GetValueOrDefault("1.picture", string.Empty).Length > 0 ? valueMap : null,
+            $"The list of backups never named the picture of the backup. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(gamePicture, File.ReadAllBytes(Path.Combine(channel.DirectoryPath, BackupPictureStore.DIRECTORY_NAME, listValueMap["1.picture"])));
+        Assert.True(long.Parse(listValueMap["1.pictureUnixMs"], System.Globalization.CultureInfo.InvariantCulture) > 0);
+    }
+
+    [Fact]
+    public void ABackupAskedForInTheGameIsMadeAndAnswered()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        long commandId = WriteCommand(channel, ModProtocol.BACKUP_NOW_COMMAND, workspace.Identity);
+
+        WaitForAnswer(channel, commandId, ModCommandState.Done, watcher);
+        Assert.Contains(workspace.Repository.ListBackups(workspace.Identity), static backup => backup.Kind == BackupKind.Manual);
+    }
+
+    [Fact]
+    public void ARestoreAskedForInTheGameWaitsUntilTheGameLetsGoOfTheSave()
+    {
+        const string CHANGED_FILE_NAME = "map_t.bin";
+        byte[] contentWrittenAfterTheBackup = [9, 9, 9];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        long commandId;
+
+        // The game keeps this file open for as long as it has the save loaded.
+        using (FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, "players.db"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            string changedFilePath = workspace.WriteSaveFile(CHANGED_FILE_NAME, contentWrittenAfterTheBackup);
+            commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName);
+
+            WaitForAnswer(channel, commandId, ModCommandState.Ready, watcher);
+            Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+            Assert.Equal(contentWrittenAfterTheBackup, File.ReadAllBytes(changedFilePath));
+            Assert.Equal(ModCommandState.Ready, channel.TryReadAnnouncedCommand()?.State);
+        }
+
+        WaitForAnswer(channel, commandId, ModCommandState.Done, watcher);
+        Dictionary<string, byte[]> restoredContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+
+        Assert.Equal(originalContentMap.Keys.Order(StringComparer.Ordinal), restoredContentMap.Keys.Order(StringComparer.Ordinal));
+        Assert.All(originalContentMap, entry => Assert.True(entry.Value.AsSpan().SequenceEqual(restoredContentMap[entry.Key]), $"{entry.Key} differs."));
+
+        BackupDescriptor safetyBackup = WaitFor(
+            () => workspace.Repository.ListBackups(workspace.Identity).Find(static candidate => candidate.Kind == BackupKind.PreRestore),
+            $"The save that was replaced was never packed into a safety backup. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(contentWrittenAfterTheBackup, ReadArchivedBytes(safetyBackup.FilePath, CHANGED_FILE_NAME));
+        WaitUntil(() => !Directory.Exists(workspace.Paths.RestoreStagingRootPath), "The restore left its staging folder in the game's folder.");
+
+        // Only the first backup and the safety backup, since the restored save holds no change.
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Equal(2, workspace.Repository.ListBackups(workspace.Identity).Count);
+    }
+
+    [Fact]
+    public void ARestoreOfABackupThatIsGoneIsRefusedWithAReason()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        long commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, "2020-01-01_00-00-00_scheduled_full.zip");
+        AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
+
+        Assert.Contains("no longer exists", answer.Text, StringComparison.Ordinal);
+        Assert.Equal(originalContentMap.Count, TestWorkspace.ReadTree(workspace.SaveDirectoryPath).Count);
+        Assert.False(Directory.Exists(workspace.Paths.RestoreStagingRootPath));
+    }
+
+    [Fact]
+    public void ARestoreTheGameGaveUpOnBeforeTheWatcherTookItIsNotCarriedOut()
+    {
+        const string CHANGED_FILE_NAME = "map_t.bin";
+        byte[] contentWrittenAfterTheBackup = [9, 9, 9];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        string changedFilePath = workspace.WriteSaveFile(CHANGED_FILE_NAME, contentWrittenAfterTheBackup);
+
+        long commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName, isHandledByMod: true);
+        AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Contains("Nothing was changed", answer.Text, StringComparison.Ordinal);
+        Assert.Equal(contentWrittenAfterTheBackup, File.ReadAllBytes(changedFilePath));
+        Assert.DoesNotContain(workspace.Repository.ListBackups(workspace.Identity), static candidate => candidate.Kind == BackupKind.PreRestore);
+        Assert.False(Directory.Exists(workspace.Paths.RestoreStagingRootPath));
+    }
+
+    [Fact]
+    public void ARestoreTheGameGaveUpOnWhileItWaitedForTheSaveIsNotPutInPlace()
+    {
+        const string CHANGED_FILE_NAME = "map_t.bin";
+        byte[] contentWrittenAfterTheBackup = [9, 9, 9];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        string changedFilePath;
+        long commandId;
+
+        using (FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, "players.db"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            changedFilePath = workspace.WriteSaveFile(CHANGED_FILE_NAME, contentWrittenAfterTheBackup);
+            commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName);
+            WaitForAnswer(channel, commandId, ModCommandState.Ready, watcher);
+
+            long deadlineUnixMilliseconds = ModProtocol.ReadLong(ReadChannelFile(channel.AnnouncementFilePath), ModProtocol.COMMAND_DEADLINE_KEY);
+
+            Assert.InRange(
+                deadlineUnixMilliseconds - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                (long)(FAST_TIMINGS.RestoreWaitTimeout - BACKUP_WAIT_TIMEOUT).TotalMilliseconds,
+                (long)FAST_TIMINGS.RestoreWaitTimeout.TotalMilliseconds);
+
+            WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName, commandId, isHandledByMod: true);
+            Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+        }
+
+        AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Contains("Nothing was changed", answer.Text, StringComparison.Ordinal);
+        Assert.Equal(contentWrittenAfterTheBackup, File.ReadAllBytes(changedFilePath));
+        Assert.DoesNotContain(workspace.Repository.ListBackups(workspace.Identity), static candidate => candidate.Kind == BackupKind.PreRestore);
+        WaitUntil(() => !Directory.Exists(workspace.Paths.RestoreStagingRootPath), "The restore that was given up left its staging folder in the game's folder.");
+        Assert.Equal(0, ModProtocol.ReadLong(ReadChannelFile(channel.AnnouncementFilePath), ModProtocol.COMMAND_DEADLINE_KEY));
+    }
+
+    [Fact]
+    public void ARestoreIsGivenUpAtTheMomentTheWatcherNamed()
+    {
+        TimeSpan shortRestoreWait = TimeSpan.FromSeconds(1);
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { RestoreWaitTimeout = shortRestoreWait });
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        using FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, "players.db"), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        long commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName);
+        WaitForAnswer(channel, commandId, ModCommandState.Ready, watcher);
+        long deadlineUnixMilliseconds = ModProtocol.ReadLong(ReadChannelFile(channel.AnnouncementFilePath), ModProtocol.COMMAND_DEADLINE_KEY);
+
+        AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
+
+        Assert.True(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= deadlineUnixMilliseconds, "The watcher gave up before the moment it had named.");
+        Assert.Contains("did not close the save in time", answer.Text, StringComparison.Ordinal);
+        WaitUntil(() => !Directory.Exists(workspace.Paths.RestoreStagingRootPath), "The restore that was given up left its staging folder in the game's folder.");
+    }
+
+    [Fact]
+    public void WhileABackupTakesLongTheWatcherSaysThatItIsBusyAndRenewsItsHeartbeat()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+
+        // A sleeping character gets the game's full save, which the watcher waits for.
+        game.Mod.IsPlayerAsleep = true;
+        game.Mod.OnSaveGame = () =>
+        {
+            Thread.Sleep(SLOW_FULL_SAVE_TIME);
+            WriteFullSave(workspace);
+        };
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { SaveAnswerTimeout = BACKUP_WAIT_TIMEOUT });
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        Dictionary<string, string> firstBusyValueMap = WaitFor(
+            () => TryReadChannelFile(channel.AnnouncementFilePath) is { } valueMap && IsBusy(valueMap) ? valueMap : null,
+            $"The watcher never said that it was busy. Its log:{Environment.NewLine}{watcher.Log}");
+        long firstBusyHeartbeat = ModProtocol.ReadLong(firstBusyValueMap, ModProtocol.HEARTBEAT_KEY);
+
+        WaitUntil(
+            () => TryReadChannelFile(channel.AnnouncementFilePath) is { } valueMap && IsBusy(valueMap) && ModProtocol.ReadLong(valueMap, ModProtocol.HEARTBEAT_KEY) > firstBusyHeartbeat,
+            "The watcher did not renew its heartbeat while it was busy.");
+
+        watcher.WaitForBackups(1);
+
+        WaitUntil(
+            () => TryReadChannelFile(channel.AnnouncementFilePath) is { } valueMap && !IsBusy(valueMap),
+            "The busy mark stayed after the backup was made.");
+    }
+
+    [Fact]
+    public void ACommandIsCarriedOutOnceHoweverOftenTheWatcherStarts()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        long commandId;
+
+        using (RunningWatcher firstWatcher = new(workspace, FAST_TIMINGS))
+        {
+            firstWatcher.WaitForBackups(1);
+            commandId = WriteCommand(channel, ModProtocol.BACKUP_NOW_COMMAND, workspace.Identity);
+            WaitForAnswer(channel, commandId, ModCommandState.Done, firstWatcher);
+        }
+
+        int backupCountAfterTheCommand = workspace.Repository.ListBackups(workspace.Identity).Count;
+
+        // The mod's file still holds the command of the first run.
+        using RunningWatcher secondWatcher = new(workspace, FAST_TIMINGS);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Equal(backupCountAfterTheCommand, workspace.Repository.ListBackups(workspace.Identity).Count);
+        Assert.Equal(new AnnouncedCommand(commandId, ModCommandState.Done, string.Empty), channel.TryReadAnnouncedCommand());
+    }
+
+    [Fact]
+    public void ACommandGivenWhileTheWatcherWasNotRunningIsRefusedOnceItIsOld()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        long commandIdFromLongAgo = DateTimeOffset.UtcNow.AddMinutes(-10).ToUnixTimeMilliseconds();
+        WriteCommand(channel, ModProtocol.BACKUP_NOW_COMMAND, workspace.Identity, commandId: commandIdFromLongAgo);
+
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        AnnouncedCommand answer = WaitForAnswer(channel, commandIdFromLongAgo, ModCommandState.Failed, watcher);
+        watcher.WaitForBackups(1);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        Assert.Contains("not running", answer.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(workspace.Repository.ListBackups(workspace.Identity), static backup => backup.Kind == BackupKind.Manual);
+    }
+
+    [Fact]
+    public void AStopRequestEndsTheWatcher()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+
+        WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
+
+        Assert.True(watcher.WaitForExit(BACKUP_WAIT_TIMEOUT), "The watcher did not end after a stop request.");
+    }
+
+    [Fact]
+    public void TheStatusFileSaysWhatTheWatcherDid()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        WatcherStatus status = WaitFor(
+            () => WatcherStatusStore.TryRead(workspace.Paths.StatusFilePath) is { BackupsMadeCount: > 0 } writtenStatus ? writtenStatus : null,
+            "The status file never showed the backup.");
+
+        Assert.Equal(Environment.ProcessId, status.WatcherProcessId);
+        Assert.Equal(backup.FileName, status.LastBackupFile);
+        Assert.Equal(workspace.Identity.ToString(), status.LastBackupSave);
+        Assert.False(status.IsGameRunning);
+        Assert.Equal(0, status.BackupsFailedCount);
+    }
+
+    private static string CurrentProcessName() => GameStandIn.GetProcessName();
+
+    private static void WriteFullSave(TestWorkspace workspace) =>
+        GameStandIn.WriteFullSave(workspace, FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_AFTER_SAVE));
+
+    private static string ReadArchivedText(string backupFilePath, string entryName) =>
+        Encoding.UTF8.GetString(ReadArchivedBytes(backupFilePath, entryName));
+
+    private static byte[] ReadArchivedBytes(string backupFilePath, string entryName)
+    {
+        using FileStream archiveFile = new(backupFilePath, FileMode.Open, FileAccess.Read, BackupVerifier.ARCHIVE_READ_SHARE);
+        using ZipArchive archive = new(archiveFile, ZipArchiveMode.Read);
+        ZipArchiveEntry? archiveEntry = archive.GetEntry(entryName);
+
+        Assert.NotNull(archiveEntry);
+
+        using Stream entryStream = archiveEntry.Open();
+        using MemoryStream content = new();
+        entryStream.CopyTo(content);
+        return content.ToArray();
+    }
+
+    /// <summary>
+    /// Only the game makes this folder, and without it the watcher writes nothing for the game.
+    /// </summary>
+    private static void CreateLuaDirectory(TestWorkspace workspace) =>
+        Directory.CreateDirectory(Path.Combine(workspace.Paths.ZomboidUserPath, SimulatedGame.LUA_DIRECTORY_NAME));
+
+    /// <summary>
+    /// <paramref name="isHandledByMod"/> stands for a command that the mod has given up on.
+    /// </summary>
+    private static long WriteCommand(ModChannel channel, string command, SaveIdentity identity, string backupFileName = "", long? commandId = null, bool isHandledByMod = false)
+    {
+        long writtenCommandId = commandId ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        List<KeyValuePair<string, string>> pairs =
+        [
+            new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION)),
+            new(ModProtocol.COMMAND_ID_KEY, ModProtocol.ToText(writtenCommandId)),
+            new(ModProtocol.COMMAND_KEY, command),
+            new(ModProtocol.COMMAND_SAVE_KEY, identity.ToString()),
+            new(ModProtocol.COMMAND_BACKUP_FILE_KEY, backupFileName),
+            new(ModProtocol.COMMAND_HANDLED_KEY, ModProtocol.ToText(isHandledByMod))
+        ];
+
+        Directory.CreateDirectory(channel.DirectoryPath);
+        File.WriteAllText(channel.CommandFilePath, ModProtocol.Format(pairs));
+        return writtenCommandId;
+    }
+
+    private static AnnouncedCommand WaitForAnswer(ModChannel channel, long commandId, ModCommandState expectedState, RunningWatcher watcher) => WaitFor(
+        () => channel.TryReadAnnouncedCommand() is { } answer && answer.CommandId == commandId && answer.State == expectedState ? answer : null,
+        $"The watcher never answered the command with {expectedState}.");
+
+    private static Dictionary<string, string>? TryReadChannelFile(string filePath)
+    {
+        try
+        {
+            using FileStream channelFile = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using StreamReader channelFileReader = new(channelFile, Encoding.UTF8);
+
+            return ModProtocol.TryParse(channelFileReader.ReadToEnd(), out Dictionary<string, string> valueMap) ? valueMap : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static Dictionary<string, string> ReadChannelFile(string filePath) =>
+        WaitFor(() => TryReadChannelFile(filePath), $"{Path.GetFileName(filePath)} could not be read whole.");
+
+    private static bool IsBusy(Dictionary<string, string> watcherValueMap) =>
+        watcherValueMap.GetValueOrDefault(ModProtocol.BUSY_KEY) == ModProtocol.TRUE_VALUE;
+
+    private static BetterSavesOptions? TryReadSettingsFile(TestWorkspace workspace)
+    {
+        try
+        {
+            return BetterSavesOptionsStore.LoadOrCreate(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath));
+        }
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void WaitUntil(Func<bool> isReached, string failureMessage) => Waiting.Until(isReached, failureMessage);
+
+    /// <summary>
+    /// The mod's report still holds that live save afterwards.
+    /// </summary>
+    private static void RunAWatcherUntilItLogsTheFramesOfALiveSave(TestWorkspace workspace)
+    {
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+        WaitUntil(
+            () => watcher.Log.Contains(LIVE_SAVE_FRAMES_LOG_TEXT, StringComparison.Ordinal),
+            $"The frames around the live save never reached the log. The watcher's log:{Environment.NewLine}{watcher.Log}");
+    }
+
+    private static TResult WaitFor<TResult>(Func<TResult?> tryGet, string failureMessage)
+        where TResult : class => Waiting.For(tryGet, failureMessage);
+}

@@ -537,11 +537,19 @@ function BetterSavesWindow:drawHeader()
     if self.savesLine and not BetterSaves.getLoadedSave() then
         self:drawText(self.savesLine, BORDER_SPACING, self.layout.savesLineY + (BUTTON_HEIGHT - FONT_HEIGHT_SMALL) / 2, COLOR.TEXT.r, COLOR.TEXT.g, COLOR.TEXT.b, 1, UIFont.Small)
     end
+end
 
+function BetterSavesWindow:drawEmptyText()
     if #self.list.items == 0 then
         local emptyText = self.saveKey and TEXT.NO_BACKUPS or TEXT.NO_SAVES
         self:drawText(emptyText, self.list.x + ROW_PADDING * 2, self.list.y + ROW_PADDING * 2, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
     end
+end
+
+-- The list draws its own background after prerender, so a text over it is drawn here.
+function BetterSavesWindow:render()
+    ISPanel.render(self)
+    runGuarded("drawing the text of an empty list", BetterSavesWindow.drawEmptyText, self)
 end
 
 -- Only the first that holds is shown, so the order is by what matters most.

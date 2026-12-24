@@ -280,6 +280,7 @@ function ISScrollingListBox:new(x, y, width, height)
     local list = ISPanel:new(x, y, width, height)
     setmetatable(list, self)
     self.__index = self
+    list.backgroundColor = { r = 0, g = 0, b = 0, a = 0.8 }
     list.items = {}
     list.selected = 1
     list.count = 0
@@ -310,6 +311,9 @@ function ISScrollingListBox:doDrawItem(y, item)
 end
 
 function ISScrollingListBox:prerender()
+    local color = self.backgroundColor
+    self:drawRect(0, 0, self.width, self.height, color.a, color.r, color.g, color.b)
+
     local y = 0
     for index, item in ipairs(self.items) do
         item.index = index

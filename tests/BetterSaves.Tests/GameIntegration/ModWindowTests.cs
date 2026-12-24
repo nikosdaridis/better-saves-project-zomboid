@@ -644,6 +644,18 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
+    public void TheTextOfAnEmptyListLiesOverTheListsOwnBackground()
+    {
+        _mod.EnterMainMenu();
+        _mod.FrontEndTick();
+        DrawFrame();
+
+        List<string> drawingOrder = ReadDrawingOrder();
+
+        Assert.InRange(drawingOrder.IndexOf($"{LIST_TYPE} {RECT_DRAWING}"), 0, drawingOrder.IndexOf("No backups yet.") - 1);
+    }
+
+    [Fact]
     public void AHelperThatIsInstalledNeverOpensTheWindowByItself()
     {
         _mod.EnterMainMenu();
@@ -1023,6 +1035,18 @@ public sealed class ModWindowTests : IDisposable
     private List<string> ReadDrawnPictures() =>
     [
         .. _mod.Evaluate("return table.concat(TestUi.drawnPictures, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    ];
+
+    private List<string> ReadDrawingOrder() =>
+    [
+        .. _mod.Evaluate(
+            """
+            local names = {}
+            for index, drawing in ipairs(TestUi.drawings) do
+                names[index] = drawing.text or (drawing.ownerType .. " " .. drawing.kind)
+            end
+            return table.concat(names, "\n")
+            """).String.Split('\n')
     ];
 
     private List<Box> ReadDrawnBoxes(string kind) =>

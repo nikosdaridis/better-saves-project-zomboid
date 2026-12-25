@@ -1,5 +1,4 @@
 using BetterSaves.Configuration;
-using BetterSaves.GameIntegration;
 
 namespace BetterSaves.Tests.Configuration;
 
@@ -13,6 +12,8 @@ public sealed class BetterSavesPathsTests : IDisposable
     private const string MOD_STORAGE_DIRECTORY_NAME = "mod_storage";
     private const string MOD_STORAGE_NAME = "bettersaves";
     private const string MOD_CHANNEL_DIRECTORY_NAME = "BetterSaves";
+    private const string MOD_INFO_FILE_NAME = "mod.info";
+    private const string MOD_ID_PREFIX = "id=";
 
     private readonly TestWorkspace _workspace = new();
     private readonly string _programDirectoryPath;
@@ -83,7 +84,9 @@ public sealed class BetterSavesPathsTests : IDisposable
 
         BetterSavesPaths paths = BetterSavesPaths.Resolve(_defaultHomeDirectoryPath, new BetterSavesOptions { ZomboidUserPath = zomboidUserPath });
 
-        Assert.Equal(MOD_STORAGE_NAME, ModActivation.MOD_ID.ToLowerInvariant());
+        string modIdLine = File.ReadLines(Path.Combine(AppContext.BaseDirectory, MOD_INFO_FILE_NAME)).Single(static line => line.StartsWith(MOD_ID_PREFIX, StringComparison.Ordinal));
+
+        Assert.Equal(MOD_STORAGE_NAME, modIdLine[MOD_ID_PREFIX.Length..].ToLowerInvariant());
         Assert.Equal(Path.Combine(zomboidUserPath, MOD_STORAGE_DIRECTORY_NAME), paths.ModStorageRootPath);
         Assert.Equal(Path.Combine(zomboidUserPath, MOD_STORAGE_DIRECTORY_NAME, MOD_STORAGE_NAME, MOD_CHANNEL_DIRECTORY_NAME), paths.ModStorageChannelDirectoryPath);
         Assert.Equal(MOD_CHANNEL_DIRECTORY_NAME, Path.GetFileName(paths.ModChannelDirectoryPath));

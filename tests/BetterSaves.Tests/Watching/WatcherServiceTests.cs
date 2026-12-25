@@ -322,7 +322,7 @@ public sealed class WatcherServiceTests
 
         Assert.Empty(workspace.Repository.ListBackups(workspace.Identity));
 
-        WatcherCommands.RequestBackupNow(workspace.Paths.CommandDirectoryPath, workspace.Identity);
+        Assert.True(game.Mod.BackUpNow().WasAsked);
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
 
         Assert.Equal(BackupKind.Manual, backup.Kind);
@@ -454,22 +454,6 @@ public sealed class WatcherServiceTests
         using WatcherService watcherService = new(workspace.HomePath, FAST_TIMINGS, TimeProvider.System, NullLog.Instance);
 
         Assert.Equal(KEPT_DAYS, watcherService.LogRetentionDays);
-    }
-
-    [Fact]
-    public void ABackupCanBeAskedForThroughTheCommandFolder()
-    {
-        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
-        workspace.WriteSampleSave();
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
-        watcher.WaitForBackups(1);
-
-        WatcherCommands.RequestBackupNow(workspace.Paths.CommandDirectoryPath, identity: null);
-        List<BackupDescriptor> backups = watcher.WaitForBackups(2);
-
-        // Both can fall into the same second, where the file names do not say which came first.
-        Assert.Contains(backups, static backup => backup.Kind == BackupKind.Manual && backup.Completeness == SaveCompleteness.Closed);
-        Assert.Contains(backups, static backup => backup.Kind == BackupKind.SessionEnd);
     }
 
     [Fact]

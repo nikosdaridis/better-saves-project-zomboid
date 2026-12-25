@@ -226,7 +226,7 @@ public sealed class WatcherService : IDisposable
         ReloadOptionsIfChanged();
         TakeSettingsFromGame();
         EnsureListeners();
-        TakeCommands();
+        TakeStopRequest();
 
         if (_isStopRequested)
         {
@@ -534,47 +534,13 @@ public sealed class WatcherService : IDisposable
         }
     }
 
-    private void TakeCommands()
+    private void TakeStopRequest()
     {
         if (WatcherCommands.TryTakeStop(_paths.CommandDirectoryPath))
         {
-            _log.Info("Stop requested by the installer or the command line tool.");
+            _log.Info("Stop requested.");
             _isStopRequested = true;
-            return;
         }
-
-        if (!WatcherCommands.TryTakeBackupNow(_paths.CommandDirectoryPath, out string saveText))
-        {
-            return;
-        }
-
-        SaveSession? requestedSession = SaveIdentity.TryParse(saveText, out SaveIdentity requestedIdentity)
-            ? _sessionMap.GetValueOrDefault(requestedIdentity)
-            : FindMostRecentlyChangedSession();
-
-        if (requestedSession is null)
-        {
-            RememberError(saveText.Length == 0 ? "A backup was requested, but no save is known yet." : $"A backup of {saveText} was requested, but that save does not exist.");
-            return;
-        }
-
-        requestedSession.HasManualRequest = true;
-        _log.Info($"Backup of {requestedSession.Identity} requested by the command line tool.");
-    }
-
-    private SaveSession? FindMostRecentlyChangedSession()
-    {
-        SaveSession? newestSession = null;
-
-        foreach (SaveSession session in _sessionMap.Values)
-        {
-            if (newestSession is null || session.LastChangeUtc > newestSession.LastChangeUtc)
-            {
-                newestSession = session;
-            }
-        }
-
-        return newestSession;
     }
 
     private void RescanSaves()

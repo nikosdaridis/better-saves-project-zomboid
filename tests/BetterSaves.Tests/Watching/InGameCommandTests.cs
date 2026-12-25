@@ -4,7 +4,6 @@ using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Storage;
 using BetterSaves.Tests.GameIntegration;
-using BetterSaves.Watching;
 
 namespace BetterSaves.Tests.Watching;
 
@@ -208,7 +207,7 @@ public sealed class InGameCommandTests
 
         try
         {
-            using (MakeWatcherBusy(workspace, watcher))
+            using (MakeWatcherBusy(workspace, game, watcher))
             {
                 Assert.True(game.Mod.Restore(saveKey, backup.FileName).WasAsked);
 
@@ -262,7 +261,7 @@ public sealed class InGameCommandTests
         {
             long commandId;
 
-            using (MakeWatcherBusy(workspace, watcher))
+            using (MakeWatcherBusy(workspace, game, watcher))
             {
                 Assert.True(game.Mod.Restore(saveKey, backup.FileName).WasAsked);
                 commandId = channel.TryReadCommand()?.CommandId ?? 0;
@@ -337,13 +336,13 @@ public sealed class InGameCommandTests
     /// <summary>
     /// Dispose the returned writes to let the watcher finish its backup.
     /// </summary>
-    private static SaveWriterLoop MakeWatcherBusy(TestWorkspace workspace, RunningWatcher watcher)
+    private static SaveWriterLoop MakeWatcherBusy(TestWorkspace workspace, SimulatedGame game, RunningWatcher watcher)
     {
         SaveWriterLoop writes = new(workspace, BUSY_FILE_NAME);
 
         try
         {
-            WatcherCommands.RequestBackupNow(workspace.Paths.CommandDirectoryPath, workspace.Identity);
+            game.Mod.RaisePostSave();
             Waiting.Until(() => IsWatcherBusy(workspace), $"The watcher never said that it was busy. Its log:{Environment.NewLine}{watcher.Log}");
             return writes;
         }

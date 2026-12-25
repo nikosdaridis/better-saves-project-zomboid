@@ -1,0 +1,100 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <!-- The UpgradeCode never changes, because a later installer finds this one by it. -->
+  <Package Name="Better Saves"
+           Manufacturer="nikosdaridis"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="F8E0CC73-C533-46F8-AB36-6AB27D390E85"
+           Scope="perUser">
+
+    <SummaryInformation Description="Automatic, consistent backups of Project Zomboid saves while the game is running." />
+
+    <!-- The download link keeps leading to an old installer, so an installer replaces a newer version too. -->
+    <!-- The other version stays until this one is in, or an update that fails would lose the start at login. -->
+    <MajorUpgrade Schedule="afterInstallFinalize"
+                  AllowDowngrades="yes" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="BetterSaves.ico" SourceFile="..\assets\BetterSaves.ico" />
+    <Property Id="ARPPRODUCTICON" Value="BetterSaves.ico" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <!-- Otherwise Windows Installer keeps a program that has the same or a newer version number. -->
+    <SetProperty Id="REINSTALLMODE" Value="amus" Before="CostInitialize" Sequence="both" Condition="NOT REINSTALLMODE" />
+
+    <!-- A second run puts back what went missing, such as a program that an antivirus took away. -->
+    <SetProperty Id="REINSTALL" Value="ALL" Before="CostInitialize" Sequence="both" Condition="Installed AND NOT REMOVE AND NOT REINSTALL" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="LocalProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="BetterSaves" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="StartupFolder" />
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <Feature Id="Main" Title="Better Saves">
+      <!-- With another Guid an update would remove the programs that it has just installed. -->
+      <Component Id="Programs" Guid="A76553AE-C381-4AF6-954D-6EEC4BF31303" Directory="INSTALLFOLDER">
+        <File Id="WatcherProgram" Source="BetterSavesWatcher.exe" />
+        <File Id="CommandLineProgram" Source="BetterSaves.exe" />
+
+        <!-- A shortcut and no registry value, which Windows Installer could not put back after a failed update. -->
+        <Shortcut Id="StartAtLogin"
+                  Directory="StartupFolder"
+                  Name="Better Saves"
+                  Description="Makes backups of Project Zomboid saves while the game is running."
+                  Target="[#WatcherProgram]"
+                  WorkingDirectory="INSTALLFOLDER" />
+
+        <!-- Without arguments, because only then the window stays open until the player has read the result. -->
+        <Shortcut Id="GoBackToABackup"
+                  Directory="ProgramMenuFolder"
+                  Name="Better Saves - Go back to a backup"
+                  Description="Puts a backup of a Project Zomboid save back in place without the game."
+                  Target="[#CommandLineProgram]"
+                  WorkingDirectory="INSTALLFOLDER" />
+
+        <RegistryValue Root="HKCU"
+                       Key="Software\BetterSaves"
+                       Name="Installed"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+
+        <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
+        <RemoveFolder Id="RemoveLocalProgramsFolder" Directory="LocalProgramsFolder" On="uninstall" />
+      </Component>
+    </Feature>
+
+    <!-- None of these may name a file of the package, or a half registered version could never be removed. -->
+    <CustomAction Id="StopWatcher" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]BetterSavesWatcher.exe&quot; --stop" Return="ignore" />
+    <CustomAction Id="StartWatcher" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]BetterSavesWatcher.exe&quot;" Return="asyncNoWait" />
+
+    <!-- Windows Installer waits for this one, so it takes the option that starts the watcher and ends. -->
+    <CustomAction Id="RestartWatcherOnRollback" Directory="INSTALLFOLDER" ExeCommand="&quot;[INSTALLFOLDER]BetterSavesWatcher.exe&quot; --start" Execute="rollback" Impersonate="yes" Return="ignore" />
+
+    <?ifdef FailsOnPurpose?>
+    <CustomAction Id="FailOnPurpose" Directory="INSTALLFOLDER" ExeCommand="&quot;[%ComSpec]&quot; /c exit 1" Execute="deferred" Impersonate="yes" Return="check" />
+    <?endif?>
+
+    <InstallExecuteSequence>
+      <!-- The program of a running watcher is in use, so it ends before Windows Installer looks at the files. -->
+      <Custom Action="StopWatcher" Before="InstallValidate" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+
+      <!-- Undoing runs the steps in reverse, so the first one starts the watcher once its program is back. -->
+      <Custom Action="RestartWatcherOnRollback" After="InstallInitialize" Condition="Installed OR WIX_UPGRADE_DETECTED" />
+
+      <?ifdef FailsOnPurpose?>
+      <Custom Action="FailOnPurpose" After="WriteRegistryValues" Condition="NOT REMOVE" />
+      <?endif?>
+
+      <!-- The removal of the other version ends the watcher once more, so the start comes after it. -->
+      <Custom Action="StartWatcher" After="RemoveExistingProducts" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+    </InstallExecuteSequence>
+
+  </Package>
+
+</Wix>

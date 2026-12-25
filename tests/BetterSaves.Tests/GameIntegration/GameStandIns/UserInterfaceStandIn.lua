@@ -6,10 +6,11 @@ TestUi = {
     drawnRects = {},
     drawnPictures = {},
     drawings = {},
-    openedFolders = {},
+    openedPages = {},
     saves = {},
     savefileWrites = {},
     isWindows = true,
+    workshopId = "1234567890",
 }
 
 -- ModScriptHost fills TestUiSettings before it loads this file.
@@ -439,11 +440,18 @@ function getFileSeparator()
 end
 
 function getModInfoByID(modId)
-    return { getCommonDir = function() return "C:\\Workshop\\mods\\" .. modId .. "\\common" end }
+    return modId == "BetterSaves" and { getWorkshopID = function() return TestUi.workshopId end } or nil
 end
 
-function showFolderInDesktop(path)
-    TestUi.openedFolders[#TestUi.openedFolders + 1] = path
+-- The game opens no other site and says nothing about it.
+local OPENED_SITES = { "https://steamcommunity.com", "https://projectzomboid.com", "https://theindiestone.com", "https://pzwiki.net" }
+
+function openUrl(url)
+    for _, site in ipairs(OPENED_SITES) do
+        if url == site or string.sub(url, 1, #site + 1) == site .. "/" then
+            TestUi.openedPages[#TestUi.openedPages + 1] = url
+        end
+    end
 end
 
 -- A test fills TestUi.saves with { folder, gameMode, hasModList, isModActive }.

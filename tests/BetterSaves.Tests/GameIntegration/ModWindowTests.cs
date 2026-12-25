@@ -17,7 +17,13 @@ public sealed class ModWindowTests : IDisposable
     private const string MOD_DIRECTORY_NAME = "WorkshopMod";
     private const string RELEASE_FILE_PATH = "common/Setup/release.txt";
     private const string RELEASE_FINGERPRINT = "3f6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4";
-    private const string SETUP_FOLDER_PATH = @"C:\Workshop\mods\BetterSaves\common\Setup";
+    // The id is the one in UserInterfaceStandIn.lua.
+    private const string WORKSHOP_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/?id=1234567890";
+    private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
+    private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string MISSING_START = "One step left.";
+    private const string OUTDATED_START = "Better Saves needs an update.";
+    private const string ACTIVE_AND_UPDATE_READY_START = "Active. Update ready.";
     private const string UPDATE_READY_START = "Update ready";
     private const string UPDATE_READY_TITLE = "Better Saves: update ready";
 
@@ -461,6 +467,28 @@ public sealed class ModWindowTests : IDisposable
         }
     }
 
+    [InstalledGameTheory]
+    [InlineData("1x", 1920, 1080)]
+    [InlineData("2x", 2560, 1440)]
+    [InlineData("3x", 1366, 768)]
+    [InlineData("4x", 3840, 2160)]
+    [InlineData("4x", 1280, 720)]
+    public void WithTheGamesOwnFontsTheStepsOfTheSetupAreNeverCutOff(string textSize, int screenWidth, int screenHeight)
+    {
+        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
+        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
+
+        foreach ((string? workshopId, string steps) in new (string?, string)[] { (null, STEPS_WITH_A_WORKSHOP_PAGE), (string.Empty, STEPS_WITHOUT_A_WORKSHOP_PAGE) })
+        {
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, TOO_OLD_WATCHER_VERSION);
+            DrawnText line = Assert.Single(ReadDrawnTexts(mod), static text => text.Text.StartsWith(OUTDATED_START, StringComparison.Ordinal));
+
+            Assert.Equal($"{OUTDATED_START} {steps}", line.Text);
+            Assert.True(ReadBox(mod, WINDOW).Contains(line.Box), $"\"{line.Text}\" at {line.Box} is outside the window.");
+            Assert.Empty(mod.ReportedProblems);
+        }
+    }
+
     [InstalledGameFact]
     public void OnAFourKScreenWithTheLargestTextTheWindowTakesAThirdOfTheWidthAndShowsTheWholePicture()
     {
@@ -593,7 +621,7 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
-    public void WithoutTheHelperTheMainMenuAsksToFinishTheSetupAndTheButtonOpensTheFolder()
+    public void WithoutTheHelperTheMainMenuAsksToFinishTheSetupAndTheButtonOpensTheWorkshopPage()
     {
         _mod.EnterMainMenu();
         AdvanceAndTickInMenu();
@@ -604,15 +632,14 @@ public sealed class ModWindowTests : IDisposable
         ClickMenuScreenButton();
         string frame = DrawFrame();
 
-        Assert.Contains("One step left.", frame, StringComparison.Ordinal);
-        Assert.Contains("double-click Install", frame, StringComparison.Ordinal);
+        Assert.Contains($"{MISSING_START} {STEPS_WITH_A_WORKSHOP_PAGE}", frame, StringComparison.Ordinal);
         Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
         Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
         Assert.False(IsWindowControlVisible(BACK_UP_BUTTON));
 
         ClickWindowButton(SETUP_BUTTON);
 
-        Assert.Equal(SETUP_FOLDER_PATH, _mod.Evaluate("return TestUi.openedFolders[1]").String);
+        Assert.Equal([WORKSHOP_PAGE], ReadOpenedPages());
 
         // The helper is installed and writes its first sign of life.
         Announce();
@@ -676,7 +703,7 @@ public sealed class ModWindowTests : IDisposable
         ClickMenuScreenButton();
         string frame = DrawFrame();
 
-        Assert.Contains("Active. Update ready. Press Finish setup, then double-click Install.", frame, StringComparison.Ordinal);
+        Assert.Contains($"{ACTIVE_AND_UPDATE_READY_START} {STEPS_WITH_A_WORKSHOP_PAGE}", frame, StringComparison.Ordinal);
 
         Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
         Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
@@ -684,9 +711,9 @@ public sealed class ModWindowTests : IDisposable
 
         ClickWindowButton(SETUP_BUTTON);
 
-        Assert.Equal(SETUP_FOLDER_PATH, _mod.Evaluate("return TestUi.openedFolders[1]").String);
+        Assert.Equal([WORKSHOP_PAGE], ReadOpenedPages());
 
-        // The player has run Install, and the newer helper writes its first sign of life.
+        // The player has installed the newer helper, which writes its first sign of life.
         Announce(backupListRevision: 5, watcherVersion: NEWER_WATCHER_VERSION);
         AdvanceAndTick();
         frame = DrawFrame();
@@ -764,7 +791,7 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
-    public void AHelperThatIsTooOldForTheModIsSentToInstallAndOffersNothingUntilThen()
+    public void AHelperThatIsTooOldForTheModLeadsToTheNewOneAndOffersNothingUntilThen()
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.EnterMainMenu();
@@ -777,10 +804,43 @@ public sealed class ModWindowTests : IDisposable
         ClickMenuScreenButton();
         string frame = DrawFrame();
 
-        Assert.Contains("Better Saves needs an update. Press Finish setup, then double-click Install.", frame, StringComparison.Ordinal);
+        Assert.Contains($"{OUTDATED_START} {STEPS_WITH_A_WORKSHOP_PAGE}", frame, StringComparison.Ordinal);
         Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
         Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
         Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(null, MISSING_START)]
+    [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_START)]
+    [InlineData(REQUIRED_WATCHER_VERSION, ACTIVE_AND_UPDATE_READY_START)]
+    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoSetupButton(string? watcherVersion, string lineStart)
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.Evaluate("TestUi.workshopId = ''");
+        _mod.EnterMainMenu();
+        if (watcherVersion is not null)
+        {
+            Announce(watcherVersion: watcherVersion);
+        }
+        AdvanceAndTickInMenu();
+        ClickMenuScreenButton();
+
+        Assert.Contains($"{lineStart} {STEPS_WITHOUT_A_WORKSHOP_PAGE}", DrawFrame(), StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+    }
+
+    [Fact]
+    public void AGameThatNoLongerKnowsTheWorkshopPageCostsTheSetupButtonAndNothingElse()
+    {
+        ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true);
+        mod.Evaluate("getModInfoByID = nil");
+        mod.EnterMainMenu();
+        mod.FrontEndTick();
+
+        Assert.Contains($"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}", mod.Evaluate("return TestUi.drawFrame()").String, StringComparison.Ordinal);
+        Assert.False(mod.Evaluate($"return {WINDOW}.{SETUP_BUTTON}:isVisible()").Boolean);
+        Assert.Single(mod.ReportedProblems);
     }
 
     [Fact]
@@ -984,6 +1044,11 @@ public sealed class ModWindowTests : IDisposable
     private bool IsWindowButtonUsable(string buttonName) =>
         _mod.Evaluate($"local button = BetterSavesWindow.instance.{buttonName} return button:isVisible() and button:isEnabled()").Boolean;
 
+    private List<string> ReadOpenedPages() =>
+    [
+        .. _mod.Evaluate("return table.concat(TestUi.openedPages, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    ];
+
     private bool HasOpenButton(string title) => _mod.Evaluate($"return TestUi.findOpenButton('{title}') ~= nil").Boolean;
 
     private bool IsWindowOpen() => _mod.Evaluate("return BetterSavesWindow.instance ~= nil").Boolean;
@@ -1164,9 +1229,13 @@ public sealed class ModWindowTests : IDisposable
         return texts;
     }
 
-    private ModScriptHost OpenWindowOnScreen(UserInterfaceScreen screen, bool isInSave)
+    private ModScriptHost OpenWindowOnScreen(UserInterfaceScreen screen, bool isInSave, string? workshopId = null, string watcherVersion = REQUIRED_WATCHER_VERSION)
     {
         ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
+        if (workshopId is not null)
+        {
+            mod.Evaluate($"TestUi.workshopId = '{workshopId}'");
+        }
         WriteBackupList(
             revision: 5,
             Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, LONG_CHARACTER_NAME, "1993-09-28 23:59"),
@@ -1177,7 +1246,7 @@ public sealed class ModWindowTests : IDisposable
         if (isInSave)
         {
             mod.StartGame();
-            Announce(backupListRevision: 5);
+            Announce(backupListRevision: 5, watcherVersion: watcherVersion);
             _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
             mod.Tick();
         }
@@ -1192,7 +1261,7 @@ public sealed class ModWindowTests : IDisposable
                 }
                 """);
             mod.EnterMainMenu();
-            Announce(backupListRevision: 5);
+            Announce(backupListRevision: 5, watcherVersion: watcherVersion);
             _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
             mod.FrontEndTick();
         }

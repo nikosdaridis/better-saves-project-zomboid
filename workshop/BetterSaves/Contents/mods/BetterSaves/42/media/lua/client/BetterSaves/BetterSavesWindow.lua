@@ -7,7 +7,9 @@ if not (BetterSaves and ISPanel and ISButton and ISScrollingListBox and ISModalR
 end
 
 local MOD_ID = "BetterSaves"
-local SETUP_DIRECTORY_NAME = "Setup"
+-- The game opens only a few sites, and refuses any other such as github.com without a word.
+local WORKSHOP_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/?id="
+local PROJECT_ADDRESS = "github.com/nikosdaridis/better-saves-project-zomboid"
 local MULTIPLAYER_GAME_MODE = "Multiplayer"
 local MODAL_YES = "YES"
 local PLAYER_STATE_DEAD = "dead"
@@ -96,16 +98,18 @@ local TEXT = {
     SECONDS = "  (%s s)",
 }
 
-local SETUP_STEPS = "Press Finish setup, then double-click Install."
--- The keys are the words of BetterSaves.HEALTH.
-local HEALTH_LINE_MAP = {
-    protected = "Active.",
-    checking = "Looking for the Better Saves helper...",
-    missing = "One step left. " .. SETUP_STEPS,
-    stopped = "Better Saves is NOT running. " .. SETUP_STEPS,
-    outdated = "Better Saves needs an update. " .. SETUP_STEPS,
-}
-local UPDATE_READY_LINE = HEALTH_LINE_MAP.protected .. " Update ready. " .. SETUP_STEPS
+local function describeHealth(hasWorkshopPage)
+    local setupSteps = hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper at " .. PROJECT_ADDRESS
+    -- All keys but updateReady are the words of BetterSaves.HEALTH.
+    return {
+        protected = "Active.",
+        checking = "Looking for the Better Saves helper...",
+        missing = "One step left. " .. setupSteps,
+        stopped = "Better Saves is NOT running. " .. setupSteps,
+        outdated = "Better Saves needs an update. " .. setupSteps,
+        updateReady = "Active. Update ready. " .. setupSteps,
+    }
+end
 
 -- The keys are words of BackupNaming.cs.
 local ROW_TAG = {
@@ -173,9 +177,12 @@ local function toSaveName(saveKey)
     return separatorIndex and string.sub(saveKey, separatorIndex + 1) or saveKey
 end
 
-local function openSetupFolder()
-    local modInfo = getModInfoByID(MOD_ID)
-    showFolderInDesktop(modInfo:getCommonDir() .. getFileSeparator() .. SETUP_DIRECTORY_NAME)
+local function findWorkshopPage()
+    local workshopId = nil
+    runGuarded("looking for the mod's Workshop page", function()
+        workshopId = getModInfoByID(MOD_ID):getWorkshopID()
+    end)
+    return workshopId and workshopId ~= "" and WORKSHOP_PAGE_START .. workshopId or nil
 end
 
 local function findSavesWithoutMod()
@@ -327,14 +334,14 @@ local function measureRowWidth()
     return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
 end
 
-local function measureStatusWidth()
-    local setupButtonWidth = measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 2
-    local linesWithSetup = { HEALTH_LINE_MAP.missing, HEALTH_LINE_MAP.stopped, HEALTH_LINE_MAP.outdated, UPDATE_READY_LINE }
-    local linesWithoutSetup = { HEALTH_LINE_MAP.protected, HEALTH_LINE_MAP.checking, TEXT.WINDOWS_ONLY }
-    return math.max(measureWidest(linesWithSetup) + BORDER_SPACING + setupButtonWidth, measureWidest(linesWithoutSetup))
+local function measureStatusWidth(healthLineMap, hasSetupButton)
+    local setupButtonWidth = hasSetupButton and (measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 3) or 0
+    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, healthLineMap.outdated, healthLineMap.updateReady }
+    local linesWithoutSetup = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
+    return math.max(measureWidest(linesWithSetup) + setupButtonWidth, measureWidest(linesWithoutSetup))
 end
 
-local function planLayout(isInSave, savesLine, screenWidth, screenHeight)
+local function planLayout(isInSave, savesLine, statusWidth, screenWidth, screenHeight)
     local layout = {}
     local maximumWidth = screenWidth - BORDER_SPACING * 2
     local maximumHeight = screenHeight - BORDER_SPACING * 2
@@ -366,7 +373,7 @@ local function planLayout(isInSave, savesLine, screenWidth, screenHeight)
     local detailsWidth = math.max(pictureSide, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
     local savesWidth = hasSavesLine and (measureText(savesLine) + BORDER_SPACING * 3 + measureText(TEXT.SWITCH_ON)) or 0
     local buttonsWidth = measureText(TEXT.BACK_UP_NOW) + measureText(TEXT.OPEN_FOLDER) + measureText(TEXT.CLOSE) + BORDER_SPACING * 8
-    local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, measureStatusWidth(), savesWidth, buttonsWidth)
+    local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, statusWidth, savesWidth, buttonsWidth)
     layout.width = math.min(maximumWidth, contentWidth + BORDER_SPACING * 2)
     layout.listWidth = layout.width - BORDER_SPACING * 3 - detailsWidth
     layout.detailsX = BORDER_SPACING + layout.listWidth + BORDER_SPACING
@@ -504,7 +511,7 @@ function BetterSavesWindow:refresh()
     self.health = health
     self.readyHelperVersion = readyHelperVersion
     self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
-    self.setupButton:setVisible((needsSetup(health) and isWindows()) or readyHelperVersion ~= nil)
+    self.setupButton:setVisible(self.workshopPage ~= nil and ((needsSetup(health) and isWindows()) or readyHelperVersion ~= nil))
     self.switchOnButton:setVisible(loadedSaveKey == nil and #self.savesWithoutMod > 0)
     self.backUpButton:setVisible(loadedSaveKey ~= nil)
     self.backUpButton:setEnable(isHealthy(health) and not isBusy)
@@ -558,7 +565,7 @@ function BetterSavesWindow:findStatus()
         return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
     end
     if needsSetup(self.health) then
-        return HEALTH_LINE_MAP[self.health], COLOR.WARNING, nil
+        return self.healthLineMap[self.health], COLOR.WARNING, nil
     end
     if self.problemText then
         return self.problemText, COLOR.WARNING, nil
@@ -568,12 +575,12 @@ function BetterSavesWindow:findStatus()
         return self:describeActivity(activity), activity.isWarning and COLOR.WARNING or COLOR.GOOD, activity.progressPercent
     end
     if self.health == HEALTH.CHECKING then
-        return HEALTH_LINE_MAP.checking, COLOR.MUTED, nil
+        return self.healthLineMap.checking, COLOR.MUTED, nil
     end
     if self.readyHelperVersion then
-        return UPDATE_READY_LINE, COLOR.GOOD, nil
+        return self.healthLineMap.updateReady, COLOR.GOOD, nil
     end
-    return HEALTH_LINE_MAP[self.health] or "", COLOR.GOOD, nil
+    return self.healthLineMap[self.health] or "", COLOR.GOOD, nil
 end
 
 function BetterSavesWindow:drawStatus()
@@ -702,7 +709,7 @@ function BetterSavesWindow:onSavePicked()
 end
 
 function BetterSavesWindow:onFinishSetup()
-    runGuarded("opening the folder with Install", openSetupFolder)
+    runGuarded("opening the Workshop page", function() openUrl(self.workshopPage) end)
 end
 
 function BetterSavesWindow:onSwitchOn()
@@ -784,7 +791,9 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local screenHeight = getCore():getScreenHeight()
     local isInSave = BetterSaves.getLoadedSave() ~= nil
     local savesLine = #savesWithoutMod > 0 and string.format(TEXT.SAVES_WITHOUT_MOD, tostring(#savesWithoutMod)) or nil
-    local layout = planLayout(isInSave, savesLine, screenWidth, screenHeight)
+    local workshopPage = findWorkshopPage()
+    local healthLineMap = describeHealth(workshopPage ~= nil)
+    local layout = planLayout(isInSave, savesLine, measureStatusWidth(healthLineMap, workshopPage ~= nil), screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
 
@@ -804,6 +813,8 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.borderColor = { r = 0.4, g = 0.4, b = 0.4, a = 1 }
     window.moveWithMouse = true
     window.layout = layout
+    window.workshopPage = workshopPage
+    window.healthLineMap = healthLineMap
     window.saveKey = saveKey
     window.fileToPick = fileToPick
     window.shownRevision = -1

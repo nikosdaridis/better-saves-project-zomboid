@@ -132,6 +132,8 @@ public sealed class WatcherService : IDisposable
         _announcementWriter = new AnnouncementWriter(timings, timeProvider, log);
     }
 
+    public int LogRetentionDays => _options.LogRetentionDays;
+
     private TimeSpan BackupInterval => _timings.BackupIntervalOverride ?? _options.BackupInterval;
 
     private string SettingsSummary =>

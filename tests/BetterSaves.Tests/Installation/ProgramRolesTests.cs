@@ -1,0 +1,50 @@
+using BetterSaves.Installation;
+
+namespace BetterSaves.Tests.Installation;
+
+public sealed class ProgramRolesTests
+{
+    private const string ANOTHER_ARGUMENT = "--something-else";
+
+    [Fact]
+    public void StartedWithoutAnArgumentAsAtLoginTheProgramWatches() =>
+        Assert.Equal(ProgramRole.Watcher, ProgramRoles.Decide([]));
+
+    [Fact]
+    public void AskedToStopTheProgramDoesNotWatch() =>
+        Assert.Equal(ProgramRole.Stop, ProgramRoles.Decide([ProgramRoles.STOP_OPTION]));
+
+    [Fact]
+    public void TheStopOptionIsFoundAmongOtherArgumentsAndInAnyCase()
+    {
+        Assert.Equal(ProgramRole.Stop, ProgramRoles.Decide([ANOTHER_ARGUMENT, ProgramRoles.STOP_OPTION.ToUpperInvariant()]));
+        Assert.Equal(ProgramRole.Stop, ProgramRoles.Decide([ProgramRoles.STOP_OPTION, ANOTHER_ARGUMENT]));
+    }
+
+    [Fact]
+    public void AskedToStartTheWatcherTheProgramDoesNotWatchItself() =>
+        Assert.Equal(ProgramRole.Start, ProgramRoles.Decide([ProgramRoles.START_OPTION]));
+
+    [Fact]
+    public void TheStartOptionIsFoundAmongOtherArgumentsAndInAnyCase()
+    {
+        Assert.Equal(ProgramRole.Start, ProgramRoles.Decide([ANOTHER_ARGUMENT, ProgramRoles.START_OPTION.ToUpperInvariant()]));
+        Assert.Equal(ProgramRole.Start, ProgramRoles.Decide([ProgramRoles.START_OPTION, ANOTHER_ARGUMENT]));
+    }
+
+    [Fact]
+    public void AskedToStopAndToStartTheProgramStopsWhicheverComesFirst()
+    {
+        Assert.Equal(ProgramRole.Stop, ProgramRoles.Decide([ProgramRoles.START_OPTION, ProgramRoles.STOP_OPTION]));
+        Assert.Equal(ProgramRole.Stop, ProgramRoles.Decide([ProgramRoles.STOP_OPTION, ProgramRoles.START_OPTION]));
+    }
+
+    [Theory]
+    [InlineData("stop")]
+    [InlineData("--stopped")]
+    [InlineData("start")]
+    [InlineData("--started")]
+    [InlineData("--quiet")]
+    public void AnyOtherArgumentLeavesTheProgramWatching(string argument) =>
+        Assert.Equal(ProgramRole.Watcher, ProgramRoles.Decide([argument]));
+}

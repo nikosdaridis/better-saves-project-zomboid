@@ -443,6 +443,20 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void TheSettingsFileSaysHowLongTheLogIsKept()
+    {
+        const int KEPT_DAYS = 30;
+
+        using TestWorkspace workspace = new();
+        BetterSavesOptionsStore.Save(
+            BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath),
+            workspace.Options with { LogRetentionDays = KEPT_DAYS });
+        using WatcherService watcherService = new(workspace.HomePath, FAST_TIMINGS, TimeProvider.System, NullLog.Instance);
+
+        Assert.Equal(KEPT_DAYS, watcherService.LogRetentionDays);
+    }
+
+    [Fact]
     public void ABackupCanBeAskedForThroughTheCommandFolder()
     {
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });

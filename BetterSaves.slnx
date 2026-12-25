@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/BetterSaves.Core/BetterSaves.Core.csproj" />
+    <Project Path="src/BetterSaves.Watcher/BetterSaves.Watcher.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BetterSaves.Tests/BetterSaves.Tests.csproj" />

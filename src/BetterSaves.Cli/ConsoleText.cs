@@ -9,6 +9,8 @@ internal static class ConsoleText
     private const string LOCAL_TIME_FORMAT = "yyyy-MM-dd HH:mm:ss";
     private const int HOURS_IN_DAY = 24;
     private const int MINUTES_IN_HOUR = 60;
+    private const string YES_ANSWER = "y";
+    private const string YES_WORD_ANSWER = "yes";
 
     public static string FormatSize(long sizeBytes) =>
         string.Create(CultureInfo.InvariantCulture, $"{sizeBytes / BYTES_IN_MEGABYTE:0.0} MB");
@@ -57,11 +59,14 @@ internal static class ConsoleText
         _ => throw new ArgumentOutOfRangeException(nameof(completeness), $"Not expected: {completeness}")
     };
 
+    /// <summary>
+    /// The newest comes last, so that it stays in view above a question.
+    /// </summary>
     public static void PrintBackups(IReadOnlyList<BackupDescriptor> backupsNewestFirst)
     {
         DateTime localNow = DateTime.Now;
 
-        for (int backupIndex = 0; backupIndex < backupsNewestFirst.Count; backupIndex++)
+        for (int backupIndex = backupsNewestFirst.Count - 1; backupIndex >= 0; backupIndex--)
         {
             BackupDescriptor backup = backupsNewestFirst[backupIndex];
 
@@ -69,5 +74,14 @@ internal static class ConsoleText
                 CultureInfo.InvariantCulture,
                 $"  {backupIndex + 1,3}  {FormatLocalTime(backup.CreatedLocal)}  {FormatAge(localNow - backup.CreatedLocal),-16} {DescribeKind(backup.Kind),-16} {DescribeCompleteness(backup.Completeness),-17} {FormatSize(backup.SizeBytes),9}"));
         }
+    }
+
+    public static bool Confirm(string question)
+    {
+        Console.Write($"{question} [y/N] ");
+        string? answer = Console.ReadLine()?.Trim();
+
+        return string.Equals(answer, YES_ANSWER, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(answer, YES_WORD_ANSWER, StringComparison.OrdinalIgnoreCase);
     }
 }

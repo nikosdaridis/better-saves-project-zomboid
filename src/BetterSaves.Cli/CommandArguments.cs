@@ -5,6 +5,7 @@ namespace BetterSaves.Cli;
 internal sealed class CommandArguments
 {
     public const string SAVE_OPTION = "--save";
+    public const string BACKUP_OPTION = "--backup";
 
     private const string OPTION_PREFIX = "--";
 

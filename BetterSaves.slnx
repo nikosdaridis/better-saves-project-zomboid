@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/BetterSaves.Cli/BetterSaves.Cli.csproj" />
     <Project Path="src/BetterSaves.Core/BetterSaves.Core.csproj" />
     <Project Path="src/BetterSaves.Watcher/BetterSaves.Watcher.csproj" />
   </Folder>

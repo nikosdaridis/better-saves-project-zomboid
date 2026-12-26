@@ -41,6 +41,11 @@
         <File Id="WatcherProgram" Source="BetterSavesWatcher.exe" />
         <File Id="CommandLineProgram" Source="BetterSaves.exe" />
 
+        <!-- The licences ask for these texts with every copy of the programs. -->
+        <File Id="Licence" Source="..\LICENSE" Name="LICENSE.txt" />
+        <File Id="LicenceOfDotnet" Source="LICENSE-DOTNET.txt" />
+        <File Id="NoticesOfDotnet" Source="THIRD-PARTY-NOTICES-DOTNET.txt" />
+
         <!-- A shortcut and no registry value, which Windows Installer could not put back after a failed update. -->
         <Shortcut Id="StartAtLogin"
                   Directory="StartupFolder"

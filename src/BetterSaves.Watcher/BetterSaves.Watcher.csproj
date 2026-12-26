@@ -13,4 +13,20 @@
     <ProjectReference Include="..\BetterSaves.Core\BetterSaves.Core.csproj" />
   </ItemGroup>
 
+  <!-- The installer needs these files, because .NET is compiled into the programs. -->
+  <Target Name="PublishLicencesOfDotnet" AfterTargets="ComputeResolvedFilesToPublishList">
+    <PropertyGroup>
+      <DotnetPackageDirectory>@(ResolvedRuntimePack->WithMetadataValue('FrameworkName', 'Microsoft.NETCore.App')->'%(PackageDirectory)')</DotnetPackageDirectory>
+    </PropertyGroup>
+
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(DotnetPackageDirectory)\LICENSE.TXT"
+                             RelativePath="LICENSE-DOTNET.txt"
+                             CopyToPublishDirectory="PreserveNewest" />
+      <ResolvedFileToPublish Include="$(DotnetPackageDirectory)\THIRD-PARTY-NOTICES.TXT"
+                             RelativePath="THIRD-PARTY-NOTICES-DOTNET.txt"
+                             CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
+
 </Project>

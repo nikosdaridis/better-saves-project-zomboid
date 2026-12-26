@@ -18,6 +18,8 @@ internal static class InstallerSources
     private const string APPLICATION_ICON_PROPERTY = "ApplicationIcon";
     private const string BUILD_FILES_DIRECTORY_PROPERTY = "IntermediateOutputPath";
     private const string PROGRAM_FILE_EXTENSION = ".exe";
+    private const string PUBLISHED_FILE_ELEMENT = "ResolvedFileToPublish";
+    private const string PUBLISHED_NAME_ATTRIBUTE = "RelativePath";
 
     public static string WatcherFileName =>
         ReadProjectProperty(Path.Combine(PROGRAM_PROJECTS_DIRECTORY_NAME, WATCHER_PROJECT_FILE_NAME), ASSEMBLY_NAME_PROPERTY) + PROGRAM_FILE_EXTENSION;
@@ -28,6 +30,13 @@ internal static class InstallerSources
     public static string ProgramIconFileName =>
         Path.GetFileName(ReadProjectProperty(Path.Combine(PROGRAM_PROJECTS_DIRECTORY_NAME, WATCHER_PROJECT_FILE_NAME), APPLICATION_ICON_PROPERTY));
 
+    public static string[] DotnetLicenceFileNames =>
+    [
+        .. LoadProject(Path.Combine(PROGRAM_PROJECTS_DIRECTORY_NAME, WATCHER_PROJECT_FILE_NAME))
+            .Descendants(PUBLISHED_FILE_ELEMENT)
+            .Select(static file => ReadAttribute(file, PUBLISHED_NAME_ATTRIBUTE))
+    ];
+
     public static string InstallerBuildFilesDirectoryPath =>
         ReadProjectProperty(Path.Combine(INSTALLER_DIRECTORY_NAME, INSTALLER_PROJECT_FILE_NAME), BUILD_FILES_DIRECTORY_PROPERTY);
 
@@ -37,8 +46,11 @@ internal static class InstallerSources
     public static string ReadAttribute(XElement element, string attributeName) =>
         element.Attribute(attributeName)?.Value ?? throw new InvalidDataException($"{element.Name.LocalName} has no {attributeName}.");
 
+    private static XDocument LoadProject(string projectFilePath) =>
+        XDocument.Load(Path.Combine(AppContext.BaseDirectory, projectFilePath));
+
     private static string ReadProjectProperty(string projectFilePath, string propertyName) =>
-        XDocument.Load(Path.Combine(AppContext.BaseDirectory, projectFilePath))
+        LoadProject(projectFilePath)
             .Descendants(PROPERTY_GROUP_ELEMENT)
             .Where(static propertyGroup => propertyGroup.Attribute(CONDITION_ATTRIBUTE) is null)
             .Elements(propertyName)

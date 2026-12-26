@@ -71,6 +71,7 @@ public sealed class InstallerPackageTests
     private const string INSTALLED_APPS_ICON_PROPERTY = "ARPPRODUCTICON";
     private const string RELEASED_UPGRADE_CODE = "F8E0CC73-C533-46F8-AB36-6AB27D390E85";
     private const string RELEASED_COMPONENT_GUID = "A76553AE-C381-4AF6-954D-6EEC4BF31303";
+    private const string LICENCE_SOURCE = @"..\LICENSE";
 
     private static readonly string[] ELEMENTS_THAT_ASK_OR_REFUSE = ["UI", "UIRef", "Dialog", "DialogRef", "WixUI", "Launch"];
 
@@ -78,12 +79,14 @@ public sealed class InstallerPackageTests
     private readonly string _watcherFileName = InstallerSources.WatcherFileName;
 
     [Fact]
-    public void TheInstallerInstallsTheTwoProgramsUnderTheNamesTheirProjectsGiveThem()
+    public void TheInstallerInstallsTheTwoProgramsAndTheirLicences()
     {
-        string[] programFileNames = [InstallerSources.CommandLineFileName, _watcherFileName];
+        string[] dotnetLicenceFileNames = InstallerSources.DotnetLicenceFileNames;
+        string[] fileSources = [InstallerSources.CommandLineFileName, _watcherFileName, LICENCE_SOURCE, .. dotnetLicenceFileNames];
 
+        Assert.NotEmpty(dotnetLicenceFileNames);
         Assert.Equal(
-            programFileNames.Order(StringComparer.Ordinal),
+            fileSources.Order(StringComparer.Ordinal),
             _package.Descendants(InstallerSources.WIX_NAMESPACE + FILE_ELEMENT).Select(static file => InstallerSources.ReadAttribute(file, SOURCE_ATTRIBUTE)).Order(StringComparer.Ordinal));
     }
 

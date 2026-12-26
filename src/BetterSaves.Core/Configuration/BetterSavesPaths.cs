@@ -11,6 +11,7 @@ public sealed record BetterSavesPaths
     private const string STATUS_FILE_NAME = "status.json";
     private const string LOG_DIRECTORY_NAME = "logs";
     private const string COMMAND_DIRECTORY_NAME = "commands";
+    private const string UPDATE_DIRECTORY_NAME = "update";
     private const string BACKUP_DIRECTORY_NAME = "backups";
     private const string ZOMBOID_DIRECTORY_NAME = "Zomboid";
     private const string SAVES_DIRECTORY_NAME = "Saves";
@@ -29,6 +30,8 @@ public sealed record BetterSavesPaths
     public required string LogDirectoryPath { get; init; }
 
     public required string CommandDirectoryPath { get; init; }
+
+    public required string UpdateDirectoryPath { get; init; }
 
     public required string BackupRootPath { get; init; }
 
@@ -93,6 +96,7 @@ public sealed record BetterSavesPaths
             StatusFilePath = Path.Combine(homeDirectoryPath, STATUS_FILE_NAME),
             LogDirectoryPath = Path.Combine(homeDirectoryPath, LOG_DIRECTORY_NAME),
             CommandDirectoryPath = Path.Combine(homeDirectoryPath, COMMAND_DIRECTORY_NAME),
+            UpdateDirectoryPath = Path.Combine(homeDirectoryPath, UPDATE_DIRECTORY_NAME),
             BackupRootPath = backupRootPath,
             ZomboidUserPath = zomboidUserPath,
             SavesRootPath = Path.Combine(zomboidUserPath, SAVES_DIRECTORY_NAME),

@@ -111,6 +111,16 @@ public sealed record WatcherTimings
     public TimeSpan BackupListRefreshInterval { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// How long the installer of a newer helper may take to arrive.
+    /// </summary>
+    public TimeSpan InstallerFetchTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// The wait before an update is tried again while Windows is busy with another installation.
+    /// </summary>
+    public TimeSpan OtherInstallationPause { get; init; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
     /// Replaces the user's backup interval, for tests only.
     /// </summary>
     public TimeSpan? BackupIntervalOverride { get; init; }

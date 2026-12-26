@@ -355,6 +355,8 @@ internal sealed class ModScriptHost
         DynValue answer => throw new InvalidDataException($"Not expected: the mod answered with a value of type {answer.Type}.")
     };
 
+    public string GetHelperUpdateState() => CallMod("getHelperUpdate").Tuple[0].String;
+
     public bool IsBusy() => CallMod("isBusy").Boolean;
 
     public ModActivity? GetActivity() => CallMod("getActivity") is { Type: DataType.Table } activity

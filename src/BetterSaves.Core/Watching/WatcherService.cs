@@ -8,6 +8,7 @@ using BetterSaves.GameIntegration;
 using BetterSaves.Infrastructure;
 using BetterSaves.Restore;
 using BetterSaves.Storage;
+using BetterSaves.Updating;
 
 namespace BetterSaves.Watching;
 
@@ -58,6 +59,7 @@ public sealed class WatcherService : IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly IBetterSavesLog _log;
     private readonly IFileExplorer _fileExplorer;
+    private readonly HelperUpdater? _updater;
     private readonly bool _hasFixedOptions;
     private readonly AutoResetEvent _wakeSignal = new(initialState: false);
     private readonly AutoResetEvent _modSignal = new(initialState: false);
@@ -93,6 +95,7 @@ public sealed class WatcherService : IDisposable
     private ModNoticeKind _noticeKind;
     private string _noticeText = string.Empty;
     private bool _hasUnwrittenAnnouncement;
+    private bool _isBackupDue;
     private List<BackupListing> _publishedBackupListings = [];
     private DateTimeOffset _lastBackupListCheckUtc = DateTimeOffset.MinValue;
     private long _backupListRevision;
@@ -114,13 +117,15 @@ public sealed class WatcherService : IDisposable
         TimeProvider timeProvider,
         IBetterSavesLog log,
         BetterSavesOptions? fixedOptions = null,
-        IFileExplorer? fileExplorer = null)
+        IFileExplorer? fileExplorer = null,
+        HelperUpdater? updater = null)
     {
         _homeDirectoryPath = homeDirectoryPath;
         _timings = timings;
         _timeProvider = timeProvider;
         _log = log;
         _fileExplorer = fileExplorer ?? new WindowsFileExplorer();
+        _updater = updater;
         _hasFixedOptions = fixedOptions is not null;
         _startedUtc = timeProvider.GetUtcNow();
         _options = fixedOptions ?? LoadOptionsOrDefaults();
@@ -242,16 +247,27 @@ public sealed class WatcherService : IDisposable
         TakeModCommand(game, cancellationToken);
         PutPendingRestoreInPlace(modReport, cancellationToken);
 
+        // Before the backups, since a fault in them may be what the update mends.
+        FollowUpdate(game, modReport);
+
         // Before the backups, since a busy watcher renews the last announcement, which must be one of this run.
         WriteHeartbeatIfDue(game);
 
-        bool hasPendingWork = false;
+        bool hasPendingWork = _updater is { IsUnderWay: true };
+        _isBackupDue = false;
 
         // No save may be added from here on, or the map would change while it is walked.
         foreach (SaveSession session in _sessionMap.Values)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            hasPendingWork |= ProcessSession(session, game, modReport, cancellationToken);
+
+            if (ProcessSession(session, game, modReport, cancellationToken))
+            {
+                hasPendingWork = true;
+
+                // A save whose backups keep failing must not hold back the update that may mend them.
+                _isBackupDue |= session.ConsecutiveFailureCount == 0;
+            }
         }
 
         PublishBackupList(game);
@@ -287,6 +303,7 @@ public sealed class WatcherService : IDisposable
             _log.Warning($"What an earlier run left unfinished could not be cleaned up: {exception.Message}");
         }
 
+        _updater?.Resume();
         ResumeAnnouncedCommand();
         RescanSaves();
     }
@@ -547,12 +564,20 @@ public sealed class WatcherService : IDisposable
     {
         foreach (SaveIdentity identity in SaveLocator.ListSaves(_paths, _options))
         {
-            SaveSession session = GetOrAddSession(identity);
-            DateTimeOffset? newestWriteUtc = SaveLocator.FindNewestWriteUtc(_paths.GetSaveDirectoryPath(identity));
-
-            if (newestWriteUtc > session.LastChangeUtc)
+            try
             {
-                session.LastChangeUtc = newestWriteUtc.Value;
+                SaveSession session = GetOrAddSession(identity);
+                DateTimeOffset? newestWriteUtc = SaveLocator.FindNewestWriteUtc(_paths.GetSaveDirectoryPath(identity));
+
+                if (newestWriteUtc > session.LastChangeUtc)
+                {
+                    session.LastChangeUtc = newestWriteUtc.Value;
+                }
+            }
+            catch (Exception exception)
+            {
+                // Whatever is wrong with one save, the others must still be backed up.
+                _log.Error($"{identity} could not be looked through.", exception);
             }
         }
     }
@@ -743,6 +768,42 @@ public sealed class WatcherService : IDisposable
         }
 
         return session.WasOpenAtLastProbe;
+    }
+
+    private bool IsAnySaveLoaded(GameProcessInfo? game, ModReport? modReport)
+    {
+        if (game is null)
+        {
+            return false;
+        }
+
+        if (modReport is not null && IsModActive(modReport.Identity, game, modReport))
+        {
+            return true;
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        // Asking about open files is slow, so only a save that was written to since the game started is asked about.
+        return _sessionMap.Values.Any(session => session.LastChangeUtc >= game.StartedUtc && IsSaveLoaded(session, game, isModActive: false, now));
+    }
+
+    private void FollowUpdate(GameProcessInfo? game, ModReport? modReport)
+    {
+        if (_updater is null)
+        {
+            return;
+        }
+
+        HelperUpdateState previousState = _updater.State;
+        _updater.Look(_modChannel.TryReadHelperRelease(), game);
+
+        if (_updater.IsReadyToInstall && !_isBackupDue && _pendingRestore is null && !IsAnySaveLoaded(game, modReport))
+        {
+            _updater.Install();
+        }
+
+        _hasUnwrittenAnnouncement |= _updater.State != previousState;
     }
 
     private void CaptureAfterQuiet(SaveSession session, BackupKind kind, SaveCompleteness completeness, GameSnapshotInfo? game, CancellationToken cancellationToken)
@@ -1417,8 +1478,9 @@ public sealed class WatcherService : IDisposable
         {
             throw;
         }
-        catch (Exception exception) when (exception is IOException or InvalidDataException or TimeoutException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
+            // Whatever is wrong with one save, the others must still be backed up.
             session.ConsecutiveFailureCount++;
             session.LastFailureUtc = _timeProvider.GetUtcNow();
             session.HasManualRequest = false;
@@ -1488,7 +1550,8 @@ public sealed class WatcherService : IDisposable
             CommandId = _commandId,
             CommandState = _commandState,
             CommandText = _commandText,
-            CommandDeadlineUnixMilliseconds = _pendingRestore?.DeadlineUtc.ToUnixTimeMilliseconds() ?? 0
+            CommandDeadlineUnixMilliseconds = _pendingRestore?.DeadlineUtc.ToUnixTimeMilliseconds() ?? 0,
+            UpdateState = _updater?.State ?? HelperUpdateState.None
         });
 
         _hasUnwrittenAnnouncement = !wasWritten;

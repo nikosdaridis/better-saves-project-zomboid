@@ -7,6 +7,8 @@ namespace BetterSaves.Tests.GameIntegration;
 
 public sealed class ModProtocolTests
 {
+    private const string RELEASE_FINGERPRINT = "3f6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4";
+
     [Fact]
     public void WhatIsWrittenIsReadBack()
     {
@@ -400,18 +402,46 @@ public sealed class ModProtocolTests
             BackupListRevision = 1_795_000_000_050,
             CommandId = 1_795_000_000_123,
             CommandState = ModCommandState.Failed,
-            CommandText = "That backup no longer exists."
+            CommandText = "That backup no longer exists.",
+            UpdateState = HelperUpdateState.Waiting
         };
 
         Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
 
         Assert.Equal("1.2.0", valueMap["watcherVersion"]);
+        Assert.Equal("waiting", valueMap["updateState"]);
         Assert.Equal("1795000000050", valueMap["backupsRevision"]);
         Assert.Equal("1795000000123", valueMap["commandId"]);
         Assert.Equal("failed", valueMap["commandState"]);
         Assert.Equal("That backup no longer exists.", valueMap["commandText"]);
 
         Assert.Equal(new AnnouncedCommand(1_795_000_000_123, ModCommandState.Failed, "That backup no longer exists."), AnnouncedCommand.TryCreate(valueMap));
+    }
+
+    [Fact]
+    public void TheReleaseThatTheModPassesOnNamesItsHelper()
+    {
+        Assert.Equal(new HelperRelease(new Version(1, 10, 0), RELEASE_FINGERPRINT), HelperRelease.TryCreate(CreateReleaseValueMap()));
+    }
+
+    [Theory]
+    [InlineData("protocol", "2")]
+    [InlineData("helperVersion", "")]
+    [InlineData("helperVersion", "1.10")]
+    [InlineData("helperVersion", "1.10.0.0")]
+    [InlineData("helperVersion", "1.010.0")]
+    [InlineData("helperVersion", " 1.10.0")]
+    [InlineData("helperVersion", "1.10.-1")]
+    [InlineData("helperVersion", "1.10.0/../../../other/releases")]
+    [InlineData("helperSha256", "")]
+    [InlineData("helperSha256", "3f6c1a9b")]
+    [InlineData("helperSha256", "zz6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4")]
+    public void AReleaseWithAnythingButAPlainVersionAndAFingerprintIsNotTaken(string key, string value)
+    {
+        Dictionary<string, string> valueMap = CreateReleaseValueMap();
+        valueMap[key] = value;
+
+        Assert.Null(HelperRelease.TryCreate(valueMap));
     }
 
     [Fact]
@@ -608,4 +638,11 @@ public sealed class ModProtocolTests
         Assert.Equal("2026-12-02 12:00", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + 1}.timeText"]);
         Assert.False(valueMap.ContainsKey($"{lastEntryNumber + 1}.save"));
     }
+
+    private static Dictionary<string, string> CreateReleaseValueMap() => new()
+    {
+        ["protocol"] = "1",
+        ["helperVersion"] = "1.10.0",
+        ["helperSha256"] = RELEASE_FINGERPRINT
+    };
 }

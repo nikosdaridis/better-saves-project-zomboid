@@ -68,6 +68,23 @@ public sealed class BackupRepositoryTests
     }
 
     [Fact]
+    public void ASaveThatAPlayerPutBackByHandIsBackedUpLikeAnyOther()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        ZipFile.ExtractToDirectory(backup.FilePath, workspace.SaveDirectoryPath);
+
+        BackupDescriptor nextBackup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        BackupVerification verification = BackupVerifier.Verify(nextBackup.FilePath, CancellationToken.None);
+
+        Assert.True(verification.IsValid, verification.Problem);
+        Assert.Equal(originalContentMap.Count, verification.Manifest?.FileCount);
+    }
+
+    [Fact]
     public void ADamagedArchiveIsFound()
     {
         using TestWorkspace workspace = new();

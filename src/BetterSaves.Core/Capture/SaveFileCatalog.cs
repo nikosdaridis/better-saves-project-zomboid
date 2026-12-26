@@ -1,4 +1,5 @@
 using System.IO.Enumeration;
+using BetterSaves.Domain;
 
 namespace BetterSaves.Capture;
 
@@ -176,7 +177,7 @@ internal sealed class SaveFileCatalog
             static (ref FileSystemEntry entry) => ToRelativePath(ref entry),
             CreateEnumerationOptions())
         {
-            ShouldIncludePredicate = static (ref FileSystemEntry entry) => entry.IsDirectory,
+            ShouldIncludePredicate = static (ref FileSystemEntry entry) => entry.IsDirectory && !IsBackupRecord(ref entry),
             ShouldRecursePredicate = ShouldRecurse
         };
 
@@ -221,7 +222,11 @@ internal sealed class SaveFileCatalog
 
     // A link to another folder could lead outside the save or back into it, so it is not followed.
     private static bool ShouldRecurse(ref FileSystemEntry entry) =>
-        (entry.Attributes & FileAttributes.ReparsePoint) == 0;
+        (entry.Attributes & FileAttributes.ReparsePoint) == 0 && !IsBackupRecord(ref entry);
+
+    // A backup that a player unpacked by hand leaves its record in the save, and the next backup writes its own there.
+    private static bool IsBackupRecord(ref FileSystemEntry entry) =>
+        entry.FileName.Equals(BackupManifest.ARCHIVE_METADATA_DIRECTORY_NAME, StringComparison.OrdinalIgnoreCase);
 
     private static string ToRelativePath(ref FileSystemEntry entry)
     {

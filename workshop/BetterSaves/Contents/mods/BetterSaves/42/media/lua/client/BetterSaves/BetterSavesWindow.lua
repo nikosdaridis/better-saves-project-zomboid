@@ -66,7 +66,6 @@ local TEXT = {
     PAUSE_MENU_BUTTON = "Better Saves: backups",
     MAIN_MENU_BUTTON = "Better Saves",
     MAIN_MENU_BUTTON_SETUP = "Better Saves: finish setup",
-    MAIN_MENU_BUTTON_UPDATE = "Better Saves: update ready",
     LOAD_SCREEN_BUTTON = "Backups",
     DEATH_BUTTON = "Go back to a backup",
     BACK_UP_NOW = "Back up now",
@@ -100,16 +99,28 @@ local TEXT = {
 
 local function describeHealth(hasWorkshopPage)
     local setupSteps = hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper at " .. PROJECT_ADDRESS
-    -- All keys but updateReady are the words of BetterSaves.HEALTH.
+    -- The keys are the words of BetterSaves.HEALTH.
     return {
         protected = "Active.",
         checking = "Looking for the Better Saves helper...",
         missing = "One step left. " .. setupSteps,
         stopped = "Better Saves is NOT running. " .. setupSteps,
-        outdated = "Better Saves needs an update. " .. setupSteps,
-        updateReady = "Active. Update ready. " .. setupSteps,
+        outdated = "Better Saves needs an update. Get it at " .. PROJECT_ADDRESS,
     }
 end
+
+local UPDATE = { WAITING = "waiting", INSTALLING = "installing" }
+
+-- The keys are the words for an update in ModProtocol.cs.
+local UPDATE_LINE = {
+    fetching = "Updating to %s...",
+    waiting = "Update %s goes in when you leave this save.",
+    installing = "Updating to %s...",
+    unreachable = "Update %s failed: GitHub could not be reached. The next start of the game tries again.",
+    ["wrong-file"] = "Update %s failed: the file was not the right one. The next start of the game tries again.",
+    ["not-installed"] = "Update %s failed: Windows did not install it. The next start of the game tries again.",
+}
+local UPDATE_BY_HAND_LINE = "Get version %s at " .. PROJECT_ADDRESS
 
 -- The keys are words of BackupNaming.cs.
 local ROW_TAG = {
@@ -125,6 +136,21 @@ local ROW_TAG = {
 
 local runGuarded = BetterSaves.runGuarded
 local HEALTH = BetterSaves.HEALTH
+
+-- Returns the lines that take the place of a health's own line while a newer helper is out.
+local function describeUpdates(healthLineMap, version)
+    local lineMap = { [HEALTH.PROTECTED] = {}, [HEALTH.OUTDATED] = {} }
+    if not version then
+        return lineMap
+    end
+    for updateState, line in pairs(UPDATE_LINE) do
+        local updateLine = string.format(line, version)
+        lineMap[HEALTH.PROTECTED][updateState] = healthLineMap.protected .. " " .. updateLine
+        lineMap[HEALTH.OUTDATED][updateState] = updateLine
+    end
+    lineMap[HEALTH.PROTECTED].byHand = healthLineMap.protected .. " " .. string.format(UPDATE_BY_HAND_LINE, version)
+    return lineMap
+end
 
 local function measureText(text, font)
     return getTextManager():MeasureStringX(font or UIFont.Small, text)
@@ -161,7 +187,7 @@ local function isHealthy(health)
 end
 
 local function needsSetup(health)
-    return health == HEALTH.MISSING or health == HEALTH.STOPPED or health == HEALTH.OUTDATED
+    return health == HEALTH.MISSING or health == HEALTH.STOPPED
 end
 
 local function isWindows()
@@ -334,10 +360,15 @@ local function measureRowWidth()
     return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
 end
 
-local function measureStatusWidth(healthLineMap, hasSetupButton)
+local function measureStatusWidth(healthLineMap, updateLineMap, hasSetupButton)
     local setupButtonWidth = hasSetupButton and (measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 3) or 0
-    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, healthLineMap.outdated, healthLineMap.updateReady }
-    local linesWithoutSetup = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
+    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped }
+    local linesWithoutSetup = { healthLineMap.protected, healthLineMap.checking, healthLineMap.outdated, TEXT.WINDOWS_ONLY }
+    for _, lineMap in pairs(updateLineMap) do
+        for _, updateLine in pairs(lineMap) do
+            linesWithoutSetup[#linesWithoutSetup + 1] = updateLine
+        end
+    end
     return math.max(measureWidest(linesWithSetup) + setupButtonWidth, measureWidest(linesWithoutSetup))
 end
 
@@ -484,10 +515,22 @@ function BetterSavesWindow:getPickedBackup()
     return pickedRow and pickedRow.backup or nil
 end
 
+function BetterSavesWindow:findUpdateLine(health, isInSave)
+    local lineMap = self.updateLineMap[health]
+    if not lineMap then
+        return nil
+    end
+    local updateState = BetterSaves.getHelperUpdate()
+    -- Outside a save the helper needs only moments before it installs.
+    if updateState == UPDATE.WAITING and not isInSave then
+        updateState = UPDATE.INSTALLING
+    end
+    return lineMap[updateState] or (BetterSaves.getReadyHelperVersion() and lineMap.byHand) or nil
+end
+
 function BetterSavesWindow:refresh()
     local loadedSaveKey = BetterSaves.getLoadedSave()
     local health = BetterSaves.getHealth()
-    local readyHelperVersion = isWindows() and BetterSaves.getReadyHelperVersion() or nil
     local isBusy = BetterSaves.isBusy()
     local hasNewList = self.shownRevision ~= BetterSaves.getBackupListRevision()
 
@@ -509,9 +552,9 @@ function BetterSavesWindow:refresh()
     end
 
     self.health = health
-    self.readyHelperVersion = readyHelperVersion
+    self.updateLine = self:findUpdateLine(health, loadedSaveKey ~= nil)
     self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
-    self.setupButton:setVisible(self.workshopPage ~= nil and ((needsSetup(health) and isWindows()) or readyHelperVersion ~= nil))
+    self.setupButton:setVisible(self.workshopPage ~= nil and needsSetup(health) and isWindows())
     self.switchOnButton:setVisible(loadedSaveKey == nil and #self.savesWithoutMod > 0)
     self.backUpButton:setVisible(loadedSaveKey ~= nil)
     self.backUpButton:setEnable(isHealthy(health) and not isBusy)
@@ -564,8 +607,8 @@ function BetterSavesWindow:findStatus()
     if not isWindows() then
         return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
     end
-    if needsSetup(self.health) then
-        return self.healthLineMap[self.health], COLOR.WARNING, nil
+    if needsSetup(self.health) or self.health == HEALTH.OUTDATED then
+        return self.updateLine or self.healthLineMap[self.health], COLOR.WARNING, nil
     end
     if self.problemText then
         return self.problemText, COLOR.WARNING, nil
@@ -577,10 +620,7 @@ function BetterSavesWindow:findStatus()
     if self.health == HEALTH.CHECKING then
         return self.healthLineMap.checking, COLOR.MUTED, nil
     end
-    if self.readyHelperVersion then
-        return self.healthLineMap.updateReady, COLOR.GOOD, nil
-    end
-    return self.healthLineMap[self.health] or "", COLOR.GOOD, nil
+    return self.updateLine or self.healthLineMap[self.health] or "", COLOR.GOOD, nil
 end
 
 function BetterSavesWindow:drawStatus()
@@ -793,7 +833,9 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local savesLine = #savesWithoutMod > 0 and string.format(TEXT.SAVES_WITHOUT_MOD, tostring(#savesWithoutMod)) or nil
     local workshopPage = findWorkshopPage()
     local healthLineMap = describeHealth(workshopPage ~= nil)
-    local layout = planLayout(isInSave, savesLine, measureStatusWidth(healthLineMap, workshopPage ~= nil), screenWidth, screenHeight)
+    local _, releasedHelperVersion = BetterSaves.getHelperUpdate()
+    local updateLineMap = describeUpdates(healthLineMap, releasedHelperVersion)
+    local layout = planLayout(isInSave, savesLine, measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil), screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
 
@@ -815,12 +857,13 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.layout = layout
     window.workshopPage = workshopPage
     window.healthLineMap = healthLineMap
+    window.updateLineMap = updateLineMap
     window.saveKey = saveKey
     window.fileToPick = fileToPick
     window.shownRevision = -1
     window.agesMinute = -1
     window.health = HEALTH.CHECKING
-    window.readyHelperVersion = nil
+    window.updateLine = nil
     -- Not nil, which stands for no save, so that a window about no save gets its title too.
     window.titleSaveKey = false
     window.savesWithoutMod = savesWithoutMod
@@ -899,19 +942,15 @@ local function addMainMenuButton()
     end
 
     -- The button keeps the width it is made with, so it is made for its longest title.
-    local longestTitle = measureText(TEXT.MAIN_MENU_BUTTON_UPDATE) > measureText(TEXT.MAIN_MENU_BUTTON_SETUP)
-        and TEXT.MAIN_MENU_BUTTON_UPDATE or TEXT.MAIN_MENU_BUTTON_SETUP
-    local button = addCornerButton(mainScreen, anchorButton, longestTitle, function()
+    local button = addCornerButton(mainScreen, anchorButton, TEXT.MAIN_MENU_BUTTON_SETUP, function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, nil)
     end)
-    button:setTitle(TEXT.MAIN_MENU_BUTTON_SETUP)
 
     local drawButton = button.prerender
     button.prerender = function(self)
         pcall(function()
             local isSetupNeeded = needsSetup(BetterSaves.getHealth()) and isWindows()
-            local isUpdateReady = isWindows() and BetterSaves.getReadyHelperVersion() ~= nil
-            local title = isSetupNeeded and TEXT.MAIN_MENU_BUTTON_SETUP or (isUpdateReady and TEXT.MAIN_MENU_BUTTON_UPDATE or TEXT.MAIN_MENU_BUTTON)
+            local title = isSetupNeeded and TEXT.MAIN_MENU_BUTTON_SETUP or TEXT.MAIN_MENU_BUTTON
             if title == self.shownBetterSavesTitle then
                 return
             end

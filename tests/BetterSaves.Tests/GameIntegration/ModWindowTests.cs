@@ -22,16 +22,18 @@ public sealed class ModWindowTests : IDisposable
     private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
     private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
     private const string MISSING_START = "One step left.";
-    private const string OUTDATED_START = "Better Saves needs an update.";
-    private const string ACTIVE_AND_UPDATE_READY_START = "Active. Update ready.";
-    private const string UPDATE_READY_START = "Update ready";
-    private const string UPDATE_READY_TITLE = "Better Saves: update ready";
+    private const string STOPPED_START = "Better Saves is NOT running.";
+    private const string OUTDATED_LINE = "Better Saves needs an update. Get it at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string UPDATE_BY_HAND_LINE = "Active. Get version 0.2.0 at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string UPDATING_LINE = "Updating to 0.2.0...";
+    private const string WAITING_LINE = "Update 0.2.0 goes in when you leave this save.";
+    private const string ACTIVE = "Active.";
+    private const string UPDATE_START = "Updat";
+    private const string MENU_BUTTON_TITLE = "Better Saves";
+    private const string MENU_BUTTON_SETUP_TITLE = "Better Saves: finish setup";
 
     // Twice the BORDER_SPACING of BetterSavesWindow.lua.
     private const int MENU_BUTTON_TITLE_PADDING = 20;
-
-    // The game's small font draws the title for an update this much wider than the one for the setup.
-    private const int WIDER_TITLE_EXTRA_WIDTH = 11;
     private const string OTHER_SAVE_NAME = "AnotherSave";
     private const string CHARACTER_NAME = "Jane Doe";
     private const string BACK_UP_BUTTON = "backUpButton";
@@ -46,6 +48,9 @@ public sealed class ModWindowTests : IDisposable
     private const string NO = "NO";
     private const char ROW_SEPARATOR = '|';
     private const int POLL_STEP_MILLISECONDS = 600;
+
+    // A little longer than BetterSavesClient.lua takes a heartbeat for a sign of life.
+    private const int HEARTBEAT_LIFETIME_MILLISECONDS = 91_000;
     private const int MILLISECONDS_PER_MINUTE = 60_000;
 
     private const int ELAPSED_STEP_MILLISECONDS = 12_000;
@@ -473,18 +478,26 @@ public sealed class ModWindowTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsTheStepsOfTheSetupAreNeverCutOff(string textSize, int screenWidth, int screenHeight)
+    public void WithTheGamesOwnFontsNoLineUnderTheTitleIsCutOff(string textSize, int screenWidth, int screenHeight)
     {
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
         UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
 
         foreach ((string? workshopId, string steps) in new (string?, string)[] { (null, STEPS_WITH_A_WORKSHOP_PAGE), (string.Empty, STEPS_WITHOUT_A_WORKSHOP_PAGE) })
         {
-            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, TOO_OLD_WATCHER_VERSION);
-            DrawnText line = Assert.Single(ReadDrawnTexts(mod), static text => text.Text.StartsWith(OUTDATED_START, StringComparison.Ordinal));
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: NEWER_WATCHER_VERSION);
 
-            Assert.Equal($"{OUTDATED_START} {steps}", line.Text);
-            Assert.True(ReadBox(mod, WINDOW).Contains(line.Box), $"\"{line.Text}\" at {line.Box} is outside the window.");
+            foreach (string watcherVersion in new[] { REQUIRED_WATCHER_VERSION, TOO_OLD_WATCHER_VERSION })
+            {
+                foreach (HelperUpdateState updateState in Enum.GetValues<HelperUpdateState>())
+                {
+                    Announce(backupListRevision: 5, watcherVersion: watcherVersion, updateState: updateState);
+                    AssertStatusLineIsWhole(mod, watcherVersion == REQUIRED_WATCHER_VERSION ? ACTIVE : string.Empty);
+                }
+            }
+
+            _nowUnixMilliseconds += HEARTBEAT_LIFETIME_MILLISECONDS;
+            AssertStatusLineIsWhole(mod, $"{STOPPED_START} {steps}");
             Assert.Empty(mod.ReportedProblems);
         }
     }
@@ -695,77 +708,76 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
-    public void ANewerHelperThatIsReadyIsOfferedInTheWindowWhileEverythingKeepsWorking()
+    public void AnUpdateThatWaitsForTheSaveSaysSoWhileEverythingKeepsWorking()
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         StartGameWithBackups();
+        Announce(backupListRevision: 5, updateState: HelperUpdateState.Waiting);
+        AdvanceAndTick();
 
         ClickMenuScreenButton();
-        string frame = DrawFrame();
 
-        Assert.Contains($"{ACTIVE_AND_UPDATE_READY_START} {STEPS_WITH_A_WORKSHOP_PAGE}", frame, StringComparison.Ordinal);
-
-        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
+        Assert.Contains($"{ACTIVE} {WAITING_LINE}", DrawFrame(), StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
         Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
         Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
 
-        ClickWindowButton(SETUP_BUTTON);
-
-        Assert.Equal([WORKSHOP_PAGE], ReadOpenedPages());
-
-        // The player has installed the newer helper, which writes its first sign of life.
+        // The first sign of life of the helper that the update brought.
         Announce(backupListRevision: 5, watcherVersion: NEWER_WATCHER_VERSION);
         AdvanceAndTick();
-        frame = DrawFrame();
+        string frame = DrawFrame();
 
-        Assert.Contains("Active.", frame, StringComparison.Ordinal);
-        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
-        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+        Assert.Contains(ACTIVE, frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(UPDATE_START, frame, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void TheMainMenuSaysThatANewerHelperIsReadyAndNeverOpensTheWindowForIt()
+    public void TheMainMenuShowsAnUpdateOnlyInTheWindow()
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.EnterMainMenu();
-        Announce();
+        Announce(updateState: HelperUpdateState.Waiting);
 
         AdvanceAndTickInMenu();
         AdvanceAndTickInMenu();
         DrawFrame();
 
-        Assert.Equal(UPDATE_READY_TITLE, ReadMenuScreenButtonTitle());
-
+        Assert.Equal(MENU_BUTTON_TITLE, ReadMenuScreenButtonTitle());
         Assert.False(IsWindowOpen());
 
-        Announce(watcherVersion: NEWER_WATCHER_VERSION);
+        ClickMenuScreenButton();
+
+        // Without a save to leave, the wait is over in a moment.
+        Assert.Contains($"{ACTIVE} {UPDATING_LINE}", DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(HelperUpdateState.None, OUTDATED_LINE)]
+    [InlineData(HelperUpdateState.Fetching, UPDATING_LINE)]
+    [InlineData(HelperUpdateState.Installing, UPDATING_LINE)]
+    [InlineData(HelperUpdateState.Unreachable, "Update 0.2.0 failed: GitHub could not be reached. The next start of the game tries again.")]
+    [InlineData(HelperUpdateState.WrongFile, "Update 0.2.0 failed: the file was not the right one. The next start of the game tries again.")]
+    [InlineData(HelperUpdateState.NotInstalled, "Update 0.2.0 failed: Windows did not install it. The next start of the game tries again.")]
+    public void AHelperThatIsTooOldForTheModSaysHowItsUpdateGoes(HelperUpdateState updateState, string expectedLine)
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+        Announce(watcherVersion: TOO_OLD_WATCHER_VERSION, updateState: updateState);
         AdvanceAndTickInMenu();
-        DrawFrame();
+        ClickMenuScreenButton();
 
-        Assert.Equal("Better Saves", ReadMenuScreenButtonTitle());
-        Assert.False(IsWindowOpen());
+        Assert.Contains(expectedLine, DrawFrame(), StringComparison.Ordinal);
+        Assert.Equal(MENU_BUTTON_TITLE, ReadMenuScreenButtonTitle());
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+        Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
     }
 
     [Fact]
     public void TheMainMenuButtonIsMadeForItsLongestTitle()
     {
-        // Every letter is of one width here, so this makes the one title wider as the game's font does.
-        _mod.Evaluate(
-            $$"""
-            local readStandInTextManager = getTextManager
-            getTextManager = function()
-                local textManager = readStandInTextManager()
-                local measureEvenly = textManager.MeasureStringX
-                textManager.MeasureStringX = function(self, font, text)
-                    return measureEvenly(self, font, text) + (text == "{{UPDATE_READY_TITLE}}" and {{WIDER_TITLE_EXTRA_WIDTH}} or 0)
-                end
-                return textManager
-            end
-            """);
-
         _mod.EnterMainMenu();
 
-        double titleWidth = _mod.Evaluate($"return getTextManager():MeasureStringX(UIFont.Small, '{UPDATE_READY_TITLE}')").Number;
+        double titleWidth = _mod.Evaluate($"return getTextManager():MeasureStringX(UIFont.Small, '{MENU_BUTTON_SETUP_TITLE}')").Number;
         double buttonWidth = _mod.Evaluate("return MainScreen.instance.betterSavesButton.width").Number;
         double buttonRightEdge = _mod.Evaluate("local button = MainScreen.instance.betterSavesButton return button.x + button.width").Number;
         double gameButtonRightEdge = _mod.Evaluate("local button = MainScreen.instance.termsOfService return button.x + button.width").Number;
@@ -773,7 +785,7 @@ public sealed class ModWindowTests : IDisposable
         Assert.Equal(titleWidth + MENU_BUTTON_TITLE_PADDING, buttonWidth);
 
         Assert.Equal(gameButtonRightEdge, buttonRightEdge);
-        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+        Assert.Equal(MENU_BUTTON_SETUP_TITLE, ReadMenuScreenButtonTitle());
     }
 
     [Fact]
@@ -785,36 +797,16 @@ public sealed class ModWindowTests : IDisposable
         AdvanceAndTickInMenu();
         string frame = DrawFrame();
 
-        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
+        Assert.Equal(MENU_BUTTON_SETUP_TITLE, ReadMenuScreenButtonTitle());
         Assert.Contains("One step left.", frame, StringComparison.Ordinal);
-        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AHelperThatIsTooOldForTheModLeadsToTheNewOneAndOffersNothingUntilThen()
-    {
-        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
-        _mod.EnterMainMenu();
-        Announce(watcherVersion: TOO_OLD_WATCHER_VERSION);
-        AdvanceAndTickInMenu();
-        DrawFrame();
-
-        Assert.Equal("Better Saves: finish setup", ReadMenuScreenButtonTitle());
-
-        ClickMenuScreenButton();
-        string frame = DrawFrame();
-
-        Assert.Contains($"{OUTDATED_START} {STEPS_WITH_A_WORKSHOP_PAGE}", frame, StringComparison.Ordinal);
-        Assert.DoesNotContain(UPDATE_READY_START, frame, StringComparison.Ordinal);
-        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
-        Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+        Assert.DoesNotContain(UPDATE_START, frame, StringComparison.Ordinal);
     }
 
     [Theory]
-    [InlineData(null, MISSING_START)]
-    [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_START)]
-    [InlineData(REQUIRED_WATCHER_VERSION, ACTIVE_AND_UPDATE_READY_START)]
-    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoSetupButton(string? watcherVersion, string lineStart)
+    [InlineData(null, $"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}")]
+    [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_LINE)]
+    [InlineData(REQUIRED_WATCHER_VERSION, UPDATE_BY_HAND_LINE)]
+    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoSetupButton(string? watcherVersion, string expectedLine)
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.Evaluate("TestUi.workshopId = ''");
@@ -826,7 +818,7 @@ public sealed class ModWindowTests : IDisposable
         AdvanceAndTickInMenu();
         ClickMenuScreenButton();
 
-        Assert.Contains($"{lineStart} {STEPS_WITHOUT_A_WORKSHOP_PAGE}", DrawFrame(), StringComparison.Ordinal);
+        Assert.Contains(expectedLine, DrawFrame(), StringComparison.Ordinal);
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
     }
 
@@ -1058,14 +1050,16 @@ public sealed class ModWindowTests : IDisposable
 
     private void AnswerConfirmation(string buttonName) => _mod.Evaluate($"TestUi.findOpen('ISModalRichText'):answer('{buttonName}')");
 
-    private void ReleaseModWithHelper(string helperVersion)
+    private void ReleaseModWithHelper(string helperVersion) => _mod.ModDirectoryPath = WriteReleasedMod(helperVersion);
+
+    private string WriteReleasedMod(string helperVersion)
     {
         string modDirectoryPath = Path.Combine(_workspace.RootPath, MOD_DIRECTORY_NAME);
         string releaseFilePath = Path.Combine(modDirectoryPath, RELEASE_FILE_PATH);
 
         Directory.CreateDirectory(Path.GetDirectoryName(releaseFilePath) ?? modDirectoryPath);
         File.WriteAllText(releaseFilePath, $"helperVersion={helperVersion}\nhelperSha256={RELEASE_FINGERPRINT}\nrepository=someone/some-repository\n");
-        _mod.ModDirectoryPath = modDirectoryPath;
+        return modDirectoryPath;
     }
 
     private void Announce(
@@ -1073,7 +1067,8 @@ public sealed class ModWindowTests : IDisposable
         long commandId = 0,
         ModCommandState commandState = ModCommandState.None,
         string watcherVersion = REQUIRED_WATCHER_VERSION,
-        int? commandProgressPercent = null)
+        int? commandProgressPercent = null,
+        HelperUpdateState updateState = HelperUpdateState.None)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
@@ -1083,7 +1078,8 @@ public sealed class ModWindowTests : IDisposable
             BackupListRevision = backupListRevision,
             CommandId = commandId,
             CommandState = commandState,
-            CommandProgressPercent = commandProgressPercent
+            CommandProgressPercent = commandProgressPercent,
+            UpdateState = updateState
         });
 
         Assert.True(wasWritten);
@@ -1229,12 +1225,34 @@ public sealed class ModWindowTests : IDisposable
         return texts;
     }
 
-    private ModScriptHost OpenWindowOnScreen(UserInterfaceScreen screen, bool isInSave, string? workshopId = null, string watcherVersion = REQUIRED_WATCHER_VERSION)
+    private void AssertStatusLineIsWhole(ModScriptHost mod, string expectedStart)
+    {
+        _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+        mod.FrontEndTick();
+        mod.Evaluate("TestUi.drawFrame()");
+
+        string statusText = mod.Evaluate($"return ({WINDOW}:findStatus())").String;
+        DrawnText line = Assert.Single(ReadDrawnTexts(mod), text => text.Text == statusText);
+
+        Assert.StartsWith(expectedStart, statusText, StringComparison.Ordinal);
+        Assert.True(ReadBox(mod, WINDOW).Contains(line.Box), $"\"{line.Text}\" at {line.Box} is outside the window.");
+    }
+
+    private ModScriptHost OpenWindowOnScreen(
+        UserInterfaceScreen screen,
+        bool isInSave,
+        string? workshopId = null,
+        string watcherVersion = REQUIRED_WATCHER_VERSION,
+        string? releasedHelperVersion = null)
     {
         ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
         if (workshopId is not null)
         {
             mod.Evaluate($"TestUi.workshopId = '{workshopId}'");
+        }
+        if (releasedHelperVersion is not null)
+        {
+            mod.ModDirectoryPath = WriteReleasedMod(releasedHelperVersion);
         }
         WriteBackupList(
             revision: 5,

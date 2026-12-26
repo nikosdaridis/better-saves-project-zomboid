@@ -15,6 +15,7 @@ internal static class ModProtocol
     public const string SETTINGS_FILE_NAME = "settings.txt";
     public const string BACKUPS_FILE_NAME = "backups.txt";
     public const string COMMAND_FILE_NAME = "command.txt";
+    public const string RELEASE_FILE_NAME = "release.txt";
 
     public static readonly long LATEST_TIMESTAMP_NUMBER = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
@@ -51,6 +52,13 @@ internal static class ModProtocol
     public const string READY_COMMAND_STATE = "ready";
     public const string DONE_COMMAND_STATE = "done";
     public const string FAILED_COMMAND_STATE = "failed";
+    public const string UPDATE_STATE_KEY = "updateState";
+    public const string FETCHING_UPDATE_STATE = "fetching";
+    public const string WAITING_UPDATE_STATE = "waiting";
+    public const string INSTALLING_UPDATE_STATE = "installing";
+    public const string UNREACHABLE_UPDATE_STATE = "unreachable";
+    public const string WRONG_FILE_UPDATE_STATE = "wrong-file";
+    public const string NOT_INSTALLED_UPDATE_STATE = "not-installed";
 
     public const string REVISION_KEY = "revision";
     public const string BACKUP_COUNT_KEY = "count";
@@ -73,6 +81,9 @@ internal static class ModProtocol
     public const string BACKUP_NOW_COMMAND = "backup-now";
     public const string RESTORE_COMMAND = "restore";
     public const string OPEN_FOLDER_COMMAND = "open-folder";
+
+    public const string HELPER_VERSION_KEY = "helperVersion";
+    public const string HELPER_FINGERPRINT_KEY = "helperSha256";
 
     public const string MOD_VERSION_KEY = "modVersion";
     public const string REPORT_TIME_KEY = "reportUnixMs";

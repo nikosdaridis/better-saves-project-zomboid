@@ -25,6 +25,7 @@ local PICTURES = {
 local RELEASE = {
     MOD_ID = "BetterSaves",
     FILE_NAME = "Setup/release.txt",
+    CHANNEL_FILE_NAME = "BetterSaves/release.txt",
     VERSION_KEY = "helperVersion",
     FINGERPRINT_KEY = "helperSha256",
     FINGERPRINT_LENGTH = 64,
@@ -260,6 +261,7 @@ local state = {
     isReleaseNewer = false,
     hasReadRelease = false,
     releasedHelperVersion = nil,
+    helperUpdateState = "",
     backupList = { revision = 0, saves = {}, saveMap = {} },
     readBackupsRevision = 0,
     command = nil,
@@ -506,7 +508,7 @@ local function readValues(fileName)
     return valueMap, isFileThere
 end
 
-local function rememberReleasedHelperVersion()
+local function passOnRelease()
     if type(getModFileReader) ~= "function" then
         return
     end
@@ -527,6 +529,12 @@ local function rememberReleasedHelperVersion()
     end
 
     state.releasedHelperVersion = version
+    writeLines(RELEASE.CHANNEL_FILE_NAME, {
+        "protocol=" .. PROTOCOL_VERSION,
+        RELEASE.VERSION_KEY .. "=" .. version,
+        RELEASE.FINGERPRINT_KEY .. "=" .. fingerprint,
+        TERMINATOR_KEY .. "=" .. TERMINATOR_VALUE,
+    })
 end
 
 local function writeReport()
@@ -1489,11 +1497,12 @@ local function pollWatcher(nowMs)
 
     if not state.hasReadRelease then
         state.hasReadRelease = true
-        runGuarded("reading which helper this mod was released with", rememberReleasedHelperVersion)
+        runGuarded("telling the helper which version this mod was released with", passOnRelease)
     end
 
     if valueMap then
         rememberWatcherVersion(valueMap.watcherVersion or "")
+        state.helperUpdateState = valueMap.updateState or ""
         rememberWatcherAnswer(valueMap, nowMs)
 
         local heartbeatMs = readNumber(valueMap, "heartbeatUnixMs") or 0
@@ -1927,6 +1936,11 @@ function BetterSaves.getReadyHelperVersion()
         return nil
     end
     return state.releasedHelperVersion
+end
+
+-- Returns the word for how far the helper's update is, empty for none, and the version this mod was released with or nil.
+function BetterSaves.getHelperUpdate()
+    return state.helperUpdateState, state.releasedHelperVersion
 end
 
 function BetterSaves.isBusy()

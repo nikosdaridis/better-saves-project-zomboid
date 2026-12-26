@@ -2,6 +2,7 @@ using System.Diagnostics;
 using BetterSaves.Configuration;
 using BetterSaves.Infrastructure;
 using BetterSaves.Installation;
+using BetterSaves.Updating;
 using BetterSaves.Watching;
 
 namespace BetterSaves.Watcher;
@@ -93,7 +94,7 @@ internal static class Program
             LeaveStartDirectory();
             LowerPriority();
 
-            if (!TryWatch(homeDirectoryPath, log))
+            if (!TryWatch(defaultPaths, log))
             {
                 return EXIT_CODE_ALREADY_RUNNING;
             }
@@ -107,13 +108,13 @@ internal static class Program
         }
     }
 
-    private static bool TryWatch(string homeDirectoryPath, FileLog log)
+    private static bool TryWatch(BetterSavesPaths paths, FileLog log)
     {
         CrossProcessLock singleInstanceLock;
 
         try
         {
-            singleInstanceLock = CrossProcessLock.Acquire(WatcherService.SINGLE_INSTANCE_LOCK_PURPOSE, homeDirectoryPath, TimeSpan.Zero);
+            singleInstanceLock = CrossProcessLock.Acquire(WatcherService.SINGLE_INSTANCE_LOCK_PURPOSE, paths.HomeDirectoryPath, TimeSpan.Zero);
         }
         catch (TimeoutException)
         {
@@ -128,7 +129,12 @@ internal static class Program
 
             try
             {
-                using WatcherService watcherService = new(homeDirectoryPath, new WatcherTimings(), TimeProvider.System, log);
+                WatcherTimings timings = new();
+                using SocketsHttpHandler messageHandler = new();
+                using HelperUpdater? updater = WindowsInstaller.IsInstalled(AppContext.BaseDirectory)
+                    ? new HelperUpdater(paths.UpdateDirectoryPath, timings, messageHandler, new WindowsInstaller(), log)
+                    : null;
+                using WatcherService watcherService = new(paths.HomeDirectoryPath, timings, TimeProvider.System, log, updater: updater);
                 log.DeleteOldFiles(watcherService.LogRetentionDays);
                 watcherService.Run(shutdownSource.Token);
                 return true;

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.Storage;
@@ -215,6 +216,8 @@ public sealed record WatcherAnnouncement
 
     public int? CommandProgressPercent { get; init; }
 
+    public HelperUpdateState UpdateState { get; init; }
+
     public bool IsBusy { get; init; }
 
     internal List<KeyValuePair<string, string>> ToPairs()
@@ -247,6 +250,17 @@ public sealed record WatcherAnnouncement
         pairs.Add(new(ModProtocol.COMMAND_TEXT_KEY, CommandText));
         pairs.Add(new(ModProtocol.COMMAND_DEADLINE_KEY, ModProtocol.ToText(CommandDeadlineUnixMilliseconds)));
         pairs.Add(new(ModProtocol.COMMAND_PROGRESS_KEY, CommandProgressPercent is int percent ? ModProtocol.ToText(percent) : string.Empty));
+        pairs.Add(new(ModProtocol.UPDATE_STATE_KEY, UpdateState switch
+        {
+            HelperUpdateState.None => string.Empty,
+            HelperUpdateState.Fetching => ModProtocol.FETCHING_UPDATE_STATE,
+            HelperUpdateState.Waiting => ModProtocol.WAITING_UPDATE_STATE,
+            HelperUpdateState.Installing => ModProtocol.INSTALLING_UPDATE_STATE,
+            HelperUpdateState.Unreachable => ModProtocol.UNREACHABLE_UPDATE_STATE,
+            HelperUpdateState.WrongFile => ModProtocol.WRONG_FILE_UPDATE_STATE,
+            HelperUpdateState.NotInstalled => ModProtocol.NOT_INSTALLED_UPDATE_STATE,
+            _ => throw new ArgumentOutOfRangeException(nameof(UpdateState), $"Not expected: {UpdateState}")
+        }));
 
         return pairs;
     }
@@ -268,6 +282,44 @@ public enum ModNoticeKind
     /// A backup was made, and the mod ends its Spiffo with it.
     /// </summary>
     Backup
+}
+
+public enum HelperUpdateState
+{
+    /// <summary>
+    /// No newer helper is known.
+    /// </summary>
+    None,
+
+    /// <summary>
+    /// The installer of a newer helper is on its way.
+    /// </summary>
+    Fetching,
+
+    /// <summary>
+    /// The installer is here and starts once no save is loaded and nothing is under way.
+    /// </summary>
+    Waiting,
+
+    /// <summary>
+    /// Windows Installer runs, and ends this helper as one of its first steps.
+    /// </summary>
+    Installing,
+
+    /// <summary>
+    /// The installer could not be fetched.
+    /// </summary>
+    Unreachable,
+
+    /// <summary>
+    /// The fetched file was not the one that the mod names, so it was thrown away.
+    /// </summary>
+    WrongFile,
+
+    /// <summary>
+    /// Windows Installer did not put the newer helper in place.
+    /// </summary>
+    NotInstalled
 }
 
 public enum ModCommandKind
@@ -341,6 +393,30 @@ public sealed record AnnouncedCommand(long CommandId, ModCommandState State, str
                 ModCommandStates.Parse(ModProtocol.ReadText(valueMap, ModProtocol.COMMAND_STATE_KEY)),
                 ModProtocol.ReadText(valueMap, ModProtocol.COMMAND_TEXT_KEY))
             : null;
+    }
+}
+
+/// <summary>
+/// The helper that was released together with the installed mod.
+/// </summary>
+public sealed record HelperRelease(Version Version, string InstallerFingerprint)
+{
+    private const int FINGERPRINT_LENGTH = SHA256.HashSizeInBytes * 2;
+
+    internal static HelperRelease? TryCreate(Dictionary<string, string> valueMap)
+    {
+        string versionText = ModProtocol.ReadText(valueMap, ModProtocol.HELPER_VERSION_KEY);
+        string fingerprint = ModProtocol.ReadText(valueMap, ModProtocol.HELPER_FINGERPRINT_KEY);
+
+        // The version becomes part of an address, so only plain numbers may pass.
+        return ModProtocol.ReadLong(valueMap, ModProtocol.PROTOCOL_KEY) == ModProtocol.PROTOCOL_VERSION
+            && Version.TryParse(versionText, out Version? version)
+            && version is { Build: >= 0, Revision: < 0 }
+            && version.ToString() == versionText
+            && fingerprint.Length == FINGERPRINT_LENGTH
+            && fingerprint.All(char.IsAsciiHexDigit)
+                ? new HelperRelease(version, fingerprint)
+                : null;
     }
 }
 

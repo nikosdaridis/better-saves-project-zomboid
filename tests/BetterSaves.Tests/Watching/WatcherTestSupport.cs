@@ -3,6 +3,7 @@ using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.Infrastructure;
 using BetterSaves.Tests.GameIntegration;
+using BetterSaves.Updating;
 using BetterSaves.Watching;
 
 namespace BetterSaves.Tests.Watching;
@@ -174,7 +175,7 @@ internal sealed class RunningWatcher : IDisposable
     private readonly WatcherService _service;
     private readonly Thread _thread;
 
-    public RunningWatcher(TestWorkspace workspace, WatcherTimings timings, bool usesSettingsFile = false)
+    public RunningWatcher(TestWorkspace workspace, WatcherTimings timings, bool usesSettingsFile = false, HelperUpdater? updater = null)
     {
         _workspace = workspace;
 
@@ -185,7 +186,7 @@ internal sealed class RunningWatcher : IDisposable
         }
 
         // A test must never open a window on the desktop.
-        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, _log, usesSettingsFile ? null : workspace.Options, FileExplorer);
+        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, _log, usesSettingsFile ? null : workspace.Options, FileExplorer, updater);
         _thread = new Thread(() => _service.Run(_stopSource.Token)) { IsBackground = true };
         _thread.Start();
     }
@@ -218,14 +219,16 @@ internal sealed class SimulatedGame : IDisposable
     private readonly TestWorkspace _workspace;
     private readonly string _luaDirectoryPath;
     private readonly bool _hasModStorage;
+    private readonly string? _modDirectoryPath;
     private CancellationTokenSource _stopSource = new();
     private Thread? _frameThread;
 
-    public SimulatedGame(TestWorkspace workspace, bool hasModStorage = false)
+    public SimulatedGame(TestWorkspace workspace, bool hasModStorage = false, string? modDirectoryPath = null)
     {
         _workspace = workspace;
         _luaDirectoryPath = Path.Combine(workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME);
         _hasModStorage = hasModStorage;
+        _modDirectoryPath = modDirectoryPath;
         Mod = LoadScripts();
     }
 
@@ -285,6 +288,7 @@ internal sealed class SimulatedGame : IDisposable
     private ModScriptHost LoadScripts() =>
         new(_luaDirectoryPath, static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), hasModStorage: _hasModStorage)
         {
+            ModDirectoryPath = _modDirectoryPath,
             OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(_workspace, partName)
         };
 

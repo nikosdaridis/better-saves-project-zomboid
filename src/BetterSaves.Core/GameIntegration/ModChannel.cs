@@ -28,10 +28,15 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
 
     public string BackupListFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.BACKUPS_FILE_NAME);
 
+    public string ReleaseFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.RELEASE_FILE_NAME);
+
     public ModCommand? TryReadCommand() =>
         TryReadValues(CommandFilePath) is Dictionary<string, string> valueMap && ModCommand.TryCreate(valueMap, out ModCommand? command)
             ? command
             : null;
+
+    public HelperRelease? TryReadHelperRelease() =>
+        TryReadValues(ReleaseFilePath) is Dictionary<string, string> valueMap ? HelperRelease.TryCreate(valueMap) : null;
 
     public AnnouncedCommand? TryReadAnnouncedCommand() =>
         TryReadValues(AnnouncementFilePath) is Dictionary<string, string> valueMap ? AnnouncedCommand.TryCreate(valueMap) : null;

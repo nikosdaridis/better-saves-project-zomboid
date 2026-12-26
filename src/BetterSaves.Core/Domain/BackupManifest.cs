@@ -6,7 +6,9 @@ public sealed record BackupManifest
 
     public const string ARCHIVE_ENTRY_NAME = ".better-saves/manifest.json";
 
-    public const string ARCHIVE_METADATA_PREFIX = ".better-saves/";
+    public const string ARCHIVE_METADATA_DIRECTORY_NAME = ".better-saves";
+
+    public const string ARCHIVE_METADATA_PREFIX = ARCHIVE_METADATA_DIRECTORY_NAME + "/";
 
     public required int FormatVersion { get; init; }
 

@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using BetterSaves.Domain;
+using BetterSaves.Updating;
 using BetterSaves.Watching;
 
 namespace BetterSaves.Configuration;
@@ -14,4 +15,5 @@ namespace BetterSaves.Configuration;
 [JsonSerializable(typeof(BetterSavesOptions))]
 [JsonSerializable(typeof(BackupManifest))]
 [JsonSerializable(typeof(WatcherStatus))]
+[JsonSerializable(typeof(UpdateAttempt))]
 internal sealed partial class BetterSavesJsonContext : JsonSerializerContext;

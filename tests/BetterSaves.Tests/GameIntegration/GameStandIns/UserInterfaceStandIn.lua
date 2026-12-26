@@ -7,9 +7,13 @@ TestUi = {
     drawnPictures = {},
     drawings = {},
     openedPages = {},
+    overlayPages = {},
     saves = {},
     savefileWrites = {},
     isWindows = true,
+    isSteamOverlayEnabled = false,
+    isTextureFilteringOn = false,
+    mainMenuJoypad = nil,
     workshopId = "1234567890",
 }
 
@@ -117,6 +121,15 @@ function ISUIElement:addChild(child)
     end
     child.parent = self
     self.children[#self.children + 1] = child
+end
+
+function ISUIElement:removeChild(child)
+    for index, element in ipairs(self.children) do
+        if element == child then
+            table.remove(self.children, index)
+            return
+        end
+    end
 end
 
 function ISUIElement:addToUIManager()
@@ -266,6 +279,11 @@ function ISButton:setTitle(title)
 end
 
 function ISButton:enableAcceptColor()
+    self.hasAcceptColor = true
+end
+
+function ISButton:setTooltip(tooltip)
+    self.tooltip = tooltip
 end
 
 function ISButton:forceClick()
@@ -386,6 +404,7 @@ mainScreen.children = {}
 mainScreen.visible = true
 mainScreen.javaObject = {}
 mainScreen.addChild = ISUIElement.addChild
+mainScreen.removeChild = ISUIElement.removeChild
 mainScreen.drawFrame = ISUIElement.drawFrame
 mainScreen.prerender = ISUIElement.prerender
 mainScreen.render = ISUIElement.render
@@ -446,13 +465,43 @@ end
 -- The game opens no other site and says nothing about it.
 local OPENED_SITES = { "https://steamcommunity.com", "https://projectzomboid.com", "https://theindiestone.com", "https://pzwiki.net" }
 
-function openUrl(url)
+local function openPage(openedPages, url)
     for _, site in ipairs(OPENED_SITES) do
         if url == site or string.sub(url, 1, #site + 1) == site .. "/" then
-            TestUi.openedPages[#TestUi.openedPages + 1] = url
+            openedPages[#openedPages + 1] = url
         end
     end
 end
+
+function openUrl(url)
+    openPage(TestUi.openedPages, url)
+end
+
+function isSteamOverlayEnabled()
+    return TestUi.isSteamOverlayEnabled
+end
+
+function activateSteamOverlayToWebPage(url)
+    openPage(TestUi.overlayPages, url)
+end
+
+function useTextureFiltering(isOn)
+    TestUi.isTextureFilteringOn = isOn
+end
+
+local loadTexture = getTexture
+
+getTexture = function(path)
+    local texture = loadTexture(path)
+    if texture then
+        texture.isSmoothed = TestUi.isTextureFilteringOn
+    end
+    return texture
+end
+
+JoypadState = {
+    getMainMenuJoypad = function() return TestUi.mainMenuJoypad end,
+}
 
 -- A test fills TestUi.saves with { folder, gameMode, hasModList, isModActive }.
 function getFullSaveDirectoryTable()

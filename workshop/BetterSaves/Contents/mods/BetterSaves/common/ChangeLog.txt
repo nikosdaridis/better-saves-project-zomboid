@@ -1,0 +1,3 @@
+[ 0.1.0 ]
+The first version. It backs up your save while you play, and goes back to any backup from inside the game.
+[ ------ ]

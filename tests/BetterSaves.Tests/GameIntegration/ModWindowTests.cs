@@ -3,6 +3,7 @@ using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Storage;
+using static BetterSaves.Tests.GameIntegration.ElementReader;
 
 namespace BetterSaves.Tests.GameIntegration;
 
@@ -39,6 +40,7 @@ public sealed class ModWindowTests : IDisposable
     private const string BACK_UP_BUTTON = "backUpButton";
     private const string RESTORE_BUTTON = "restoreButton";
     private const string FOLDER_BUTTON = "folderButton";
+    private const string WORKSHOP_BUTTON = "workshopButton";
     private const string CLOSE_BUTTON = "closeButton";
     private const string SETUP_BUTTON = "setupButton";
     private const string SWITCH_ON_BUTTON = "switchOnButton";
@@ -62,10 +64,6 @@ public sealed class ModWindowTests : IDisposable
 
     private const string PICTURE_OLDER_PREFIX = "Picture ";
 
-    // The kinds of drawing that UserInterfaceStandIn.lua records.
-    private const string PICTURE_DRAWING = "picture";
-    private const string RECT_DRAWING = "rect";
-
     // A margin of 50 dots and a logo of 800.
     private const double LOGO_RIGHT = 850;
 
@@ -75,8 +73,6 @@ public sealed class ModWindowTests : IDisposable
     private const string WINDOW = "BetterSavesWindow.instance";
     private const string LIST = "list";
     private const string LIST_TYPE = "ISScrollingListBox";
-    private const char FIELD_SEPARATOR = '\t';
-    private const double TOLERANCE = 0.001;
     private const int FOUR_K_WIDTH = 3840;
     private const int FOUR_K_HEIGHT = 2160;
 
@@ -87,7 +83,7 @@ public sealed class ModWindowTests : IDisposable
     // Too long for its place in the window at any text size.
     private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
 
-    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
 
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
@@ -259,6 +255,46 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
+    public void WorkshopPageOpensTheModsPageInTheBrowserOrInSteamOverTheGame()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(WORKSHOP_BUTTON);
+
+        Assert.Equal([WORKSHOP_PAGE], ReadOpenedPages());
+        Assert.Empty(ReadPages("overlayPages"));
+
+        _mod.Evaluate("TestUi.isSteamOverlayEnabled = true");
+        ClickWindowButton(WORKSHOP_BUTTON);
+
+        Assert.Equal([WORKSHOP_PAGE], ReadPages("overlayPages"));
+        Assert.Single(ReadOpenedPages());
+        Assert.Equal("Rate the mod, ask for help, see what is new.", _mod.Evaluate($"return {WINDOW}.{WORKSHOP_BUTTON}.tooltip").String);
+    }
+
+    [Fact]
+    public void TheButtonsAtTheRightCloseTheGapOfAButtonThatIsNotThere()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        double margin = ReadBox(_mod, WINDOW).Right - ReadBox(_mod, $"{WINDOW}.{CLOSE_BUTTON}").Right;
+
+        Assert.Equal(margin, ReadButtonLeft(CLOSE_BUTTON) - ReadButtonRight(FOLDER_BUTTON));
+        Assert.Equal(margin, ReadButtonLeft(FOLDER_BUTTON) - ReadButtonRight(WORKSHOP_BUTTON));
+        Assert.True(ReadButtonRight(BACK_UP_BUTTON) < ReadButtonLeft(WORKSHOP_BUTTON));
+
+        // A helper that has stopped opens no folder.
+        AdvanceAndTick(HEARTBEAT_LIFETIME_MILLISECONDS);
+        DrawFrame();
+
+        Assert.False(IsWindowControlVisible(FOLDER_BUTTON));
+        Assert.Equal(margin, ReadButtonLeft(CLOSE_BUTTON) - ReadButtonRight(WORKSHOP_BUTTON));
+    }
+
+    [Fact]
     public void ThePickedBackupShowsItsPictureAndOnlyThePickedOneIsLoaded()
     {
         string pictureFileName = WritePicture("better-saves-0123456789abcdef.png");
@@ -310,9 +346,9 @@ public sealed class ModWindowTests : IDisposable
         ClickMenuScreenButton();
 
         DrawFrame();
-        Box picture = Assert.Single(ReadDrawnBoxes(PICTURE_DRAWING));
-        DrawnText line = Assert.Single(ReadDrawnTexts(_mod), IsPictureOlderLine);
-        Box strip = Assert.Single(ReadDrawnBoxes(RECT_DRAWING), box => IsStripOf(box, picture));
+        Box picture = Assert.Single(ReadDrawnBoxes(_mod, PICTURE_DRAWING));
+        ElementText line = Assert.Single(ReadDrawnTexts(_mod), IsPictureOlderLine);
+        Box strip = Assert.Single(ReadDrawnBoxes(_mod, RECT_DRAWING), box => IsStripOf(box, picture));
 
         Assert.Equal("Picture 6 min older", line.Text);
         Assert.True(strip.Contains(line.Box));
@@ -322,9 +358,9 @@ public sealed class ModWindowTests : IDisposable
         PickWindowRow(2);
         DrawFrame();
 
-        Assert.Single(ReadDrawnBoxes(PICTURE_DRAWING));
+        Assert.Single(ReadDrawnBoxes(_mod, PICTURE_DRAWING));
         Assert.DoesNotContain(ReadDrawnTexts(_mod), IsPictureOlderLine);
-        Assert.DoesNotContain(ReadDrawnBoxes(RECT_DRAWING), box => IsStripOf(box, picture));
+        Assert.DoesNotContain(ReadDrawnBoxes(_mod, RECT_DRAWING), box => IsStripOf(box, picture));
 
         Assert.Equal("Picture 45 s older", ReadPictureOlderLine(3));
         Assert.Equal("Picture 17 h older", ReadPictureOlderLine(4));
@@ -379,8 +415,8 @@ public sealed class ModWindowTests : IDisposable
         Box close = ReadBox(_mod, WINDOW + ".closeButton");
         double margin = list.X - window.X;
         double pictureSide = _mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number;
-        List<DrawnText> texts = ReadDrawnTexts(_mod);
-        DrawnText character = Assert.Single(texts, static text => text.Text == CHARACTER_NAME);
+        List<ElementText> texts = ReadDrawnTexts(_mod);
+        ElementText character = Assert.Single(texts, static text => text.Text == CHARACTER_NAME);
 
         // The title and one line about the helper.
         Assert.Equal(2, texts.Count(text => text.Box.Bottom <= list.Y));
@@ -438,23 +474,25 @@ public sealed class ModWindowTests : IDisposable
 
             Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(window), $"{place}: the window {window} is not all on the screen.");
             Assert.InRange(mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number, PICTURE_MINIMUM_SIDE, double.MaxValue);
+            Assert.All(shownControls, control => Assert.True(insideMargins.Contains(control), $"{place}: the control at {control} is outside the margins of the window {insideMargins}."));
+            Assert.All(shownControls, control => Assert.False(shownControls.Exists(other => !ReferenceEquals(other, control) && other.Overlaps(control)), $"{place}: the control at {control} runs into another one."));
 
-            List<DrawnText> texts = ReadDrawnTexts(mod);
-            Assert.True(IsOnWholeDots(window), $"{place}: the window stands between dots, at {window}.");
-            Assert.All(texts, text => Assert.True(IsOnWholeDots(text.Box), $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
+            List<ElementText> texts = ReadDrawnTexts(mod);
+            Assert.True(window.IsOnWholeDots, $"{place}: the window stands between dots, at {window}.");
+            Assert.All(texts, text => Assert.True(text.Box.IsOnWholeDots, $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
 
-            List<DrawnText> rowTexts = [.. texts.Where(static text => text.OwnerType == LIST_TYPE)];
-            foreach (DrawnText text in texts.Where(static text => text.OwnerType != LIST_TYPE))
+            List<ElementText> rowTexts = [.. texts.Where(static text => text.OwnerType == LIST_TYPE)];
+            foreach (ElementText text in texts.Where(static text => text.OwnerType != LIST_TYPE))
             {
                 Assert.True(insideMargins.Contains(text.Box), $"{place}: \"{text.Text}\" at {text.Box} is outside the margins of the window {insideMargins}.");
                 Assert.False(shownControls.Exists(control => control.Overlaps(text.Box)), $"{place}: \"{text.Text}\" at {text.Box} runs into a button or the list.");
             }
 
-            foreach (DrawnText text in rowTexts)
+            foreach (ElementText text in rowTexts)
             {
                 // On the right the list keeps two margins free for its scroll bar.
                 Box rowRoom = text.Owner with { Width = text.Owner.Width - margin * 2 };
-                Assert.True(text.Box.X >= rowRoom.X - TOLERANCE && text.Box.Right <= rowRoom.Right + TOLERANCE, $"{place}: \"{text.Text}\" at {text.Box} is outside its row {rowRoom}.");
+                Assert.True(text.Box.X >= rowRoom.X - Box.TOLERANCE && text.Box.Right <= rowRoom.Right + Box.TOLERANCE, $"{place}: \"{text.Text}\" at {text.Box} is outside its row {rowRoom}.");
             }
             for (int first = 0; first < rowTexts.Count; first++)
             {
@@ -464,7 +502,7 @@ public sealed class ModWindowTests : IDisposable
                     Box secondBox = rowTexts[second].Box;
                     bool isSideBySide = firstBox.Y < secondBox.Bottom && secondBox.Y < firstBox.Bottom;
                     double gap = Math.Max(secondBox.X - firstBox.Right, firstBox.X - secondBox.Right);
-                    Assert.True(!isSideBySide || gap >= margin - TOLERANCE, $"{place}: \"{rowTexts[first].Text}\" and \"{rowTexts[second].Text}\" are {gap} dots apart.");
+                    Assert.True(!isSideBySide || gap >= margin - Box.TOLERANCE, $"{place}: \"{rowTexts[first].Text}\" and \"{rowTexts[second].Text}\" are {gap} dots apart.");
                 }
             }
 
@@ -806,7 +844,7 @@ public sealed class ModWindowTests : IDisposable
     [InlineData(null, $"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}")]
     [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_LINE)]
     [InlineData(REQUIRED_WATCHER_VERSION, UPDATE_BY_HAND_LINE)]
-    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoSetupButton(string? watcherVersion, string expectedLine)
+    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoButtonForItsPage(string? watcherVersion, string expectedLine)
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.Evaluate("TestUi.workshopId = ''");
@@ -820,10 +858,11 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Contains(expectedLine, DrawFrame(), StringComparison.Ordinal);
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+        Assert.False(IsWindowControlVisible(WORKSHOP_BUTTON));
     }
 
     [Fact]
-    public void AGameThatNoLongerKnowsTheWorkshopPageCostsTheSetupButtonAndNothingElse()
+    public void AGameThatNoLongerKnowsTheWorkshopPageCostsItsTwoButtonsAndNothingElse()
     {
         ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true);
         mod.Evaluate("getModInfoByID = nil");
@@ -832,6 +871,7 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Contains($"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}", mod.Evaluate("return TestUi.drawFrame()").String, StringComparison.Ordinal);
         Assert.False(mod.Evaluate($"return {WINDOW}.{SETUP_BUTTON}:isVisible()").Boolean);
+        Assert.False(mod.Evaluate($"return {WINDOW}.{WORKSHOP_BUTTON}:isVisible()").Boolean);
         Assert.Single(mod.ReportedProblems);
     }
 
@@ -1036,9 +1076,11 @@ public sealed class ModWindowTests : IDisposable
     private bool IsWindowButtonUsable(string buttonName) =>
         _mod.Evaluate($"local button = BetterSavesWindow.instance.{buttonName} return button:isVisible() and button:isEnabled()").Boolean;
 
-    private List<string> ReadOpenedPages() =>
+    private List<string> ReadOpenedPages() => ReadPages("openedPages");
+
+    private List<string> ReadPages(string listName) =>
     [
-        .. _mod.Evaluate("return table.concat(TestUi.openedPages, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        .. _mod.Evaluate($"return table.concat(TestUi.{listName}, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
     ];
 
     private bool HasOpenButton(string title) => _mod.Evaluate($"return TestUi.findOpenButton('{title}') ~= nil").Boolean;
@@ -1110,23 +1152,6 @@ public sealed class ModWindowTests : IDisposable
             """).String.Split('\n')
     ];
 
-    private List<Box> ReadDrawnBoxes(string kind) =>
-    [
-        .. _mod.Evaluate(
-            $$"""
-            local lines = {}
-            for _, drawing in ipairs(TestUi.drawings) do
-                if drawing.kind == "{{kind}}" then
-                    lines[#lines + 1] = table.concat({ drawing.x, drawing.y, drawing.width, drawing.height }, "{{FIELD_SEPARATOR}}")
-                end
-            end
-            return table.concat(lines, "\n")
-            """).String
-            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(static line => line.Split(FIELD_SEPARATOR).Select(static value => double.Parse(value, CultureInfo.InvariantCulture)).ToArray())
-            .Select(static values => new Box(values[0], values[1], values[2], values[3]))
-    ];
-
     /// <summary>
     /// Picks the row first, and returns null when no such line is drawn for it.
     /// </summary>
@@ -1137,7 +1162,7 @@ public sealed class ModWindowTests : IDisposable
         return ReadDrawnTexts(_mod).SingleOrDefault(IsPictureOlderLine)?.Text;
     }
 
-    private static bool IsPictureOlderLine(DrawnText text) => text.Text.StartsWith(PICTURE_OLDER_PREFIX, StringComparison.Ordinal);
+    private static bool IsPictureOlderLine(ElementText text) => text.Text.StartsWith(PICTURE_OLDER_PREFIX, StringComparison.Ordinal);
 
     private static bool IsStripOf(Box box, Box picture) => box.X == picture.X && box.Width == picture.Width && box.Bottom == picture.Bottom;
 
@@ -1161,70 +1186,6 @@ public sealed class ModWindowTests : IDisposable
 
     private sealed record DrawnRect(double X, double Y, double Width, double Height);
 
-    private sealed record Box(double X, double Y, double Width, double Height)
-    {
-        public double Right => X + Width;
-
-        public double Bottom => Y + Height;
-
-        public bool Contains(Box other) =>
-            other.X >= X - TOLERANCE && other.Right <= Right + TOLERANCE && other.Y >= Y - TOLERANCE && other.Bottom <= Bottom + TOLERANCE;
-
-        public bool Overlaps(Box other) =>
-            other.X < Right - TOLERANCE && X < other.Right - TOLERANCE && other.Y < Bottom - TOLERANCE && Y < other.Bottom - TOLERANCE;
-    }
-
-    /// <summary>
-    /// The owner is the box of the element that drew the text.
-    /// </summary>
-    private sealed record DrawnText(string Text, Box Box, string OwnerType, Box Owner);
-
-    private static bool IsOnWholeDots(Box box) => double.IsInteger(box.X) && double.IsInteger(box.Y);
-
-    private static Box ReadBox(ModScriptHost mod, string element)
-    {
-        string box = mod.Evaluate(
-            $$"""
-            local element = {{element}}
-            local x, y = 0, 0
-            local current = element
-            while current do
-                x = x + (current.x or 0)
-                y = y + (current.y or 0)
-                current = current.parent
-            end
-            return table.concat({ x, y, element.width, element.height }, "{{FIELD_SEPARATOR}}")
-            """).String;
-        double[] values = [.. box.Split(FIELD_SEPARATOR).Select(static value => double.Parse(value, CultureInfo.InvariantCulture))];
-        return new Box(values[0], values[1], values[2], values[3]);
-    }
-
-    private static List<DrawnText> ReadDrawnTexts(ModScriptHost mod)
-    {
-        string drawings = mod.Evaluate(
-            $$"""
-            local lines = {}
-            for _, drawing in ipairs(TestUi.drawings) do
-                if drawing.kind == "text" then
-                    lines[#lines + 1] = table.concat({
-                        drawing.text, drawing.x, drawing.y, drawing.width, drawing.height,
-                        drawing.ownerType, drawing.ownerX, drawing.ownerY, drawing.ownerWidth, drawing.ownerHeight,
-                    }, "{{FIELD_SEPARATOR}}")
-                end
-            end
-            return table.concat(lines, "\n")
-            """).String;
-
-        List<DrawnText> texts = [];
-        foreach (string line in drawings.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            string[] fields = line.Split(FIELD_SEPARATOR);
-            double[] numbers = [.. fields.Where(static (_, index) => index is not 0 and not 5).Select(static field => double.Parse(field, CultureInfo.InvariantCulture))];
-            texts.Add(new DrawnText(fields[0], new Box(numbers[0], numbers[1], numbers[2], numbers[3]), fields[5], new Box(numbers[4], numbers[5], numbers[6], numbers[7])));
-        }
-        return texts;
-    }
-
     private void AssertStatusLineIsWhole(ModScriptHost mod, string expectedStart)
     {
         _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
@@ -1232,7 +1193,7 @@ public sealed class ModWindowTests : IDisposable
         mod.Evaluate("TestUi.drawFrame()");
 
         string statusText = mod.Evaluate($"return ({WINDOW}:findStatus())").String;
-        DrawnText line = Assert.Single(ReadDrawnTexts(mod), text => text.Text == statusText);
+        ElementText line = Assert.Single(ReadDrawnTexts(mod), text => text.Text == statusText);
 
         Assert.StartsWith(expectedStart, statusText, StringComparison.Ordinal);
         Assert.True(ReadBox(mod, WINDOW).Contains(line.Box), $"\"{line.Text}\" at {line.Box} is outside the window.");

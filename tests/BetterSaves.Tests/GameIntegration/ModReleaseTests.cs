@@ -12,10 +12,14 @@ public sealed class ModReleaseTests : IDisposable
     private const string LUA_DIRECTORY_NAME = "Lua";
     private const string MOD_DIRECTORY_NAME = "WorkshopMod";
     private const string RELEASE_FILE_PATH = "common/Setup/release.txt";
+    private const string CHANGE_LOG_FILE_PATH = "common/ChangeLog.txt";
     private const string SHIPPED_MOD_FILES_DIRECTORY_NAME = "ModFiles";
     private const string MOD_INFO_FILE_NAME = "mod.info";
     private const string MOD_VERSION_KEY = "modversion";
     private const string CLIENT_SCRIPT_FILE_NAME = "BetterSavesClient.lua";
+
+    // As the mod Mod Update and Alert System reads a change log, with the newest entry at its end.
+    private static readonly Regex CHANGE_LOG_ENTRY_PATTERN = new(@"\[ (?<title>[^\]]+) \](?<text>.*?)\[ ------ \]", RegexOptions.Singleline | RegexOptions.CultureInvariant);
 
     private static readonly Regex REQUIRED_HELPER_VERSION_PATTERN = new("^local REQUIRED_WATCHER_VERSION = \"([^\"]+)\"", RegexOptions.Multiline | RegexOptions.CultureInvariant);
 
@@ -234,6 +238,17 @@ public sealed class ModReleaseTests : IDisposable
 
         Assert.Contains($"local MOD_VERSION = \"{modVersion}\"", clientScript, StringComparison.Ordinal);
         Assert.True(Version.Parse(modVersion) >= ToolVersion.Current, $"The mod is at {modVersion} and the programs are at {ToolVersion.Text}.");
+    }
+
+    [Fact]
+    public void TheNewestEntryOfTheChangeLogIsAboutThisVersionOfTheMod()
+    {
+        string modVersion = ReadPairs(Path.Combine(AppContext.BaseDirectory, MOD_INFO_FILE_NAME))[MOD_VERSION_KEY];
+        MatchCollection entries = CHANGE_LOG_ENTRY_PATTERN.Matches(File.ReadAllText(Path.Combine(ShippedModDirectoryPath, CHANGE_LOG_FILE_PATH)));
+
+        Assert.NotEmpty(entries);
+        Assert.Equal(modVersion, entries[^1].Groups["title"].Value);
+        Assert.All(entries, static entry => Assert.False(string.IsNullOrWhiteSpace(entry.Groups["text"].Value)));
     }
 
     [Fact]

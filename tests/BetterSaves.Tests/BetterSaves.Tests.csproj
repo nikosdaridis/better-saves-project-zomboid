@@ -33,6 +33,8 @@
     <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\42\mod.info" Link="mod.info" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="GameIntegration\GameStandIns\*.lua" Link="GameStandIns\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\common\Setup\release.txt" Link="ModFiles\common\Setup\release.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\common\ChangeLog.txt" Link="ModFiles\common\ChangeLog.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\42\media\ui\BetterSaves\*.png" Link="ModFiles\42\media\ui\BetterSaves\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\workshop\BetterSaves\workshop.txt;..\..\README.md" Link="PlayerTexts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\installer\Package.wxs" Link="Installer\Package.wxs" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\installer\BetterSaves.Installer.wixproj" Link="Installer\BetterSaves.Installer.wixproj" CopyToOutputDirectory="PreserveNewest" />

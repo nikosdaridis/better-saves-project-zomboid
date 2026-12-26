@@ -71,6 +71,8 @@ local TEXT = {
     BACK_UP_NOW = "Back up now",
     RESTORE = "Go back to this backup",
     OPEN_FOLDER = "Open folder",
+    WORKSHOP_PAGE = "Workshop page",
+    WORKSHOP_PAGE_HOVER = "Rate the mod, ask for help, see what is new.",
     CLOSE = "Close",
     FINISH_SETUP = "Finish setup",
     SWITCH_ON = "Switch on in all of them",
@@ -209,6 +211,16 @@ local function findWorkshopPage()
         workshopId = getModInfoByID(MOD_ID):getWorkshopID()
     end)
     return workshopId and workshopId ~= "" and WORKSHOP_PAGE_START .. workshopId or nil
+end
+
+-- Returns whether the page opened in Steam, over the game, and not in the browser.
+local function openPage(page)
+    if isSteamOverlayEnabled() then
+        activateSteamOverlayToWebPage(page)
+        return true
+    end
+    openUrl(page)
+    return false
 end
 
 local function findSavesWithoutMod()
@@ -372,7 +384,15 @@ local function measureStatusWidth(healthLineMap, updateLineMap, hasSetupButton)
     return math.max(measureWidest(linesWithSetup) + setupButtonWidth, measureWidest(linesWithoutSetup))
 end
 
-local function planLayout(isInSave, savesLine, statusWidth, screenWidth, screenHeight)
+local function measureButtonRow(titles)
+    local width = -BORDER_SPACING
+    for _, title in ipairs(titles) do
+        width = width + measureText(title) + BORDER_SPACING * 3
+    end
+    return width
+end
+
+local function planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screenWidth, screenHeight)
     local layout = {}
     local maximumWidth = screenWidth - BORDER_SPACING * 2
     local maximumHeight = screenHeight - BORDER_SPACING * 2
@@ -403,7 +423,6 @@ local function planLayout(isInSave, savesLine, statusWidth, screenWidth, screenH
 
     local detailsWidth = math.max(pictureSide, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
     local savesWidth = hasSavesLine and (measureText(savesLine) + BORDER_SPACING * 3 + measureText(TEXT.SWITCH_ON)) or 0
-    local buttonsWidth = measureText(TEXT.BACK_UP_NOW) + measureText(TEXT.OPEN_FOLDER) + measureText(TEXT.CLOSE) + BORDER_SPACING * 8
     local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, statusWidth, savesWidth, buttonsWidth)
     layout.width = math.min(maximumWidth, contentWidth + BORDER_SPACING * 2)
     layout.listWidth = layout.width - BORDER_SPACING * 3 - detailsWidth
@@ -427,6 +446,16 @@ local function addButton(window, x, y, title, onClick)
     window:addChild(button)
     return button
 end
+
+-- BetterSavesRating.lua uses these too.
+BetterSavesWindow.BUTTON_HEIGHT = BUTTON_HEIGHT
+BetterSavesWindow.BORDER_SPACING = BORDER_SPACING
+BetterSavesWindow.measureText = measureText
+BetterSavesWindow.measureButtonRow = measureButtonRow
+BetterSavesWindow.fitText = fitText
+BetterSavesWindow.addButton = addButton
+BetterSavesWindow.findWorkshopPage = findWorkshopPage
+BetterSavesWindow.openPage = openPage
 
 function BetterSavesWindow:createChildren()
     local layout = self.layout
@@ -457,9 +486,22 @@ function BetterSavesWindow:createChildren()
 
     self.backUpButton = addButton(self, BORDER_SPACING, layout.buttonY, TEXT.BACK_UP_NOW, BetterSavesWindow.onBackUpNow)
     self.closeButton = addButton(self, 0, layout.buttonY, TEXT.CLOSE, BetterSavesWindow.close)
-    self.closeButton:setX(self.width - BORDER_SPACING - self.closeButton.width)
     self.folderButton = addButton(self, 0, layout.buttonY, TEXT.OPEN_FOLDER, BetterSavesWindow.onOpenFolder)
-    self.folderButton:setX(self.closeButton.x - BORDER_SPACING - self.folderButton.width)
+    self.workshopButton = addButton(self, 0, layout.buttonY, TEXT.WORKSHOP_PAGE, BetterSavesWindow.onWorkshopPage)
+    self.workshopButton:setTooltip(TEXT.WORKSHOP_PAGE_HOVER)
+    self.workshopButton:setVisible(self.workshopPage ~= nil)
+    self.buttonsFromRight = { self.closeButton, self.folderButton, self.workshopButton }
+end
+
+-- Open folder is not always there, and then the buttons left of it close the gap.
+function BetterSavesWindow:placeButtonsFromRight()
+    local rightX = self.width - BORDER_SPACING
+    for _, button in ipairs(self.buttonsFromRight) do
+        if button:isVisible() then
+            button:setX(rightX - button.width)
+            rightX = button.x - BORDER_SPACING
+        end
+    end
 end
 
 function BetterSavesWindow:fillSavePicker()
@@ -562,6 +604,7 @@ function BetterSavesWindow:refresh()
     self.restoreButton:setEnable(isHealthy(health) and not isBusy and self:getPickedRow() ~= nil)
     self.folderButton:setVisible(self.saveKey ~= nil and BetterSaves.canOpenBackupFolder())
     self.folderButton:setEnable(not isBusy)
+    self:placeButtonsFromRight()
 end
 
 function BetterSavesWindow:prerender()
@@ -752,6 +795,10 @@ function BetterSavesWindow:onFinishSetup()
     runGuarded("opening the Workshop page", function() openUrl(self.workshopPage) end)
 end
 
+function BetterSavesWindow:onWorkshopPage()
+    runGuarded("opening the mod's page", openPage, self.workshopPage)
+end
+
 function BetterSavesWindow:onSwitchOn()
     local switchedOnCount = 0
     for _, folder in ipairs(self.savesWithoutMod) do
@@ -835,7 +882,9 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local healthLineMap = describeHealth(workshopPage ~= nil)
     local _, releasedHelperVersion = BetterSaves.getHelperUpdate()
     local updateLineMap = describeUpdates(healthLineMap, releasedHelperVersion)
-    local layout = planLayout(isInSave, savesLine, measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil), screenWidth, screenHeight)
+    local statusWidth = measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil)
+    local buttonsWidth = measureButtonRow({ TEXT.BACK_UP_NOW, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE })
+    local layout = planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
 

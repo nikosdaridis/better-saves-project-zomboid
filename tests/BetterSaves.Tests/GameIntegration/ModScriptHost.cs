@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Globalization;
 using System.Text;
 using MoonSharp.Interpreter;
 
@@ -42,11 +44,13 @@ internal sealed class ModScriptHost
     public const int SPIFFO_VISIBLE_BOTTOM = 311;
 
     private const string SCRIPT_FILE_NAME = "BetterSavesClient.lua";
-    private const string WINDOW_SCRIPT_FILE_NAME = "BetterSavesWindow.lua";
+    private const string SCRIPT_FILE_PATTERN = "BetterSaves*.lua";
+    private const string SCRIPT_FILE_EXTENSION = ".lua";
     private const string MOD_TABLE_NAME = "BetterSaves";
     private const string MOD_PROBLEM_PREFIX = "[BetterSaves]";
     private const char SAVE_KEY_SEPARATOR = '/';
     private const string STAND_IN_DIRECTORY_NAME = "GameStandIns";
+    private const string SHIPPED_MOD_FILES_DIRECTORY_NAME = "ModFiles";
     private const string MOD_OPTIONS_STAND_IN_FILE_NAME = "ModOptionsStandIn.lua";
     private const string OPTIONS_SCREEN_STAND_IN_FILE_NAME = "OptionsScreenStandIn.lua";
     private const string USER_INTERFACE_STAND_IN_FILE_NAME = "UserInterfaceStandIn.lua";
@@ -57,6 +61,7 @@ internal sealed class ModScriptHost
     private const string GAME_START_EVENT = "OnGameStart";
     private const string MAIN_MENU_ENTER_EVENT = "OnMainMenuEnter";
     private const string TICK_EVENT = "OnTickEvenPaused";
+    private const string UNPAUSED_TICK_EVENT = "OnTick";
     private const string FRONT_END_TICK_EVENT = "OnFETick";
     private const string POST_SAVE_EVENT = "OnPostSave";
     private const string PLAYER_DEATH_EVENT = "OnPlayerDeath";
@@ -72,6 +77,10 @@ internal sealed class ModScriptHost
     private const double GAME_HOURS_PER_REAL_MILLISECOND = 24.0 / 3_600_000;
 
     private const int PICTURE_SIZE = 256;
+
+    // Where a PNG file holds its width and then its height.
+    private const int PNG_WIDTH_OFFSET = 16;
+    private const int PNG_HEADER_LENGTH = 24;
 
     private const int MOODLE_SIZE_SCALES_WITH_TEXT = 7;
     private const int FONT_SIZE_REAL_1X = 2;
@@ -106,13 +115,17 @@ internal sealed class ModScriptHost
     private const int SLIDER_MAXIMUM_INDEX = 3;
     private const int SLIDER_MINIMUM_INDEX = 4;
 
+    // In the order in which the game loads the scripts of a folder, by their names.
+    private static readonly string[] SCRIPT_FILE_NAMES =
+        [.. Directory.EnumerateFiles(AppContext.BaseDirectory, SCRIPT_FILE_PATTERN).Select(static filePath => Path.GetFileName(filePath)).Order(StringComparer.Ordinal)];
+
     // The parts of a live save besides the systems are the radio, the fish and the game's background save.
     private const int FIXED_LIVE_SAVE_PART_COUNT = 3;
 
     private static readonly string[] DEFAULT_GLOBAL_OBJECT_SYSTEM_NAMES = ["farming", "traps"];
 
     private static readonly string[] GAME_EVENT_NAMES =
-        [GAME_START_EVENT, MAIN_MENU_ENTER_EVENT, TICK_EVENT, "OnTick", FRONT_END_TICK_EVENT, POST_SAVE_EVENT, PLAYER_DEATH_EVENT, DRAW_EVENT];
+        [GAME_START_EVENT, MAIN_MENU_ENTER_EVENT, TICK_EVENT, UNPAUSED_TICK_EVENT, FRONT_END_TICK_EVENT, POST_SAVE_EVENT, PLAYER_DEATH_EVENT, DRAW_EVENT];
 
     private static readonly HashSet<string> WRITABLE_FILE_EXTENSION_SET = new(StringComparer.OrdinalIgnoreCase) { ".ini", ".cfg", ".txt", ".log", ".json" };
 
@@ -127,6 +140,7 @@ internal sealed class ModScriptHost
     // The game runs every Lua handler on its one main thread, so the host never runs two at once either.
     private readonly Lock _scriptLock = new();
     private readonly List<string> _savedLiveSaveParts = [];
+    private readonly HashSet<string> _loadedScriptFileNames = [];
     private readonly Table? _optionsScreen;
     private readonly Table _mainScreen;
 
@@ -178,12 +192,9 @@ internal sealed class ModScriptHost
             RunScriptFile(Path.Combine(AppContext.BaseDirectory, STAND_IN_DIRECTORY_NAME, USER_INTERFACE_STAND_IN_FILE_NAME));
         }
 
-        RunScriptFile(Path.Combine(AppContext.BaseDirectory, SCRIPT_FILE_NAME));
-
-        if (hasUserInterface)
+        foreach (string scriptFileName in hasUserInterface ? SCRIPT_FILE_NAMES : [SCRIPT_FILE_NAME])
         {
-            // The game loads the scripts of a folder in the order of their names, so the window comes second.
-            RunScriptFile(Path.Combine(AppContext.BaseDirectory, WINDOW_SCRIPT_FILE_NAME));
+            LoadModScript(scriptFileName);
         }
     }
 
@@ -203,6 +214,8 @@ internal sealed class ModScriptHost
 
     public Func<long> Clock { get; set; }
 
+    public TimeSpan LocalTimeOffset { get; set; }
+
     public int ScreenWidth { get; }
 
     public int ScreenHeight { get; }
@@ -212,6 +225,10 @@ internal sealed class ModScriptHost
     public string SaveName { get; set; } = TestWorkspace.SAVE_NAME;
 
     public bool HasPlayer { get; set; } = true;
+
+    public string CharacterForename { get; set; } = CHARACTER_FORENAME;
+
+    public string CharacterSurname { get; set; } = CHARACTER_SURNAME;
 
     public bool IsPlayerDead { get; set; }
 
@@ -288,6 +305,9 @@ internal sealed class ModScriptHost
     public bool HasModStorage { get; }
 
     public bool HasOptionsSection => _optionsScreen is not null && CallOptionsScreen("hasSection", DynValue.NewString(MOD_OPTIONS_SECTION_ID)).Boolean;
+
+    // The world map pauses the game too, as the pause key and the pause menu do.
+    private bool IsPaused => IsPausedByKey || IsPauseMenuOpen || IsWorldMapOpen;
 
     public void StartGame()
     {
@@ -382,12 +402,16 @@ internal sealed class ModScriptHost
     {
         long nowUnixMilliseconds = Clock();
 
-        if (!IsPausedByKey && !IsPauseMenuOpen && !IsWorldMapOpen && nowUnixMilliseconds > _worldClockUnixMilliseconds)
+        if (!IsPaused && nowUnixMilliseconds > _worldClockUnixMilliseconds)
         {
             WorldAgeHours += (nowUnixMilliseconds - _worldClockUnixMilliseconds) * GAME_HOURS_PER_REAL_MILLISECOND;
         }
 
         _worldClockUnixMilliseconds = nowUnixMilliseconds;
+        if (!IsPaused)
+        {
+            Raise(UNPAUSED_TICK_EVENT);
+        }
         Raise(TICK_EVENT);
     }
 
@@ -498,6 +522,15 @@ internal sealed class ModScriptHost
         }
     }
 
+    private void LoadModScript(string scriptFileName)
+    {
+        // The game loads a script once, whether a folder or another script brings it first.
+        if (_loadedScriptFileNames.Add(scriptFileName))
+        {
+            RunScriptFile(Path.Combine(AppContext.BaseDirectory, scriptFileName));
+        }
+    }
+
     private void RunScriptFile(string scriptFilePath) =>
         _script.DoString(File.ReadAllText(scriptFilePath), codeFriendlyName: Path.GetFileName(scriptFilePath));
 
@@ -541,7 +574,11 @@ internal sealed class ModScriptHost
 
         globals.Set("Events", DynValue.NewTable(events));
 
-        globals.Set("require", DynValue.NewCallback((_, _) => DynValue.Nil));
+        globals.Set("require", DynValue.NewCallback((_, arguments) =>
+        {
+            LoadModScript(Path.GetFileName(arguments[0].String) + SCRIPT_FILE_EXTENSION);
+            return DynValue.Nil;
+        }));
         globals.Set("getTimestampMs", DynValue.NewCallback((_, _) => DynValue.NewNumber(Clock())));
         globals.Set("isClient", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsMultiplayerClient)));
         globals.Set("isServer", DynValue.NewCallback((_, _) => DynValue.False));
@@ -562,6 +599,9 @@ internal sealed class ModScriptHost
         }
         globals.Set("getWorld", DynValue.NewCallback((_, _) => CreateWorld()));
         globals.Set("getCore", DynValue.NewCallback((_, _) => CreateCore()));
+        globals.Set("Locale", DynValue.NewTable(new Table(_script)));
+        globals.Set("Calendar", DynValue.NewTable(CreateCalendarClass()));
+        globals.Set("SimpleDateFormat", DynValue.NewTable(CreateDateFormatClass()));
         globals.Set("getGameTime", DynValue.NewCallback((_, _) => CreateGameTime()));
         globals.Set("getPlayer", DynValue.NewCallback((_, _) => HasPlayer ? CreatePlayer() : DynValue.Nil));
         globals.Set("getCell", DynValue.NewCallback((_, _) => CreateCell()));
@@ -589,8 +629,7 @@ internal sealed class ModScriptHost
         globals.Set("setShowPausedMessage", DynValue.NewCallback((_, _) => DynValue.Nil));
         globals.Set("MainScreen", DynValue.NewTable(_mainScreen));
 
-        // The world map pauses the game too, as the pause key and the pause menu do.
-        globals.Set("isGamePaused", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsPausedByKey || IsPauseMenuOpen || IsWorldMapOpen)));
+        globals.Set("isGamePaused", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsPaused)));
         Table worldMap = new(_script);
         worldMap.Set("isVisible", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsWorldMapOpen)));
         globals.Set("ISWorldMap_instance", DynValue.NewTable(worldMap));
@@ -608,13 +647,63 @@ internal sealed class ModScriptHost
             return HasSpiffoPicture ? CreatePicture(picturePath, SPIFFO_PICTURE_WIDTH, SPIFFO_PICTURE_HEIGHT) : DynValue.Nil;
         }
 
-        if (!File.Exists(picturePath))
+        if (File.Exists(picturePath))
+        {
+            LoadedPicturePaths.Add(picturePath);
+            return CreatePicture(picturePath, PICTURE_SIZE, PICTURE_SIZE);
+        }
+
+        string shippedPicturePath = Path.Combine(AppContext.BaseDirectory, SHIPPED_MOD_FILES_DIRECTORY_NAME, GAME_VERSION_DIRECTORY_NAME, picturePath);
+        if (!File.Exists(shippedPicturePath))
         {
             return DynValue.Nil;
         }
 
-        LoadedPicturePaths.Add(picturePath);
-        return CreatePicture(picturePath, PICTURE_SIZE, PICTURE_SIZE);
+        (int width, int height) = ReadPictureSize(shippedPicturePath);
+        return CreatePicture(picturePath, width, height);
+    }
+
+    private static (int Width, int Height) ReadPictureSize(string picturePath)
+    {
+        Span<byte> header = stackalloc byte[PNG_HEADER_LENGTH];
+        using FileStream picture = File.OpenRead(picturePath);
+        picture.ReadExactly(header);
+        return (BinaryPrimitives.ReadInt32BigEndian(header[PNG_WIDTH_OFFSET..]), BinaryPrimitives.ReadInt32BigEndian(header[(PNG_WIDTH_OFFSET + sizeof(int))..]));
+    }
+
+    private Table CreateCalendarClass()
+    {
+        Table calendarClass = new(_script);
+        calendarClass.Set("getInstance", DynValue.NewCallback((_, _) =>
+        {
+            double unixMilliseconds = Clock();
+            Table calendar = new(_script);
+            calendar.Set("setTimeInMillis", DynValue.NewCallback((_, arguments) =>
+            {
+                unixMilliseconds = arguments[1].Number;
+                return DynValue.Nil;
+            }));
+            calendar.Set("getTime", DynValue.NewCallback((_, _) => DynValue.NewNumber(unixMilliseconds)));
+            return DynValue.NewTable(calendar);
+        }));
+        return calendarClass;
+    }
+
+    private Table CreateDateFormatClass()
+    {
+        Table dateFormatClass = new(_script);
+        dateFormatClass.Set("new", DynValue.NewCallback((_, formatArguments) =>
+        {
+            string pattern = formatArguments[0].String;
+            Table dateFormat = new(_script);
+            dateFormat.Set("format", DynValue.NewCallback((_, arguments) =>
+            {
+                DateTimeOffset localTime = DateTimeOffset.FromUnixTimeMilliseconds((long)arguments[1].Number).ToOffset(LocalTimeOffset);
+                return DynValue.NewString(localTime.ToString(pattern, CultureInfo.InvariantCulture));
+            }));
+            return DynValue.NewTable(dateFormat);
+        }));
+        return dateFormatClass;
     }
 
     private DynValue CreatePicture(string picturePath, int width, int height)
@@ -925,8 +1014,8 @@ internal sealed class ModScriptHost
     private DynValue CreatePlayer()
     {
         Table descriptor = new(_script);
-        descriptor.Set("getForename", DynValue.NewCallback((_, _) => DynValue.NewString(CHARACTER_FORENAME)));
-        descriptor.Set("getSurname", DynValue.NewCallback((_, _) => DynValue.NewString(CHARACTER_SURNAME)));
+        descriptor.Set("getForename", DynValue.NewCallback((_, _) => DynValue.NewString(CharacterForename)));
+        descriptor.Set("getSurname", DynValue.NewCallback((_, _) => DynValue.NewString(CharacterSurname)));
 
         Table chunk = new(_script);
         chunk.Set("flagForHotSave", DynValue.NewCallback((_, _) => SaveLiveSavePart(LIVE_SAVE_BACKGROUND_PART)));
@@ -1005,7 +1094,7 @@ internal sealed class ModScriptHost
                 throw new ScriptRuntimeException("Only a car nobody gets out of may be written this way.");
             }
 
-            SaveLiveSavePart(WRITTEN_VEHICLE_PREFIX + vehicleId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            SaveLiveSavePart(WRITTEN_VEHICLE_PREFIX + vehicleId.ToString(CultureInfo.InvariantCulture));
             return DynValue.False;
         }));
         return vehicle;

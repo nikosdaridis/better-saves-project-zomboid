@@ -69,8 +69,9 @@ public sealed class ModChannelTests : IDisposable
 
         Assert.True(_channel.TryWriteAnnouncement(Announcement()));
         Assert.True(_channel.TryWriteBackupList(BACKUP_LIST_REVISION, [], TimeZoneInfo.Utc));
+        Assert.True(_channel.TryWriteRecentLines(new RecentLines(["A problem."], ["A line."])));
 
-        string[] watcherFileNames = [ModProtocol.WATCHER_FILE_NAME, ModProtocol.BACKUPS_FILE_NAME];
+        string[] watcherFileNames = [ModProtocol.WATCHER_FILE_NAME, ModProtocol.BACKUPS_FILE_NAME, ModProtocol.LOG_FILE_NAME];
         foreach (string fileName in watcherFileNames)
         {
             Assert.Equal(

@@ -30,6 +30,8 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
 
     public string ReleaseFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.RELEASE_FILE_NAME);
 
+    public string LogFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.LOG_FILE_NAME);
+
     public ModCommand? TryReadCommand() =>
         TryReadValues(CommandFilePath) is Dictionary<string, string> valueMap && ModCommand.TryCreate(valueMap, out ModCommand? command)
             ? command
@@ -77,6 +79,11 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
 
     public bool TryWriteAnnouncement(WatcherAnnouncement announcement) =>
         TryWriteValues(AnnouncementFilePath, announcement.ToPairs());
+
+    public RecentLines? TryReadRecentLines() =>
+        TryReadValues(LogFilePath) is Dictionary<string, string> valueMap ? RecentLines.Create(valueMap) : null;
+
+    public bool TryWriteRecentLines(RecentLines recentLines) => TryWriteValues(LogFilePath, recentLines.ToPairs());
 
     private bool TryWriteValues(string filePath, IReadOnlyList<KeyValuePair<string, string>> pairs)
     {

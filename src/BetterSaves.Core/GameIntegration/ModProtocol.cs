@@ -5,7 +5,7 @@ using BetterSaves.Domain;
 namespace BetterSaves.GameIntegration;
 
 /// <summary>
-/// Every key here is also in the mod's <c>BetterSavesClient.lua</c>.
+/// Every key here is also in the mod's own scripts.
 /// </summary>
 internal static class ModProtocol
 {
@@ -16,6 +16,7 @@ internal static class ModProtocol
     public const string BACKUPS_FILE_NAME = "backups.txt";
     public const string COMMAND_FILE_NAME = "command.txt";
     public const string RELEASE_FILE_NAME = "release.txt";
+    public const string LOG_FILE_NAME = "log.txt";
 
     public static readonly long LATEST_TIMESTAMP_NUMBER = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
@@ -84,6 +85,9 @@ internal static class ModProtocol
 
     public const string HELPER_VERSION_KEY = "helperVersion";
     public const string HELPER_FINGERPRINT_KEY = "helperSha256";
+
+    public const string LOG_PROBLEM_KEY = "problem";
+    public const string LOG_LINE_KEY = "line";
 
     public const string MOD_VERSION_KEY = "modVersion";
     public const string REPORT_TIME_KEY = "reportUnixMs";

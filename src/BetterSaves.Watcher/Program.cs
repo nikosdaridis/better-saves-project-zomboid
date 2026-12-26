@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using BetterSaves.Configuration;
+using BetterSaves.GameIntegration;
 using BetterSaves.Infrastructure;
 using BetterSaves.Installation;
 using BetterSaves.Updating;
@@ -83,18 +84,19 @@ internal static class Program
 
     private static int RunWatcher()
     {
-        FileLog? log = null;
+        RecentLog? log = null;
 
         try
         {
             string homeDirectoryPath = BetterSavesPaths.ResolveHomeDirectoryPath();
             BetterSavesPaths defaultPaths = BetterSavesPaths.Resolve(homeDirectoryPath, new BetterSavesOptions());
-            log = new FileLog(defaultPaths.LogDirectoryPath, WATCHER_LOG_FILE_PREFIX, TimeProvider.System);
+            FileLog logFile = new(defaultPaths.LogDirectoryPath, WATCHER_LOG_FILE_PREFIX, TimeProvider.System);
+            log = new RecentLog(logFile, TimeProvider.System, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.UserName);
 
             LeaveStartDirectory();
             LowerPriority();
 
-            if (!TryWatch(defaultPaths, log))
+            if (!TryWatch(defaultPaths, logFile, log))
             {
                 return EXIT_CODE_ALREADY_RUNNING;
             }
@@ -108,7 +110,7 @@ internal static class Program
         }
     }
 
-    private static bool TryWatch(BetterSavesPaths paths, FileLog log)
+    private static bool TryWatch(BetterSavesPaths paths, FileLog logFile, RecentLog log)
     {
         CrossProcessLock singleInstanceLock;
 
@@ -135,7 +137,7 @@ internal static class Program
                     ? new HelperUpdater(paths.UpdateDirectoryPath, timings, messageHandler, new WindowsInstaller(), log)
                     : null;
                 using WatcherService watcherService = new(paths.HomeDirectoryPath, timings, TimeProvider.System, log, updater: updater);
-                log.DeleteOldFiles(watcherService.LogRetentionDays);
+                logFile.DeleteOldFiles(watcherService.LogRetentionDays);
                 watcherService.Run(shutdownSource.Token);
                 return true;
             }

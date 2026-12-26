@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
+using BetterSaves.GameIntegration;
 using BetterSaves.Infrastructure;
 using BetterSaves.Tests.GameIntegration;
 using BetterSaves.Updating;
@@ -186,7 +187,8 @@ internal sealed class RunningWatcher : IDisposable
         }
 
         // A test must never open a window on the desktop.
-        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, _log, usesSettingsFile ? null : workspace.Options, FileExplorer, updater);
+        RecentLog log = new(_log, TimeProvider.System, workspace.RootPath, Environment.UserName);
+        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, log, usesSettingsFile ? null : workspace.Options, FileExplorer, updater);
         _thread = new Thread(() => _service.Run(_stopSource.Token)) { IsBackground = true };
         _thread.Start();
     }

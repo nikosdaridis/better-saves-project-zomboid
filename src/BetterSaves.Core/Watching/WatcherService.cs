@@ -57,7 +57,7 @@ public sealed class WatcherService : IDisposable
     private readonly string _homeDirectoryPath;
     private readonly WatcherTimings _timings;
     private readonly TimeProvider _timeProvider;
-    private readonly IBetterSavesLog _log;
+    private readonly RecentLog _log;
     private readonly IFileExplorer _fileExplorer;
     private readonly HelperUpdater? _updater;
     private readonly bool _hasFixedOptions;
@@ -115,7 +115,7 @@ public sealed class WatcherService : IDisposable
         string homeDirectoryPath,
         WatcherTimings timings,
         TimeProvider timeProvider,
-        IBetterSavesLog log,
+        RecentLog log,
         BetterSavesOptions? fixedOptions = null,
         IFileExplorer? fileExplorer = null,
         HelperUpdater? updater = null)
@@ -135,6 +135,9 @@ public sealed class WatcherService : IDisposable
         _modChannel = new ModChannel(_paths.ModChannelDirectoryPath, _paths.ModStorageChannelDirectoryPath);
         _pictureStore = new BackupPictureStore(_paths.ModChannelDirectoryPath, log);
         _announcementWriter = new AnnouncementWriter(timings, timeProvider, log);
+
+        // Not left to the first pass, or an error that comes before it would never reach the game.
+        log.UseChannel(_modChannel);
     }
 
     public int LogRetentionDays => _options.LogRetentionDays;
@@ -477,6 +480,7 @@ public sealed class WatcherService : IDisposable
         if (_modChannelWatcher is null && Directory.Exists(Path.GetDirectoryName(_paths.ModChannelDirectoryPath)))
         {
             Directory.CreateDirectory(_paths.ModChannelDirectoryPath);
+            _log.UseChannel(_modChannel);
             _modChannelWatcher = TryListen(_paths.ModChannelDirectoryPath, _modSignal, alsoWake: _wakeSignal);
         }
 
@@ -514,10 +518,14 @@ public sealed class WatcherService : IDisposable
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite
             };
 
-            FileSystemEventHandler onChange = (_, _) =>
+            FileSystemEventHandler onChange = (_, eventArguments) =>
             {
-                SetUnlessDisposed(signal);
-                SetUnlessDisposed(alsoWake);
+                // Otherwise a pass that fails would bring on the next one by logging its error.
+                if (eventArguments.Name != ModProtocol.LOG_FILE_NAME)
+                {
+                    SetUnlessDisposed(signal);
+                    SetUnlessDisposed(alsoWake);
+                }
             };
 
             directoryWatcher.Changed += onChange;

@@ -449,9 +449,68 @@ public sealed class WatcherServiceTests
         BetterSavesOptionsStore.Save(
             BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath),
             workspace.Options with { LogRetentionDays = KEPT_DAYS });
-        using WatcherService watcherService = new(workspace.HomePath, FAST_TIMINGS, TimeProvider.System, NullLog.Instance);
+        RecentLog log = new(NullLog.Instance, TimeProvider.System, workspace.RootPath, Environment.UserName);
+        using WatcherService watcherService = new(workspace.HomePath, FAST_TIMINGS, TimeProvider.System, log);
 
         Assert.Equal(KEPT_DAYS, watcherService.LogRetentionDays);
+    }
+
+    [Fact]
+    public void AnErrorThatEndsTheWatcherBeforeItsFirstPassReachesTheGame()
+    {
+        using TestWorkspace workspace = new();
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        Directory.CreateDirectory(channel.DirectoryPath);
+        RecentLog log = new(NullLog.Instance, TimeProvider.System, workspace.RootPath, Environment.UserName);
+
+        using (new WatcherService(workspace.HomePath, FAST_TIMINGS, TimeProvider.System, log, workspace.Options))
+        {
+            // Never run.
+        }
+
+        log.Error("The watcher ended because of an error.");
+
+        Assert.EndsWith("ERROR The watcher ended because of an error.", Assert.Single(channel.TryReadRecentLines()?.Problems ?? []), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void OnceTheGameHasMadeItsFolderItGetsTheLinesFromBefore()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        // Without a save the watcher logs nothing after its start.
+        Directory.Delete(workspace.SaveDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        WaitUntil(() => File.Exists(workspace.Paths.StatusFilePath), "The watcher never wrote its status.");
+        Assert.False(Directory.Exists(channel.DirectoryPath));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(channel.DirectoryPath) ?? channel.DirectoryPath);
+
+        RecentLines recentLines = Waiting.For(channel.TryReadRecentLines, "The game never got the watcher's lines.");
+        Assert.Contains("INFO  Watcher started. Home %USERPROFILE%", Assert.Single(recentLines.Lines), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void APassThatFailsDoesNotBringOnTheNextOneByLoggingItsError()
+    {
+        const string FAILED_PASS_LOG_TEXT = "One pass of the watcher failed.";
+        const int EXPECTED_PASS_COUNT = 3;
+        const int LATE_PASS_COUNT = 1;
+        TimeSpan betweenPasses = TimeSpan.FromSeconds(1);
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        Directory.CreateDirectory(workspace.Paths.ModChannelDirectoryPath);
+        Directory.CreateDirectory(workspace.Paths.ModStorageRootPath);
+
+        // A file where every pass wants to make a folder.
+        File.WriteAllBytes(Path.GetDirectoryName(workspace.Paths.ModStorageChannelDirectoryPath) ?? workspace.RootPath, []);
+
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { ActiveTick = betweenPasses });
+        Thread.Sleep(betweenPasses * (EXPECTED_PASS_COUNT - 0.5));
+
+        int failedPassCount = watcher.Log.Split(FAILED_PASS_LOG_TEXT).Length - 1;
+        Assert.InRange(failedPassCount, 1, EXPECTED_PASS_COUNT + LATE_PASS_COUNT);
     }
 
     [Fact]

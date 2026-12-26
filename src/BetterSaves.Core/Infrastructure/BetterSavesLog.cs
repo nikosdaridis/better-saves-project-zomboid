@@ -37,9 +37,10 @@ public sealed class FileLog : IBetterSavesLog
     private const string FILE_DATE_FORMAT = "yyyy-MM-dd";
     private const string LINE_TIME_FORMAT = "yyyy-MM-dd HH:mm:ss.fff";
     private const string LOG_FILE_EXTENSION = ".log";
-    private const string INFO_LEVEL = "INFO ";
-    private const string WARNING_LEVEL = "WARN ";
-    private const string ERROR_LEVEL = "ERROR";
+
+    internal const string INFO_LEVEL = "INFO ";
+    internal const string WARNING_LEVEL = "WARN ";
+    internal const string ERROR_LEVEL = "ERROR";
 
     private readonly Lock _writeLock = new();
     private readonly string _logDirectoryPath;
@@ -58,8 +59,10 @@ public sealed class FileLog : IBetterSavesLog
 
     public void Warning(string message) => Write(WARNING_LEVEL, message);
 
-    public void Error(string message, Exception? exception = null) =>
-        Write(ERROR_LEVEL, exception is null ? message : $"{message} {exception.GetType().Name}: {exception.Message}");
+    public void Error(string message, Exception? exception = null) => Write(ERROR_LEVEL, Describe(message, exception));
+
+    internal static string Describe(string message, Exception? exception) =>
+        exception is null ? message : $"{message} {exception.GetType().Name}: {exception.Message}";
 
     public void DeleteOldFiles(int retentionDays)
     {

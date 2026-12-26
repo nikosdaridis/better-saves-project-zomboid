@@ -420,6 +420,37 @@ public sealed record HelperRelease(Version Version, string InstallerFingerprint)
     }
 }
 
+/// <summary>
+/// The newest lines of the helper's log, both lists with the oldest first.
+/// </summary>
+public sealed record RecentLines(IReadOnlyList<string> Problems, IReadOnlyList<string> Lines)
+{
+    internal static RecentLines Create(Dictionary<string, string> valueMap) =>
+        new(ReadNumbered(valueMap, ModProtocol.LOG_PROBLEM_KEY), ReadNumbered(valueMap, ModProtocol.LOG_LINE_KEY));
+
+    internal List<KeyValuePair<string, string>> ToPairs() =>
+    [
+        new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION)),
+        .. ToNumbered(Problems, ModProtocol.LOG_PROBLEM_KEY),
+        .. ToNumbered(Lines, ModProtocol.LOG_LINE_KEY)
+    ];
+
+    private static IEnumerable<KeyValuePair<string, string>> ToNumbered(IReadOnlyList<string> values, string key) =>
+        values.Select((value, index) => new KeyValuePair<string, string>(ModProtocol.ToNumberedKey(index + 1, key), value));
+
+    private static List<string> ReadNumbered(Dictionary<string, string> valueMap, string key)
+    {
+        List<string> values = [];
+
+        while (valueMap.TryGetValue(ModProtocol.ToNumberedKey(values.Count + 1, key), out string? value))
+        {
+            values.Add(value);
+        }
+
+        return values;
+    }
+}
+
 public sealed record ModCommand
 {
     public required long CommandId { get; init; }

@@ -8,7 +8,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <InvariantGlobalization>true</InvariantGlobalization>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
-    <Version>0.1.0</Version>
+    <Version>0.9.0</Version>
     <Product>Better Saves</Product>
     <Description>Automatic, consistent backups of Project Zomboid saves while the game is running.</Description>
   </PropertyGroup>

@@ -2,6 +2,6 @@ name=Better Saves
 id=BetterSaves
 author=nikosdaridis
 description=Backs up your save every minute while you play, and goes back to any backup from inside the game: open Better Saves in the main menu or the pause menu. A small helper program for Windows does the copying. Press Finish setup in the Better Saves window to get it. The settings are in Options, Mods, Better Saves. Singleplayer only.
-modversion=0.1.0
+modversion=0.9.0
 versionMin=42.0.0
 poster=poster.png

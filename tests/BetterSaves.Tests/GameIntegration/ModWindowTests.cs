@@ -3,6 +3,7 @@ using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Storage;
+using BetterSaves.Updating;
 using static BetterSaves.Tests.GameIntegration.ElementReader;
 
 namespace BetterSaves.Tests.GameIntegration;
@@ -21,17 +22,21 @@ public sealed class ModWindowTests : IDisposable
     // The id is the one in UserInterfaceStandIn.lua.
     private const string WORKSHOP_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/?id=1234567890";
     private const string DISCUSSIONS_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/discussions/1234567890";
-    private const string REPORT_COPIED = "Report copied. Paste it with Ctrl+V into the thread Report a problem.";
-    private const string REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it with Ctrl+V at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string REPORT_COPIED = "Report copied. Paste it into the thread Report a problem.";
+    private const string REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it on GitHub.";
     private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
-    private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper.";
     private const string MISSING_START = "One step left.";
     private const string STOPPED_START = "Better Saves is NOT running.";
-    private const string OUTDATED_LINE = "Better Saves needs an update. Get it at github.com/nikosdaridis/better-saves-project-zomboid";
-    private const string UPDATE_BY_HAND_LINE = "Active. Get version 0.2.0 at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string OUTDATED_LINE = "Better Saves needs an update.";
+    private const string UPDATE_BY_HAND_LINE = "Active. Version 0.2.0 is out.";
+    private const string LINK_COPIED = "Link copied. Paste it into your browser.";
+    private const string LINK_NOT_COPIED = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
+    private const string RELEASES_PAGE = "https://github.com/nikosdaridis/better-saves-project-zomboid/releases";
+    private const string INSTALLER_LINK = $"{HelperUpdater.RELEASES_ADDRESS}/v{NEWER_WATCHER_VERSION}/{HelperUpdater.INSTALLER_FILE_NAME}";
     private const string UPDATING_LINE = "Updating to 0.2.0...";
     private const string WAITING_LINE = "Update 0.2.0 goes in when you leave this save.";
-    private const string ACTIVE = "Active.";
+    private const string ACTIVE = "Active";
     private const string UPDATE_START = "Updat";
     private const string MENU_BUTTON_TITLE = "Better Saves";
     private const string MENU_BUTTON_SETUP_TITLE = "Better Saves: finish setup";
@@ -47,6 +52,7 @@ public sealed class ModWindowTests : IDisposable
     private const string REPORT_BUTTON = "reportButton";
     private const string CLOSE_BUTTON = "closeButton";
     private const string SETUP_BUTTON = "setupButton";
+    private const string LINK_BUTTON = "linkButton";
     private const string SWITCH_ON_BUTTON = "switchOnButton";
     private const string SAVE_PICKER = "savePicker";
     private const string DEATH_BUTTON_TITLE = "Go back to a backup";
@@ -86,8 +92,10 @@ public sealed class ModWindowTests : IDisposable
 
     // Too long for its place in the window at any text size.
     private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
+    private const string LONG_ANSWER_START = "The backup failed: ";
+    private const int LONG_ANSWER_LENGTH = 500;
 
-    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, LINK_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
 
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
@@ -128,7 +136,7 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal([BackupFileName(minutesAgo: 3), BackupFileName(minutesAgo: 6)], ReadWindowRows());
         Assert.Contains($"Better Saves: backups of {TestWorkspace.SAVE_NAME}", frame, StringComparison.Ordinal);
-        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+        Assert.Equal(ACTIVE, ReadStatusLine(_mod));
 
         Assert.Contains("3 min ago", frame, StringComparison.Ordinal);
         Assert.Contains("21 Jul 1993, 09:40", frame, StringComparison.Ordinal);
@@ -253,8 +261,8 @@ public sealed class ModWindowTests : IDisposable
         Announce(backupListRevision: 5, commandId: command.CommandId, commandState: ModCommandState.Done);
         AdvanceAndTick();
 
-        Assert.Contains("Opened in File Explorer.", DrawFrame(), StringComparison.Ordinal);
-        Assert.DoesNotContain("Alt+Tab", DrawFrame(), StringComparison.Ordinal);
+        DrawFrame();
+        Assert.Equal("Opened in File Explorer", ReadStatusLine(_mod));
         Assert.True(IsWindowButtonUsable(FOLDER_BUTTON));
     }
 
@@ -298,7 +306,7 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal([DISCUSSIONS_PAGE], ReadPages("overlayPages"));
         Assert.Single(ReadOpenedPages());
-        Assert.Equal("Copies a report for you to paste. Your name is not in it.", _mod.Evaluate($"return {WINDOW}.{REPORT_BUTTON}.tooltip").String);
+        Assert.Equal("Copies a report for you to paste.", _mod.Evaluate($"return {WINDOW}.{REPORT_BUTTON}.tooltip").String);
     }
 
     [Theory]
@@ -566,15 +574,14 @@ public sealed class ModWindowTests : IDisposable
         string frame = DrawFrame();
 
         Assert.Contains("The backup is made.", frame, StringComparison.Ordinal);
-        Assert.DoesNotContain("Active.", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(ACTIVE, frame, StringComparison.Ordinal);
 
         _nowUnixMilliseconds += ACTIVITY_VISIBLE_MILLISECONDS;
         Announce(backupListRevision: 5, commandId: commandId, commandState: ModCommandState.Done);
         AdvanceAndTick();
-        frame = DrawFrame();
+        DrawFrame();
 
-        Assert.Contains("Active.", frame, StringComparison.Ordinal);
-        Assert.DoesNotContain("The backup is made.", frame, StringComparison.Ordinal);
+        Assert.Equal(ACTIVE, ReadStatusLine(_mod));
     }
 
     [InstalledGameTheory]
@@ -646,9 +653,16 @@ public sealed class ModWindowTests : IDisposable
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
         UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
 
-        foreach ((string? workshopId, string steps) in new (string?, string)[] { (null, STEPS_WITH_A_WORKSHOP_PAGE), (string.Empty, STEPS_WITHOUT_A_WORKSHOP_PAGE) })
+        (string? workshopId, string? releasedHelperVersion, string steps)[] copies =
+        [
+            (null, NEWER_WATCHER_VERSION, STEPS_WITH_A_WORKSHOP_PAGE),
+            (string.Empty, NEWER_WATCHER_VERSION, STEPS_WITHOUT_A_WORKSHOP_PAGE),
+            (string.Empty, null, STEPS_WITHOUT_A_WORKSHOP_PAGE)
+        ];
+
+        foreach ((string? workshopId, string? releasedHelperVersion, string steps) in copies)
         {
-            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: NEWER_WATCHER_VERSION);
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: releasedHelperVersion);
 
             foreach (string watcherVersion in new[] { REQUIRED_WATCHER_VERSION, TOO_OLD_WATCHER_VERSION })
             {
@@ -664,7 +678,17 @@ public sealed class ModWindowTests : IDisposable
 
             mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
             AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
+
+            // A helper that the player has to update shows the button for the link in both kinds of copies.
+            Announce(backupListRevision: 5, watcherVersion: TOO_OLD_WATCHER_VERSION);
+            AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
+            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, LINK_COPIED);
             Assert.Empty(mod.ReportedProblems);
+
+            mod.Evaluate("Clipboard = nil");
+            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, LINK_NOT_COPIED);
         }
     }
 
@@ -823,9 +847,9 @@ public sealed class ModWindowTests : IDisposable
         // The helper is installed and writes its first sign of life.
         Announce();
         AdvanceAndTickInMenu();
-        frame = DrawFrame();
+        DrawFrame();
 
-        Assert.Contains("Active.", frame, StringComparison.Ordinal);
+        Assert.Equal(ACTIVE, ReadStatusLine(_mod));
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
         Assert.Equal("Better Saves", ReadMenuScreenButtonTitle());
     }
@@ -849,16 +873,28 @@ public sealed class ModWindowTests : IDisposable
         Assert.False(IsWindowOpen());
     }
 
-    [Fact]
-    public void TheTextOfAnEmptyListLiesOverTheListsOwnBackground()
+    [Theory]
+    [InlineData(false, "No backups yet")]
+    [InlineData(true, "No backups of this save yet")]
+    public void TheTextOfAnEmptyListLiesOverTheListsOwnBackground(bool isInSave, string expectedText)
     {
-        _mod.EnterMainMenu();
-        _mod.FrontEndTick();
+        if (isInSave)
+        {
+            _mod.StartGame();
+            Announce();
+            AdvanceAndTick();
+            ClickMenuScreenButton();
+        }
+        else
+        {
+            _mod.EnterMainMenu();
+            _mod.FrontEndTick();
+        }
         DrawFrame();
 
         List<string> drawingOrder = ReadDrawingOrder();
 
-        Assert.InRange(drawingOrder.IndexOf($"{LIST_TYPE} {RECT_DRAWING}"), 0, drawingOrder.IndexOf("No backups yet.") - 1);
+        Assert.InRange(drawingOrder.IndexOf($"{LIST_TYPE} {RECT_DRAWING}"), 0, drawingOrder.IndexOf(expectedText) - 1);
     }
 
     [Fact]
@@ -883,7 +919,7 @@ public sealed class ModWindowTests : IDisposable
 
         ClickMenuScreenButton();
 
-        Assert.Contains($"{ACTIVE} {WAITING_LINE}", DrawFrame(), StringComparison.Ordinal);
+        Assert.Contains($"{ACTIVE}. {WAITING_LINE}", DrawFrame(), StringComparison.Ordinal);
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
         Assert.True(IsWindowButtonUsable(BACK_UP_BUTTON));
         Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
@@ -914,7 +950,7 @@ public sealed class ModWindowTests : IDisposable
         ClickMenuScreenButton();
 
         // Without a save to leave, the wait is over in a moment.
-        Assert.Contains($"{ACTIVE} {UPDATING_LINE}", DrawFrame(), StringComparison.Ordinal);
+        Assert.Contains($"{ACTIVE}. {UPDATING_LINE}", DrawFrame(), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -972,7 +1008,7 @@ public sealed class ModWindowTests : IDisposable
     [InlineData(null, $"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}")]
     [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_LINE)]
     [InlineData(REQUIRED_WATCHER_VERSION, UPDATE_BY_HAND_LINE)]
-    public void ACopyThatIsNotFromTheWorkshopNamesTheGitHubProjectAndHasNoButtonForItsPage(string? watcherVersion, string expectedLine)
+    public void InACopyThatIsNotFromTheWorkshopAButtonCopiesTheLinkToTheInstaller(string? watcherVersion, string expectedLine)
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.Evaluate("TestUi.workshopId = ''");
@@ -987,6 +1023,121 @@ public sealed class ModWindowTests : IDisposable
         Assert.Contains(expectedLine, DrawFrame(), StringComparison.Ordinal);
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
         Assert.False(IsWindowControlVisible(WORKSHOP_BUTTON));
+
+        ClickWindowButton(LINK_BUTTON);
+        string frame = DrawFrame();
+
+        Assert.Equal(INSTALLER_LINK, ReadClipboard());
+        Assert.Contains(LINK_COPIED, frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(expectedLine, frame, StringComparison.Ordinal);
+        Assert.Empty(ReadOpenedPages());
+
+        // The helper of the link is installed and writes its first sign of life.
+        Announce(watcherVersion: NEWER_WATCHER_VERSION);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal(ACTIVE, ReadStatusLine(_mod));
+        Assert.False(IsWindowControlVisible(LINK_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(null, false)]
+    [InlineData(TOO_OLD_WATCHER_VERSION, true)]
+    [InlineData(REQUIRED_WATCHER_VERSION, true)]
+    public void InACopyFromTheWorkshopOnlyAnUpdateThatThePlayerFetchesShowsTheButtonForTheLink(string? watcherVersion, bool isLinkOffered)
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+        if (watcherVersion is not null)
+        {
+            Announce(watcherVersion: watcherVersion);
+        }
+        AdvanceAndTickInMenu();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal(isLinkOffered, IsWindowButtonUsable(LINK_BUTTON));
+        Assert.Equal(!isLinkOffered, IsWindowButtonUsable(SETUP_BUTTON));
+
+        if (watcherVersion is not null)
+        {
+            Announce(watcherVersion: watcherVersion, updateState: HelperUpdateState.Fetching);
+            AdvanceAndTickInMenu();
+            DrawFrame();
+
+            Assert.False(IsWindowControlVisible(LINK_BUTTON));
+        }
+    }
+
+    [Fact]
+    public void ACopyThatIsNotFromAReleaseLeadsToThePageWithAllReleases()
+    {
+        _mod.Evaluate("TestUi.workshopId = ''");
+        _mod.EnterMainMenu();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        ClickWindowButton(LINK_BUTTON);
+
+        Assert.Equal(RELEASES_PAGE, ReadClipboard());
+        Assert.StartsWith(RELEASES_PAGE, INSTALLER_LINK, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ThatTheLinkIsCopiedIsSaidUntilAnotherButtonIsPressed()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(REPORT_BUTTON);
+
+        ClickWindowButton(LINK_BUTTON);
+        Announce(backupListRevision: 5);
+        AdvanceAndTick(ACTIVITY_VISIBLE_MILLISECONDS);
+        DrawFrame();
+
+        Assert.Equal(LINK_COPIED, ReadStatusLine(_mod));
+
+        ClickWindowButton(FOLDER_BUTTON);
+        DrawFrame();
+
+        Assert.StartsWith("Asking Better Saves to open the folder...", ReadStatusLine(_mod), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ALongAnswerOfTheHelperIsCutOffBeforeTheButtonForTheLink()
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(BACK_UP_BUTTON);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+
+        Announce(backupListRevision: 5, commandId: commandId, commandState: ModCommandState.Failed, commandText: LONG_ANSWER_START + new string('x', LONG_ANSWER_LENGTH));
+        AdvanceAndTick();
+        DrawFrame();
+        ElementText answer = Assert.Single(ReadDrawnTexts(_mod), static text => text.Text.StartsWith(LONG_ANSWER_START, StringComparison.Ordinal));
+        Box linkButton = ReadBox(_mod, $"{WINDOW}.{LINK_BUTTON}");
+
+        Assert.True(IsWindowButtonUsable(LINK_BUTTON));
+        Assert.InRange(answer.Text.Length, LONG_ANSWER_START.Length, LONG_ANSWER_LENGTH);
+        Assert.True(answer.Box.Right < linkButton.X, $"The answer ends at {answer.Box.Right}, and the button starts at {linkButton.X}.");
+    }
+
+    [Fact]
+    public void ALinkThatCannotBeCopiedIsWrittenOut()
+    {
+        UserInterfaceScreen screen = new(ModScriptHost.SCREEN_WIDTH, ModScriptHost.SCREEN_HEIGHT, Fonts: null);
+        ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId: string.Empty, watcherVersion: TOO_OLD_WATCHER_VERSION);
+        mod.Evaluate("Clipboard = nil");
+
+        mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
+
+        Assert.Contains(LINK_NOT_COPIED, mod.Evaluate("return TestUi.drawFrame()").String, StringComparison.Ordinal);
+        Assert.Contains("copying the link failed: ", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1000,6 +1151,7 @@ public sealed class ModWindowTests : IDisposable
         Assert.Contains($"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}", mod.Evaluate("return TestUi.drawFrame()").String, StringComparison.Ordinal);
         Assert.False(mod.Evaluate($"return {WINDOW}.{SETUP_BUTTON}:isVisible()").Boolean);
         Assert.False(mod.Evaluate($"return {WINDOW}.{WORKSHOP_BUTTON}:isVisible()").Boolean);
+        Assert.True(mod.Evaluate($"return {WINDOW}.{LINK_BUTTON}:isVisible()").Boolean);
         Assert.Single(mod.ReportedProblems);
     }
 
@@ -1018,6 +1170,12 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Contains("needs Windows", frame, StringComparison.Ordinal);
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+
+        _mod.Evaluate($"{WINDOW}:close() TestUi.workshopId = ''");
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.False(IsWindowControlVisible(LINK_BUTTON));
     }
 
     [Fact]
@@ -1170,6 +1328,8 @@ public sealed class ModWindowTests : IDisposable
 
     private string DrawFrame() => _mod.Evaluate("return TestUi.drawFrame()").String;
 
+    private static string ReadStatusLine(ModScriptHost mod) => mod.Evaluate($"return ({WINDOW}:findStatus())").String;
+
     private void ClickMenuScreenButton() => _mod.Evaluate("MainScreen.instance.betterSavesButton:forceClick()");
 
     private string ReadMenuScreenButtonTitle() => _mod.Evaluate("return MainScreen.instance.betterSavesButton.title").String;
@@ -1240,7 +1400,8 @@ public sealed class ModWindowTests : IDisposable
         ModCommandState commandState = ModCommandState.None,
         string watcherVersion = REQUIRED_WATCHER_VERSION,
         int? commandProgressPercent = null,
-        HelperUpdateState updateState = HelperUpdateState.None)
+        HelperUpdateState updateState = HelperUpdateState.None,
+        string commandText = "")
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
@@ -1250,6 +1411,7 @@ public sealed class ModWindowTests : IDisposable
             BackupListRevision = backupListRevision,
             CommandId = commandId,
             CommandState = commandState,
+            CommandText = commandText,
             CommandProgressPercent = commandProgressPercent,
             UpdateState = updateState
         });
@@ -1322,7 +1484,7 @@ public sealed class ModWindowTests : IDisposable
         mod.FrontEndTick();
         mod.Evaluate("TestUi.drawFrame()");
 
-        string statusText = mod.Evaluate($"return ({WINDOW}:findStatus())").String;
+        string statusText = ReadStatusLine(mod);
         ElementText line = Assert.Single(ReadDrawnTexts(mod), text => text.Text == statusText);
 
         Assert.StartsWith(expectedStart, statusText, StringComparison.Ordinal);

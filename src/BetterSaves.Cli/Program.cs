@@ -78,7 +78,7 @@ internal static class Program
         }
         catch (OperationCanceledException)
         {
-            Console.Error.WriteLine("Cancelled.");
+            Console.Error.WriteLine("Cancelled");
             return ExitCodes.FAILED;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or ArgumentException

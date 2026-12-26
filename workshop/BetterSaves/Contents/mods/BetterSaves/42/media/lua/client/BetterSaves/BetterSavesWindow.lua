@@ -12,6 +12,8 @@ local MOD_ID = "BetterSaves"
 local WORKSHOP_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/?id="
 local DISCUSSIONS_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/discussions/"
 local PROJECT_ADDRESS = "github.com/nikosdaridis/better-saves-project-zomboid"
+local RELEASES_PAGE = "https://" .. PROJECT_ADDRESS .. "/releases"
+local INSTALLER_LINK = RELEASES_PAGE .. "/download/v%s/BetterSavesSetup.msi"
 local MULTIPLAYER_GAME_MODE = "Multiplayer"
 local MODAL_YES = "YES"
 local PLAYER_STATE_DEAD = "dead"
@@ -76,15 +78,18 @@ local TEXT = {
     WORKSHOP_PAGE = "Workshop page",
     WORKSHOP_PAGE_HOVER = "Rate the mod, ask for help, see what is new.",
     REPORT_PROBLEM = "Report a problem",
-    REPORT_PROBLEM_HOVER = "Copies a report for you to paste. Your name is not in it.",
-    REPORT_COPIED = "Report copied. Paste it with Ctrl+V into the thread Report a problem.",
-    REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it with Ctrl+V at " .. PROJECT_ADDRESS,
+    REPORT_PROBLEM_HOVER = "Copies a report for you to paste.",
+    REPORT_COPIED = "Report copied. Paste it into the thread Report a problem.",
+    REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it on GitHub.",
     REPORT_NOT_COPIED = "The report could not be copied.",
     CLOSE = "Close",
     FINISH_SETUP = "Finish setup",
+    COPY_LINK = "Copy link",
+    LINK_COPIED = "Link copied. Paste it into your browser.",
+    LINK_NOT_COPIED = "Get the helper at " .. PROJECT_ADDRESS,
     SWITCH_ON = "Switch on in all of them",
-    NO_BACKUPS = "No backups of this save yet.",
-    NO_SAVES = "No backups yet.",
+    NO_BACKUPS = "No backups of this save yet",
+    NO_SAVES = "No backups yet",
     PICK_A_BACKUP = "Pick a backup on the left.",
     NO_PICTURE = "No picture",
     PICTURE_OLDER = "Picture %s older",
@@ -107,14 +112,14 @@ local TEXT = {
 }
 
 local function describeHealth(hasWorkshopPage)
-    local setupSteps = hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper at " .. PROJECT_ADDRESS
+    local setupSteps = hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper."
     -- The keys are the words of BetterSaves.HEALTH.
     return {
-        protected = "Active.",
+        protected = "Active",
         checking = "Looking for the Better Saves helper...",
         missing = "One step left. " .. setupSteps,
         stopped = "Better Saves is NOT running. " .. setupSteps,
-        outdated = "Better Saves needs an update. Get it at " .. PROJECT_ADDRESS,
+        outdated = "Better Saves needs an update.",
     }
 end
 
@@ -129,7 +134,7 @@ local UPDATE_LINE = {
     ["wrong-file"] = "Update %s failed: the file was not the right one. The next start of the game tries again.",
     ["not-installed"] = "Update %s failed: Windows did not install it. The next start of the game tries again.",
 }
-local UPDATE_BY_HAND_LINE = "Get version %s at " .. PROJECT_ADDRESS
+local UPDATE_BY_HAND_LINE = "Version %s is out."
 
 -- The keys are words of BackupNaming.cs.
 local ROW_TAG = {
@@ -154,10 +159,10 @@ local function describeUpdates(healthLineMap, version)
     end
     for updateState, line in pairs(UPDATE_LINE) do
         local updateLine = string.format(line, version)
-        lineMap[HEALTH.PROTECTED][updateState] = healthLineMap.protected .. " " .. updateLine
+        lineMap[HEALTH.PROTECTED][updateState] = healthLineMap.protected .. ". " .. updateLine
         lineMap[HEALTH.OUTDATED][updateState] = updateLine
     end
-    lineMap[HEALTH.PROTECTED].byHand = healthLineMap.protected .. " " .. string.format(UPDATE_BY_HAND_LINE, version)
+    lineMap[HEALTH.PROTECTED].byHand = healthLineMap.protected .. ". " .. string.format(UPDATE_BY_HAND_LINE, version)
     return lineMap
 end
 
@@ -379,16 +384,22 @@ local function measureRowWidth()
     return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
 end
 
-local function measureStatusWidth(healthLineMap, updateLineMap, hasSetupButton)
-    local setupButtonWidth = hasSetupButton and (measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 3) or 0
-    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, hasSetupButton and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB }
-    local linesWithoutSetup = { healthLineMap.protected, healthLineMap.checking, healthLineMap.outdated, TEXT.WINDOWS_ONLY }
+local function measureStatusWidth(healthLineMap, updateLineMap, hasWorkshopPage)
+    local setupTitle = hasWorkshopPage and TEXT.FINISH_SETUP or TEXT.COPY_LINK
+    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, hasWorkshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB }
+    -- The last one can be nil, and a line after it would not be measured.
+    local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, TEXT.LINK_NOT_COPIED, updateLineMap[HEALTH.PROTECTED].byHand }
+    local linesWithoutButton = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
     for _, lineMap in pairs(updateLineMap) do
         for _, updateLine in pairs(lineMap) do
-            linesWithoutSetup[#linesWithoutSetup + 1] = updateLine
+            linesWithoutButton[#linesWithoutButton + 1] = updateLine
         end
     end
-    return math.max(measureWidest(linesWithSetup) + setupButtonWidth, measureWidest(linesWithoutSetup))
+    return math.max(
+        measureWidest(linesWithSetup) + measureText(setupTitle) + BORDER_SPACING * 3,
+        measureWidest(linesWithLink) + measureText(TEXT.COPY_LINK) + BORDER_SPACING * 3,
+        measureWidest(linesWithoutButton)
+    )
 end
 
 local function measureButtonRow(titles)
@@ -469,6 +480,8 @@ function BetterSavesWindow:createChildren()
 
     self.setupButton = addButton(self, 0, layout.statusY, TEXT.FINISH_SETUP, BetterSavesWindow.onFinishSetup)
     self.setupButton:setX(self.width - BORDER_SPACING - self.setupButton.width)
+    self.linkButton = addButton(self, 0, layout.statusY, TEXT.COPY_LINK, BetterSavesWindow.onCopyLink)
+    self.linkButton:setX(self.width - BORDER_SPACING - self.linkButton.width)
     self.switchOnButton = addButton(self, 0, layout.savesLineY, TEXT.SWITCH_ON, BetterSavesWindow.onSwitchOn)
     self.switchOnButton:setX(self.width - BORDER_SPACING - self.switchOnButton.width)
 
@@ -566,17 +579,22 @@ function BetterSavesWindow:getPickedBackup()
     return pickedRow and pickedRow.backup or nil
 end
 
+-- Returns the line about an update or nil, and whether the player has to fetch the update.
 function BetterSavesWindow:findUpdateLine(health, isInSave)
     local lineMap = self.updateLineMap[health]
     if not lineMap then
-        return nil
+        return nil, false
     end
     local updateState = BetterSaves.getHelperUpdate()
     -- Outside a save the helper needs only moments before it installs.
     if updateState == UPDATE.WAITING and not isInSave then
         updateState = UPDATE.INSTALLING
     end
-    return lineMap[updateState] or (BetterSaves.getReadyHelperVersion() and lineMap.byHand) or nil
+    if lineMap[updateState] then
+        return lineMap[updateState], false
+    end
+    local isByHand = health == HEALTH.OUTDATED or BetterSaves.getReadyHelperVersion() ~= nil
+    return isByHand and lineMap.byHand or nil, isByHand
 end
 
 function BetterSavesWindow:refresh()
@@ -603,9 +621,14 @@ function BetterSavesWindow:refresh()
     end
 
     self.health = health
-    self.updateLine = self:findUpdateLine(health, loadedSaveKey ~= nil)
+    local isUpdateByHand
+    self.updateLine, isUpdateByHand = self:findUpdateLine(health, loadedSaveKey ~= nil)
     self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
     self.setupButton:setVisible(self.workshopPage ~= nil and needsSetup(health) and isWindows())
+    self.linkButton:setVisible((isUpdateByHand or (self.workshopPage == nil and needsSetup(health))) and isWindows())
+    if not self.linkButton:isVisible() then
+        self.linkLine = nil
+    end
     self.switchOnButton:setVisible(loadedSaveKey == nil and #self.savesWithoutMod > 0)
     self.backUpButton:setVisible(loadedSaveKey ~= nil)
     self.backUpButton:setEnable(isHealthy(health) and not isBusy)
@@ -659,6 +682,9 @@ function BetterSavesWindow:findStatus()
     if self.reportLine then
         return self.reportLine.text, self.reportLine.color, nil
     end
+    if self.linkLine then
+        return self.linkLine.text, self.linkLine.color, nil
+    end
     if not isWindows() then
         return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
     end
@@ -688,7 +714,8 @@ function BetterSavesWindow:drawStatus()
         textX = textX + barWidth + BORDER_SPACING
     end
 
-    local rightX = self.setupButton:isVisible() and (self.setupButton.x - BORDER_SPACING) or (self.width - BORDER_SPACING)
+    local button = (self.setupButton:isVisible() and self.setupButton) or (self.linkButton:isVisible() and self.linkButton)
+    local rightX = (button and button.x or self.width) - BORDER_SPACING
     if text ~= self.statusSourceText or rightX - textX ~= self.statusRoomWidth then
         self.statusSourceText = text
         self.statusRoomWidth = rightX - textX
@@ -801,6 +828,7 @@ end
 function BetterSavesWindow:forgetLastAnswer()
     self.problemText = nil
     self.reportLine = nil
+    self.linkLine = nil
 end
 
 function BetterSavesWindow:onSavePicked()
@@ -812,6 +840,12 @@ end
 function BetterSavesWindow:onFinishSetup()
     self:forgetLastAnswer()
     runGuarded("opening the Workshop page", function() openUrl(self.workshopPage) end)
+end
+
+function BetterSavesWindow:onCopyLink()
+    self:forgetLastAnswer()
+    local wasCopied = runGuarded("copying the link", function() Clipboard.setClipboard(self.helperLink) end)
+    self.linkLine = wasCopied and { text = TEXT.LINK_COPIED, color = COLOR.GOOD } or { text = TEXT.LINK_NOT_COPIED, color = COLOR.WARNING }
 end
 
 function BetterSavesWindow:onWorkshopPage()
@@ -947,6 +981,7 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.moveWithMouse = true
     window.layout = layout
     window.workshopPage = workshopPage
+    window.helperLink = releasedHelperVersion and string.format(INSTALLER_LINK, releasedHelperVersion) or RELEASES_PAGE
     window.healthLineMap = healthLineMap
     window.updateLineMap = updateLineMap
     window.saveKey = saveKey
@@ -961,6 +996,7 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.savesLine = savesLine
     window.problemText = nil
     window.reportLine = nil
+    window.linkLine = nil
     return window
 end
 

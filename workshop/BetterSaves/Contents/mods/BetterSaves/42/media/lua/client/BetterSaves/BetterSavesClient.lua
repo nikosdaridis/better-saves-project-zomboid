@@ -240,6 +240,7 @@ local state = {
     lastLiveSave = nil,
     frames = { lastTickMs = 0, secondStartedMs = 0, longestThisSecondMs = 0, recentLongestMs = {}, watch = nil },
     shownNoticeId = 0,
+    toldNoticeId = 0,
     showNotices = true,
     lastHeartbeatMs = 0,
     lastMissingWatcherWarningMs = 0,
@@ -267,7 +268,7 @@ local state = {
     command = nil,
     answeredCommandId = 0,
     hasLeftForRestore = false,
-    watcherAnswer = { isKnown = false, commandId = 0, commandState = "", commandText = "", deadlineMs = 0 },
+    watcherAnswer = { isKnown = false, commandId = 0, commandState = "", commandText = "", deadlineMs = 0, isBusy = false },
     watcherBusySeenAtMs = 0,
     activity = nil,
     diedAtMs = 0,
@@ -1337,10 +1338,26 @@ local function sendCommand(kind, saveKey, backupFile, reloadAfterRestore)
     return true
 end
 
+-- BetterSavesRating.lua sets BetterSaves.onOutcome.
+local function tellOutcome(outcome)
+    if BetterSaves.onOutcome then
+        runGuarded("noting how a backup or a go-back went", BetterSaves.onOutcome, outcome)
+    end
+end
+
 local function finishCommand(stage, text)
-    state.command.isHandled = true
+    local command = state.command
+    command.isHandled = true
     writeCommandFile()
-    showStage(state.command.kind, stage, text)
+    showStage(command.kind, stage, text)
+
+    if command.kind ~= COMMAND.OPEN_FOLDER then
+        tellOutcome({
+            hasWorked = stage == STAGE.DONE,
+            unixMs = getTimestampMs(),
+            goBack = command.kind == COMMAND.RESTORE and { save = command.save, askedUnixMs = command.id } or nil,
+        })
+    end
 end
 
 local function leaveForMainMenu()
@@ -1402,7 +1419,8 @@ local function rememberWatcherAnswer(valueMap, nowMs)
     answer.deadlineMs = readNumber(valueMap, "commandDeadlineUnixMs") or 0
     answer.progressPercent = readNumber(valueMap, "commandProgress")
 
-    if valueMap.busy == TRUE_VALUE then
+    answer.isBusy = valueMap.busy == TRUE_VALUE
+    if answer.isBusy then
         state.watcherBusySeenAtMs = nowMs
     end
 end
@@ -1490,6 +1508,21 @@ local function followCommand(nowMs)
     end
 end
 
+-- Runs outside a loaded save too, since the watcher makes the last backup of a session after the save is closed.
+local function tellBackupOutcome(valueMap)
+    local noticeId = readNumber(valueMap, "noticeId") or 0
+    if noticeId == state.toldNoticeId then
+        return
+    end
+    state.toldNoticeId = noticeId
+
+    local noticeKind = valueMap.noticeKind
+    if noticeKind == NOTICE_KIND_WARNING or noticeKind == NOTICE_KIND_BACKUP then
+        -- The watcher numbers its notices by their time.
+        tellOutcome({ hasWorked = noticeKind == NOTICE_KIND_BACKUP, unixMs = noticeId })
+    end
+end
+
 local function pollWatcher(nowMs)
     local valueMap, isWatcherFileThere = readValues(WATCHER_FILE_NAME)
     state.hasLookedForWatcher = true
@@ -1514,6 +1547,7 @@ local function pollWatcher(nowMs)
         -- These two run outside a loaded save too, since a window can show the settings and the backups anywhere.
         runGuarded("keeping the settings in step", syncSettings, valueMap)
         runGuarded("reading the list of backups", followBackupList, valueMap)
+        tellBackupOutcome(valueMap)
 
         if state.isActive then
             handleNotice(valueMap, nowMs)
@@ -1892,10 +1926,29 @@ BetterSaves.HEALTH = HEALTH
 BetterSaves.STAGE = STAGE
 
 BetterSaves.runGuarded = runGuarded
+BetterSaves.toWholeNumberText = toWholeNumberText
+BetterSaves.readValues = readValues
+
+-- Takes lines of key=value, for BetterSaves.readValues to read back.
+function BetterSaves.writeValues(fileName, lines)
+    writeLines(fileName, { "protocol=" .. PROTOCOL_VERSION, table.concat(lines, "\n"), TERMINATOR_KEY .. "=" .. TERMINATOR_VALUE })
+end
 
 -- Returns the save the game has loaded as "GameMode/SaveName", or nil in the main menu and in multiplayer.
 function BetterSaves.getLoadedSave()
     return readLoadedSaveKey()
+end
+
+-- Returns the played character's name as the backups spell it and whether it is dead, or nil outside a save.
+function BetterSaves.getCharacter()
+    local player = state.isActive and tryGet(getPlayer, nil) or nil
+    if not player then
+        return nil
+    end
+    local characterName = toSingleLine(tryGet(function() return readCharacterName(player) end, ""))
+    characterName = string.gsub(characterName, "^%s+", "")
+    characterName = string.gsub(characterName, "%s+$", "")
+    return characterName, readPlayerState(player) == PLAYER_STATE_DEAD
 end
 
 -- Returns a list of { key, backups } for every save that has backups.
@@ -1945,6 +1998,12 @@ end
 
 function BetterSaves.isBusy()
     return isBusy()
+end
+
+-- Returns whether a backup or a restore is under way, whoever asked for it.
+function BetterSaves.isWorking()
+    local isCommandUnderWay = isBusy() and state.command.kind ~= COMMAND.OPEN_FOLDER
+    return isCommandUnderWay or state.watcherAnswer.isBusy
 end
 
 -- Returns the save and the backup of a restore asked for inside that save and still under way, or nil.

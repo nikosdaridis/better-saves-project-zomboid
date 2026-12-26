@@ -20,6 +20,9 @@ public sealed class ModWindowTests : IDisposable
     private const string RELEASE_FINGERPRINT = "3f6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4";
     // The id is the one in UserInterfaceStandIn.lua.
     private const string WORKSHOP_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/?id=1234567890";
+    private const string DISCUSSIONS_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/discussions/1234567890";
+    private const string REPORT_COPIED = "Report copied. Paste it with Ctrl+V into the thread Report a problem.";
+    private const string REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it with Ctrl+V at github.com/nikosdaridis/better-saves-project-zomboid";
     private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
     private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
     private const string MISSING_START = "One step left.";
@@ -41,6 +44,7 @@ public sealed class ModWindowTests : IDisposable
     private const string RESTORE_BUTTON = "restoreButton";
     private const string FOLDER_BUTTON = "folderButton";
     private const string WORKSHOP_BUTTON = "workshopButton";
+    private const string REPORT_BUTTON = "reportButton";
     private const string CLOSE_BUTTON = "closeButton";
     private const string SETUP_BUTTON = "setupButton";
     private const string SWITCH_ON_BUTTON = "switchOnButton";
@@ -83,7 +87,7 @@ public sealed class ModWindowTests : IDisposable
     // Too long for its place in the window at any text size.
     private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
 
-    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
 
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
@@ -275,6 +279,126 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Fact]
+    public void ReportAProblemCopiesTheReportAndOpensTheDiscussionsOfTheMod()
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Equal(_mod.Evaluate($"return BetterSaves.composeProblemReport('{_saveKey}')").String, ReadClipboard());
+        Assert.Contains($"\nSave {_saveKey}, mod on\n", ReadClipboard(), StringComparison.Ordinal);
+        Assert.Contains(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+        Assert.Equal([DISCUSSIONS_PAGE], ReadOpenedPages());
+        Assert.Empty(ReadPages("overlayPages"));
+
+        _mod.Evaluate("TestUi.isSteamOverlayEnabled = true");
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Equal([DISCUSSIONS_PAGE], ReadPages("overlayPages"));
+        Assert.Single(ReadOpenedPages());
+        Assert.Equal("Copies a report for you to paste. Your name is not in it.", _mod.Evaluate($"return {WINDOW}.{REPORT_BUTTON}.tooltip").String);
+    }
+
+    [Theory]
+    [InlineData(WORKSHOP_BUTTON)]
+    [InlineData(BACK_UP_BUTTON)]
+    [InlineData(FOLDER_BUTTON)]
+    [InlineData(RESTORE_BUTTON)]
+    public void WhatToDoWithTheReportIsSaidUntilAnotherButtonIsPressed(string otherButton)
+    {
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(REPORT_BUTTON);
+        Announce(backupListRevision: 5);
+        AdvanceAndTick(ACTIVITY_VISIBLE_MILLISECONDS);
+        Assert.Contains(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+
+        ClickWindowButton(otherButton);
+        if (otherButton == RESTORE_BUTTON)
+        {
+            AnswerConfirmation(YES);
+        }
+
+        Assert.DoesNotContain(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InTheMainMenuTheReportIsAboutThePickedSaveAndItsLineGoesWithTheNextPress()
+    {
+        _mod.Evaluate("""TestUi.saves = { { folder = [[Sandbox\AnotherSave]], gameMode = "Sandbox", hasModList = true, isModActive = false } }""");
+        _mod.EnterMainMenu();
+        WriteBackupList(revision: 5, Listing(_otherIdentity, minutesAgo: 1), Listing(_workspace.Identity, minutesAgo: 3));
+        Announce(backupListRevision: 5);
+        AdvanceAndTickInMenu();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Contains($"\nSave {_otherIdentity}, mod off\n", ReadClipboard(), StringComparison.Ordinal);
+
+        _mod.Evaluate($"{WINDOW}.{SAVE_PICKER}.selected = 2 {WINDOW}:onSavePicked()");
+        Assert.DoesNotContain(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Contains($"\nSave {_saveKey}, ", ReadClipboard(), StringComparison.Ordinal);
+        Assert.Contains(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+
+        ClickWindowButton(SWITCH_ON_BUTTON);
+        Assert.DoesNotContain(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void WithoutTheHelperTheLineAboutTheReportStillComesFirst()
+    {
+        _mod.EnterMainMenu();
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        ClickWindowButton(REPORT_BUTTON);
+        string frame = DrawFrame();
+
+        Assert.Contains(REPORT_COPIED, frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(MISSING_START, frame, StringComparison.Ordinal);
+
+        ClickWindowButton(SETUP_BUTTON);
+
+        Assert.Contains(MISSING_START, DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void InACopyThatIsNotFromTheWorkshopTheReportGoesToTheGitHubProject()
+    {
+        _mod.Evaluate("TestUi.workshopId = ''");
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.StartsWith("Better Saves report, ", ReadClipboard(), StringComparison.Ordinal);
+        Assert.Contains(REPORT_COPIED_FOR_GITHUB, DrawFrame(), StringComparison.Ordinal);
+        Assert.Empty(ReadOpenedPages());
+    }
+
+    [Fact]
+    public void AReportThatCannotBeCopiedSaysSoAndOpensNoPage()
+    {
+        ModScriptHost mod = OpenWindowOnScreen(new UserInterfaceScreen(ModScriptHost.SCREEN_WIDTH, ModScriptHost.SCREEN_HEIGHT, Fonts: null), isInSave: true);
+        mod.Evaluate("Clipboard = nil");
+
+        mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
+
+        Assert.Contains("The report could not be copied.", mod.Evaluate("return TestUi.drawFrame()").String, StringComparison.Ordinal);
+        Assert.Equal(0, mod.Evaluate("return #TestUi.openedPages").Number);
+        Assert.Contains("copying the report failed: ", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheButtonsAtTheRightCloseTheGapOfAButtonThatIsNotThere()
     {
         StartGameWithBackups();
@@ -284,7 +408,8 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal(margin, ReadButtonLeft(CLOSE_BUTTON) - ReadButtonRight(FOLDER_BUTTON));
         Assert.Equal(margin, ReadButtonLeft(FOLDER_BUTTON) - ReadButtonRight(WORKSHOP_BUTTON));
-        Assert.True(ReadButtonRight(BACK_UP_BUTTON) < ReadButtonLeft(WORKSHOP_BUTTON));
+        Assert.Equal(margin, ReadButtonLeft(WORKSHOP_BUTTON) - ReadButtonRight(REPORT_BUTTON));
+        Assert.True(ReadButtonRight(BACK_UP_BUTTON) < ReadButtonLeft(REPORT_BUTTON));
 
         // A helper that has stopped opens no folder.
         AdvanceAndTick(HEARTBEAT_LIFETIME_MILLISECONDS);
@@ -536,6 +661,9 @@ public sealed class ModWindowTests : IDisposable
 
             _nowUnixMilliseconds += HEARTBEAT_LIFETIME_MILLISECONDS;
             AssertStatusLineIsWhole(mod, $"{STOPPED_START} {steps}");
+
+            mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
             Assert.Empty(mod.ReportedProblems);
         }
     }
@@ -1082,6 +1210,8 @@ public sealed class ModWindowTests : IDisposable
     [
         .. _mod.Evaluate($"return table.concat(TestUi.{listName}, '\\n')").String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
     ];
+
+    private string ReadClipboard() => _mod.Evaluate("return TestUi.clipboardText").String;
 
     private bool HasOpenButton(string title) => _mod.Evaluate($"return TestUi.findOpenButton('{title}') ~= nil").Boolean;
 

@@ -1,6 +1,7 @@
 -- A game update that changes one of the game's screens must cost a button here, never the backups or that screen.
 
 require "BetterSaves/BetterSavesClient"
+require "BetterSaves/BetterSavesReport"
 
 if not (BetterSaves and ISPanel and ISButton and ISScrollingListBox and ISModalRichText and ISComboBox) then
     return
@@ -9,6 +10,7 @@ end
 local MOD_ID = "BetterSaves"
 -- The game opens only a few sites, and refuses any other such as github.com without a word.
 local WORKSHOP_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/?id="
+local DISCUSSIONS_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/discussions/"
 local PROJECT_ADDRESS = "github.com/nikosdaridis/better-saves-project-zomboid"
 local MULTIPLAYER_GAME_MODE = "Multiplayer"
 local MODAL_YES = "YES"
@@ -73,6 +75,11 @@ local TEXT = {
     OPEN_FOLDER = "Open folder",
     WORKSHOP_PAGE = "Workshop page",
     WORKSHOP_PAGE_HOVER = "Rate the mod, ask for help, see what is new.",
+    REPORT_PROBLEM = "Report a problem",
+    REPORT_PROBLEM_HOVER = "Copies a report for you to paste. Your name is not in it.",
+    REPORT_COPIED = "Report copied. Paste it with Ctrl+V into the thread Report a problem.",
+    REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it with Ctrl+V at " .. PROJECT_ADDRESS,
+    REPORT_NOT_COPIED = "The report could not be copied.",
     CLOSE = "Close",
     FINISH_SETUP = "Finish setup",
     SWITCH_ON = "Switch on in all of them",
@@ -374,7 +381,7 @@ end
 
 local function measureStatusWidth(healthLineMap, updateLineMap, hasSetupButton)
     local setupButtonWidth = hasSetupButton and (measureText(TEXT.FINISH_SETUP) + BORDER_SPACING * 3) or 0
-    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped }
+    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, hasSetupButton and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB }
     local linesWithoutSetup = { healthLineMap.protected, healthLineMap.checking, healthLineMap.outdated, TEXT.WINDOWS_ONLY }
     for _, lineMap in pairs(updateLineMap) do
         for _, updateLine in pairs(lineMap) do
@@ -490,7 +497,9 @@ function BetterSavesWindow:createChildren()
     self.workshopButton = addButton(self, 0, layout.buttonY, TEXT.WORKSHOP_PAGE, BetterSavesWindow.onWorkshopPage)
     self.workshopButton:setTooltip(TEXT.WORKSHOP_PAGE_HOVER)
     self.workshopButton:setVisible(self.workshopPage ~= nil)
-    self.buttonsFromRight = { self.closeButton, self.folderButton, self.workshopButton }
+    self.reportButton = addButton(self, 0, layout.buttonY, TEXT.REPORT_PROBLEM, BetterSavesWindow.onReportProblem)
+    self.reportButton:setTooltip(TEXT.REPORT_PROBLEM_HOVER)
+    self.buttonsFromRight = { self.closeButton, self.folderButton, self.workshopButton, self.reportButton }
 end
 
 -- Open folder is not always there, and then the buttons left of it close the gap.
@@ -647,6 +656,9 @@ end
 
 -- Only the first that holds is shown, so the order is by what matters most.
 function BetterSavesWindow:findStatus()
+    if self.reportLine then
+        return self.reportLine.text, self.reportLine.color, nil
+    end
     if not isWindows() then
         return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
     end
@@ -785,21 +797,48 @@ function BetterSavesWindow.drawBackupRow(list, y, item, isAlternate)
     return y + rowHeight
 end
 
-function BetterSavesWindow:onSavePicked()
-    self.saveKey = self.savePicker:getOptionData(self.savePicker.selected)
+-- The line under the title answers the last thing pressed, so each press begins with this.
+function BetterSavesWindow:forgetLastAnswer()
     self.problemText = nil
+    self.reportLine = nil
+end
+
+function BetterSavesWindow:onSavePicked()
+    self:forgetLastAnswer()
+    self.saveKey = self.savePicker:getOptionData(self.savePicker.selected)
     self:fillList()
 end
 
 function BetterSavesWindow:onFinishSetup()
+    self:forgetLastAnswer()
     runGuarded("opening the Workshop page", function() openUrl(self.workshopPage) end)
 end
 
 function BetterSavesWindow:onWorkshopPage()
+    self:forgetLastAnswer()
     runGuarded("opening the mod's page", openPage, self.workshopPage)
 end
 
+function BetterSavesWindow:onReportProblem()
+    self:forgetLastAnswer()
+    local wasCopied = runGuarded("copying the report", function()
+        Clipboard.setClipboard(BetterSaves.composeProblemReport(self.saveKey))
+    end)
+    if not wasCopied then
+        self.reportLine = { text = TEXT.REPORT_NOT_COPIED, color = COLOR.WARNING }
+        return
+    end
+
+    self.reportLine = { text = self.workshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB, color = COLOR.GOOD }
+    if self.workshopPage then
+        runGuarded("opening the mod's discussions", function()
+            openPage(DISCUSSIONS_PAGE_START .. string.match(self.workshopPage, "%d+$"))
+        end)
+    end
+end
+
 function BetterSavesWindow:onSwitchOn()
+    self:forgetLastAnswer()
     local switchedOnCount = 0
     for _, folder in ipairs(self.savesWithoutMod) do
         local succeeded = pcall(switchModOnForSave, folder)
@@ -812,11 +851,13 @@ function BetterSavesWindow:onSwitchOn()
 end
 
 function BetterSavesWindow:onBackUpNow()
+    self:forgetLastAnswer()
     local wasAsked, problem = BetterSaves.backUpNow()
     self.problemText = not wasAsked and problem or nil
 end
 
 function BetterSavesWindow:onOpenFolder()
+    self:forgetLastAnswer()
     local backup = self:getPickedBackup()
     local wasAsked, problem = BetterSaves.openBackupFolder(self.saveKey, backup and backup.file or "")
     self.problemText = not wasAsked and problem or nil
@@ -856,6 +897,7 @@ function BetterSavesWindow:onRestoreConfirmed(button)
         return
     end
 
+    self:forgetLastAnswer()
     local wasAsked, problem = BetterSaves.restore(dialog.backup.save, dialog.backup.file)
     self.problemText = not wasAsked and problem or nil
 end
@@ -883,7 +925,7 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local _, releasedHelperVersion = BetterSaves.getHelperUpdate()
     local updateLineMap = describeUpdates(healthLineMap, releasedHelperVersion)
     local statusWidth = measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil)
-    local buttonsWidth = measureButtonRow({ TEXT.BACK_UP_NOW, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE })
+    local buttonsWidth = measureButtonRow({ TEXT.BACK_UP_NOW, TEXT.REPORT_PROBLEM, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE })
     local layout = planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
@@ -918,6 +960,7 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.savesWithoutMod = savesWithoutMod
     window.savesLine = savesLine
     window.problemText = nil
+    window.reportLine = nil
     return window
 end
 

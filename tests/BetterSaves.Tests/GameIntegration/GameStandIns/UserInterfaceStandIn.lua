@@ -8,6 +8,7 @@ TestUi = {
     drawings = {},
     openedPages = {},
     overlayPages = {},
+    clipboardText = nil,
     saves = {},
     savefileWrites = {},
     isWindows = true,
@@ -485,6 +486,10 @@ function activateSteamOverlayToWebPage(url)
     openPage(TestUi.overlayPages, url)
 end
 
+Clipboard = {
+    setClipboard = function(text) TestUi.clipboardText = text end,
+}
+
 function useTextureFiltering(isOn)
     TestUi.isTextureFilteringOn = isOn
 end
@@ -521,7 +526,8 @@ end
 function getSaveInfo(folder)
     for _, save in ipairs(TestUi.saves) do
         if save.folder == folder then
-            return { gameMode = save.gameMode, activeMods = save.hasModList and createModList(save) or nil }
+            local saveName = string.match(folder, "[^\\/]+$")
+            return { saveName = saveName, gameMode = save.gameMode, activeMods = save.hasModList and createModList(save) or nil }
         end
     end
     return {}

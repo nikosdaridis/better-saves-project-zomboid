@@ -99,6 +99,28 @@ public sealed class InGameCommandTests
         Assert.Equal([RecordingFileExplorer.FILE_PREFIX + pickedBackup.FilePath], watcher.FileExplorer.ShownPaths);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheReportOfAProblemHoldsTheLinesOfTheHelpersLogAndNoFolderOfThePlayer(bool hasModStorage)
+    {
+        using TestWorkspace workspace = CreateWorkspaceWithARunningGame();
+        using SimulatedGame game = new(workspace, hasModStorage);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        game.Mod.Evaluate("require 'BetterSaves/BetterSavesReport'");
+
+        string report = Waiting.For(
+            () => game.Mod.Evaluate($"return BetterSaves.composeProblemReport('{workspace.Identity}')").String is string text && text.Contains(backup.FileName, StringComparison.Ordinal) ? text : null,
+            $"The backup never showed up in the report. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Contains(" INFO  Watcher started. Home %USERPROFILE%", report, StringComparison.Ordinal);
+        Assert.Contains("\nLast warnings and errors\nnone\n", report, StringComparison.Ordinal);
+        Assert.DoesNotContain(workspace.RootPath, report, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Fact]
     public void ASaveWithoutBackupsGetsTheFolderOfEverySaveAndAFailureIsSaid()
     {

@@ -272,6 +272,7 @@ local state = {
     watcherBusySeenAtMs = 0,
     activity = nil,
     diedAtMs = 0,
+    problems = {},
 }
 
 local settingOptionMap = {}
@@ -307,7 +308,9 @@ local function runGuarded(taskName, task, firstArgument, secondArgument)
     local succeeded, problem = pcall(task, firstArgument, secondArgument)
     if not succeeded and not reportedProblemMap[taskName] then
         reportedProblemMap[taskName] = true
-        print("[BetterSaves] " .. taskName .. " failed: " .. tostring(problem))
+        local problemLine = taskName .. " failed: " .. toSingleLine(problem)
+        state.problems[#state.problems + 1] = problemLine
+        print("[BetterSaves] " .. problemLine)
     end
     return succeeded
 end
@@ -1926,12 +1929,20 @@ BetterSaves.HEALTH = HEALTH
 BetterSaves.STAGE = STAGE
 
 BetterSaves.runGuarded = runGuarded
+BetterSaves.tryGet = tryGet
 BetterSaves.toWholeNumberText = toWholeNumberText
+BetterSaves.describeSeconds = describeSeconds
 BetterSaves.readValues = readValues
+BetterSaves.readNumber = readNumber
 
 -- Takes lines of key=value, for BetterSaves.readValues to read back.
 function BetterSaves.writeValues(fileName, lines)
     writeLines(fileName, { "protocol=" .. PROTOCOL_VERSION, table.concat(lines, "\n"), TERMINATOR_KEY .. "=" .. TERMINATOR_VALUE })
+end
+
+-- Returns what failed since the scripts were loaded, one line for each task and the oldest first.
+function BetterSaves.getProblems()
+    return state.problems
 end
 
 -- Returns the save the game has loaded as "GameMode/SaveName", or nil in the main menu and in multiplayer.

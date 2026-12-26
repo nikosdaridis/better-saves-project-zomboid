@@ -4,25 +4,78 @@
 
 Automatic save backups and in-game restore for Project Zomboid (Build 42).
 
-## What it will do
+- **Auto save backups while you play.** One every 60 seconds. The newest 30 are kept, plus one a day for the last
+  7 days. You choose how often and how many.
+- **Restore from inside the game.** Pick a backup, press one button, and play on.
+- **Quick save.** Press **Back up now** whenever you like.
+- **Nothing gets lost.** Every backup is checked, and the save you replace is kept as a backup too.
 
-- **Backups while you play.** Your save is backed up every 60 seconds while the game runs. The newest 30 are kept,
-  and the newest of each of the last 7 days. You set all three numbers on the game's own options page.
-- **Go back from inside the game.** A window in the main menu and the pause menu lists the backups. One button makes
-  a backup now, one goes back to a backup: the game leaves the save, the save is replaced and loaded again.
-- **Safe while the game runs.** The copy never locks a file of the game and never keeps a half-written one, and the
-  game never stops for it.
-- **Checked.** Every backup is checked against its own fingerprint before it counts, and again before it is put back.
-- **Nothing is lost by going back.** The save you replace is kept as a backup too.
-- **Plain zip files.** A backup can be opened and restored by hand.
+For singleplayer on Windows. Works with Build 42, tested on 42.23.
 
-A mod cannot copy files, so the copying is done by a small helper program for Windows that the mod helps you set up
-once. Windows, Build 42, singleplayer saves.
+## Setup
+
+One time, Windows only:
+
+1. Press **Subscribe** on the Steam Workshop page, and switch the mod on in the game's **Mods** screen.
+2. **[Download the Better Saves helper](https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.0/BetterSavesSetup.msi)**
+   and open the file.
+3. Play. The Better Saves window says **Active**.
+
+**Windows shows a blue box?** The file is new to Windows. Press **More info**, then **Run anyway**.
+
+**There is no Run anyway?** Then Smart App Control, a part of Windows 11, blocks the file. It lets in only programs that
+are signed or widely known.
+
+## In the game
+
+| Where                       | What you find there                                                                          |
+| --------------------------- | -------------------------------------------------------------------------------------------- |
+| Main menu                   | **Better Saves**: the backups of all your saves                                              |
+| Pause menu                  | **Better Saves: backups**: the backups of this save, and **Back up now**                     |
+| Load screen                 | **Backups** of the save you picked                                                           |
+| After a death               | **Go back to a backup**, with the newest one in which your character is alive already picked |
+| Options, Mods, Better Saves | How often to back up, and how many backups to keep                                           |
+
+**Game doesn't start?** Open **Better Saves - Go back to a backup** in the Start menu.
+
+## Questions
+
+**Why does it need a helper?** A mod cannot copy files, so a small program does it in the background.
+
+**What does the helper do on my PC?** It watches your saves, makes the backups, and puts one back when you ask. It has
+no window, starts with Windows and needs no administrator rights.
+
+**Does it go online?** Only to update itself, from the
+[releases](https://github.com/nikosdaridis/better-saves-project-zomboid/releases) of this project. It takes only the
+file whose fingerprint (SHA-256) the mod names.
+
+**Does it slow the game down?** The game does not stop while you play: the mod saves in small parts, and the helper
+copies in the background. The game's own full save, which does stop it for a moment, waits until you sleep or pause.
+
+**Can I use it with a save I already have?** Yes. The Better Saves window tells you when the mod is switched off in some
+of your saves, and one button switches it on in all of them.
+
+**How much space do the backups take?** Each takes about a quarter of the save's size. For a save of 200 MB that is
+50 MB, or about 1.5 GB for 30 backups.
+
+**Where are they?** In `%USERPROFILE%\BetterSaves\backups`. The button **Open folder** shows them. To keep them on
+another disk, set `backupRootPath` in `%USERPROFILE%\BetterSaves\config.json`.
+
+**Can I restore one by hand?** Yes, a backup is a plain zip file. Close the game, empty the save's folder in
+`%USERPROFILE%\Zomboid\Saves`, and unpack the backup into it.
+
+**Does it work in multiplayer, or on Mac, Linux or Steam Deck?** No. A multiplayer save is on the server, and the helper
+is a Windows program.
+
+**How do I remove it?** Unsubscribe from the mod, then uninstall **Better Saves** in Windows' settings, under
+**Installed apps**. Your backups stay until you delete the folder `%USERPROFILE%\BetterSaves`.
+
+**Something is wrong?** Press **Report a problem** in the Better Saves window and paste into the thread of that name on
+Steam, or [open an issue](https://github.com/nikosdaridis/better-saves-project-zomboid/issues) here.
 
 ## Licence
 
 Better Saves is free software under the GNU Affero General Public License, version 3 or any later version: see
 [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The licence covers the code, not the name Better Saves or its logo.
 
-Better Saves is an unofficial mod. It is not made, endorsed or supported by The Indie Stone, the makers of
-Project Zomboid.
+Better Saves is an unofficial mod. It is not made, endorsed or supported by The Indie Stone.

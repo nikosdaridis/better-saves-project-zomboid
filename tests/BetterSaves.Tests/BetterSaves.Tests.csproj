@@ -33,6 +33,7 @@
     <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\42\mod.info" Link="mod.info" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="GameIntegration\GameStandIns\*.lua" Link="GameStandIns\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\workshop\BetterSaves\Contents\mods\BetterSaves\common\Setup\release.txt" Link="ModFiles\common\Setup\release.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\workshop\BetterSaves\workshop.txt;..\..\README.md" Link="PlayerTexts\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\installer\Package.wxs" Link="Installer\Package.wxs" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\installer\BetterSaves.Installer.wixproj" Link="Installer\BetterSaves.Installer.wixproj" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\..\src\BetterSaves.Watcher\BetterSaves.Watcher.csproj" Link="ProgramProjects\BetterSaves.Watcher.csproj" CopyToOutputDirectory="PreserveNewest" />

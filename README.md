@@ -4,7 +4,7 @@
 
 Automatic save backups and in-game restore for Project Zomboid (Build 42).
 
-- **Auto save backups while you play.** One every 60 seconds. The newest 30 are kept, plus one a day for the last
+- **Auto save backups while you play.** One every 60 seconds. The newest 50 are kept, plus one a day for the last
   7 days. You choose how often and how many.
 - **Restore from inside the game.** Pick a backup, press one button, and play on.
 - **Quick save.** Press **Back up now** whenever you like.
@@ -56,7 +56,7 @@ copies in the background. The game's own full save, which does stop it for a mom
 of your saves, and one button switches it on in all of them.
 
 **How much space do the backups take?** Each takes about a quarter of the save's size. For a save of 200 MB that is
-50 MB, or about 1.5 GB for 30 backups.
+50 MB, or about 2.5 GB for 50 backups.
 
 **Where are they?** In `%USERPROFILE%\BetterSaves\backups`. The button **Open folder** shows them. To keep them on
 another disk, set `backupRootPath` in `%USERPROFILE%\BetterSaves\config.json`.

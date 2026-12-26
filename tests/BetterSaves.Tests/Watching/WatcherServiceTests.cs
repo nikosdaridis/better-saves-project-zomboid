@@ -401,7 +401,7 @@ public sealed class WatcherServiceTests
         SaveSettingsFile(workspace, workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
 
         WaitUntil(
-            () => game.Mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY) == new SliderReading(70, 70, "70", 600),
+            () => game.Mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY) is { OptionValue: 70, LabelText: "70" },
             $"The options page never showed the edited settings file. The watcher's log:{Environment.NewLine}{watcher.Log}");
 
         Assert.Equal(new TickBoxReading(false, false), game.Mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));

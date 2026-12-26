@@ -16,9 +16,10 @@ public sealed class ModOptionsPageTests : IDisposable
     private const int TIME_BETWEEN_TWO_RUNS_OF_THE_GAME_MILLISECONDS = 60_000;
 
     private const int INTERVAL_SLIDER_MINIMUM = 30;
-    private const int INTERVAL_SLIDER_MAXIMUM = 600;
-    private const int BACKUP_COUNT_SLIDER_MINIMUM = 10;
-    private const int BACKUP_COUNT_SLIDER_MAXIMUM = 100;
+    private const int INTERVAL_SLIDER_MAXIMUM = 300;
+    private const int BACKUP_COUNT_SLIDER_MINIMUM = 20;
+    private const int BACKUP_COUNT_SLIDER_MAXIMUM = 200;
+    private const int DAILY_COUNT_SLIDER_MAXIMUM = 30;
     // On the steps of the interval slider, and not its default.
     private const int CHOSEN_INTERVAL_SECONDS = 50;
 
@@ -38,7 +39,7 @@ public sealed class ModOptionsPageTests : IDisposable
     public void Dispose() => _workspace.Dispose();
 
     [Fact]
-    public void TheSlidersReachThirtyToSixHundredSecondsAndTenToAHundredBackups()
+    public void TheSlidersReachThirtyToThreeHundredSecondsAndTwentyToTwoHundredBackups()
     {
         StartSaveWithOptionsScreen(new BetterSavesOptions());
         (double? intervalMinimum, double? intervalMaximum) = _mod.ReadSliderRange(ModProtocol.BACKUP_INTERVAL_KEY);
@@ -48,6 +49,17 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.Equal(INTERVAL_SLIDER_MAXIMUM, intervalMaximum);
         Assert.Equal(BACKUP_COUNT_SLIDER_MINIMUM, countMinimum);
         Assert.Equal(BACKUP_COUNT_SLIDER_MAXIMUM, countMaximum);
+    }
+
+    [Fact]
+    public void TheListInTheGameHasRoomForEveryBackupThatTheSlidersCanKeep()
+    {
+        StartSaveWithOptionsScreen(new BetterSavesOptions());
+        double keptBackupCount = _mod.ReadSliderRange(ModProtocol.MAX_BACKUP_COUNT_KEY).Maximum.GetValueOrDefault()
+            + _mod.ReadSliderRange(ModProtocol.DAILY_BACKUP_COUNT_KEY).Maximum.GetValueOrDefault()
+            + new BetterSavesOptions().PreRestoreBackupCount;
+
+        Assert.InRange(keptBackupCount, BACKUP_COUNT_SLIDER_MAXIMUM, BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE);
     }
 
     [Fact]
@@ -102,8 +114,8 @@ public sealed class ModOptionsPageTests : IDisposable
         });
 
         Assert.Equal(new SliderReading(70, 70, "70", INTERVAL_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY));
-        Assert.Equal(new SliderReading(33, 33, "33", 100), _mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
-        Assert.Equal(new SliderReading(5, 5, "5", 30), _mod.ReadSlider(ModProtocol.DAILY_BACKUP_COUNT_KEY));
+        Assert.Equal(new SliderReading(33, 33, "33", BACKUP_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
+        Assert.Equal(new SliderReading(5, 5, "5", DAILY_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.DAILY_BACKUP_COUNT_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));
 
@@ -174,7 +186,7 @@ public sealed class ModOptionsPageTests : IDisposable
         Announce(change.ApplyTo(new BetterSavesOptions()));
         AdvanceAndTick();
 
-        Assert.Equal("Better Saves: settings saved. Backup every 50 s, keeping 30.", _mod.Draw());
+        Assert.Equal("Better Saves: settings saved. Backup every 50 s, keeping 50.", _mod.Draw());
         Assert.Equal(change.Revision, ReadChange().Revision);
         Assert.False(ReadChange().HasSettings);
         Assert.Equal(CHOSEN_INTERVAL_SECONDS, _mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY).OptionValue);
@@ -226,7 +238,7 @@ public sealed class ModOptionsPageTests : IDisposable
         Announce(change.ApplyTo(new BetterSavesOptions()) with { MaxBackupCount = 25 });
         AdvanceAndTick();
 
-        Assert.Equal(new SliderReading(25, 25, "25", 100), _mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
+        Assert.Equal(new SliderReading(25, 25, "25", BACKUP_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
     }
 
     [Theory]
@@ -443,7 +455,7 @@ public sealed class ModOptionsPageTests : IDisposable
 
         Assert.True(modInRealGame.HasOptionsSection);
         Assert.Equal(new SliderReading(3600, 3600, "3600", 3600), modInRealGame.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY));
-        Assert.Equal(new SliderReading(30, 30, "30", 100), modInRealGame.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
+        Assert.Equal(new SliderReading(50, 50, "50", BACKUP_COUNT_SLIDER_MAXIMUM), modInRealGame.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
 
         modInRealGame.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
         modInRealGame.SetTickBox(ModProtocol.SHOW_NOTICES_KEY, false);

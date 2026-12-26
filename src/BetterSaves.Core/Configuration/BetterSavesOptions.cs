@@ -21,7 +21,7 @@ public sealed record BetterSavesOptions
     /// <summary>
     /// How many of the newest backups each save keeps.
     /// </summary>
-    public int MaxBackupCount { get; init; } = 30;
+    public int MaxBackupCount { get; init; } = 50;
 
     /// <summary>
     /// For how many older days the newest backup of each day is kept on top of <see cref="MaxBackupCount"/>.

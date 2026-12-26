@@ -61,7 +61,7 @@ public sealed class ModReportTests : IDisposable
             Better Saves report, 2027-01-10 14:15
             Game {ModScriptHost.GAME_VERSION}, mod {ModVersion}, helper {REQUIRED_WATCHER_VERSION} (running)
             Save {SAVE_KEY}, mod on
-            Settings: a backup every 1 min, the newest 30, one a day for 7 days
+            Settings: a backup every 1 min, the newest 50, one a day for 7 days
             Last backup: 2027-01-10 14:13, live save, 71.5 MB
 
             Last warnings and errors

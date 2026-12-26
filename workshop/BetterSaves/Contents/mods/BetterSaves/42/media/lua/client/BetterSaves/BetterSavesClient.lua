@@ -196,11 +196,11 @@ local SLIDER_SHIFT_STEP_COUNT = 10
 local BACKUP_INTERVAL_KEY = "backupIntervalSeconds"
 local SETTING_DEFINITIONS = {
     {
-        key = BACKUP_INTERVAL_KEY, kind = SETTING_KIND_NUMBER, fallback = 60, minimum = 30, maximum = 600, step = 10,
+        key = BACKUP_INTERVAL_KEY, kind = SETTING_KIND_NUMBER, fallback = 60, minimum = 30, maximum = 300, step = 10,
         label = "Seconds between backups",
     },
     {
-        key = "maxBackupCount", kind = SETTING_KIND_NUMBER, fallback = 30, minimum = 10, maximum = 100, step = 1,
+        key = "maxBackupCount", kind = SETTING_KIND_NUMBER, fallback = 50, minimum = 20, maximum = 200, step = 1,
         label = "Backups kept",
     },
     {

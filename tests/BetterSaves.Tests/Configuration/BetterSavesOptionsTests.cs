@@ -5,13 +5,13 @@ namespace BetterSaves.Tests.Configuration;
 public sealed class BetterSavesOptionsTests
 {
     [Fact]
-    public void TheDefaultsAreEveryMinuteTheNewestThirtyAndOneADayForAWeek()
+    public void TheDefaultsAreEveryMinuteTheNewestFiftyAndOneADayForAWeek()
     {
         BetterSavesOptions options = new();
 
         Assert.Equal(60, options.BackupIntervalSeconds);
         Assert.Equal(TimeSpan.FromMinutes(1), options.BackupInterval);
-        Assert.Equal(30, options.MaxBackupCount);
+        Assert.Equal(50, options.MaxBackupCount);
         Assert.Equal(7, options.DailyBackupCount);
         Assert.True(options.SaveGameBeforeBackup);
         Assert.Equal(0, options.ModSettingsRevision);
@@ -51,7 +51,7 @@ public sealed class BetterSavesOptionsTests
         Assert.Equal(createdOptions.MaxBackupCount, loadedOptions.MaxBackupCount);
         Assert.Equal(createdOptions.DailyBackupCount, loadedOptions.DailyBackupCount);
         Assert.Contains("\"dailyBackupCount\": 7", fileText, StringComparison.Ordinal);
-        Assert.Contains("\"maxBackupCount\": 30", fileText, StringComparison.Ordinal);
+        Assert.Contains("\"maxBackupCount\": 50", fileText, StringComparison.Ordinal);
         Assert.Contains("\"backupIntervalSeconds\": 60", fileText, StringComparison.Ordinal);
         Assert.Contains("\"saveGameBeforeBackup\": true", fileText, StringComparison.Ordinal);
     }

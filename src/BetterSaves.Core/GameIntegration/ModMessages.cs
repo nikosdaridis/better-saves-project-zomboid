@@ -518,7 +518,7 @@ public sealed record ModCommand
 
 internal static class BackupListMessage
 {
-    public const int MAXIMUM_BACKUPS_PER_SAVE = 200;
+    public const int MAXIMUM_BACKUPS_PER_SAVE = 250;
 
     private const string TIME_TEXT_FORMAT = "yyyy-MM-dd HH:mm";
 

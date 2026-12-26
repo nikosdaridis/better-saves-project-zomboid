@@ -398,9 +398,7 @@ public sealed class WatcherServiceTests
         using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true);
         watcher.WaitForBackups(1);
 
-        BetterSavesOptionsStore.Save(
-            BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath),
-            workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
+        SaveSettingsFile(workspace, workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
 
         WaitUntil(
             () => game.Mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY) == new SliderReading(70, 70, "70", 600),
@@ -434,7 +432,7 @@ public sealed class WatcherServiceTests
 
         Assert.Equal(BROKEN_SETTINGS_TEXT, File.ReadAllText(configurationFilePath));
 
-        BetterSavesOptionsStore.Save(configurationFilePath, workspace.Options with { DailyBackupCount = 4 });
+        SaveSettingsFile(workspace, workspace.Options with { DailyBackupCount = 4 });
         BetterSavesOptions savedOptions = WaitFor(
             () => TryReadSettingsFile(workspace) is { MaxBackupCount: 40 } changedOptions ? changedOptions : null,
             $"The change made in the game was not taken after the settings file was repaired. The watcher's log:{Environment.NewLine}{watcher.Log}");
@@ -886,6 +884,25 @@ public sealed class WatcherServiceTests
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             return null;
+        }
+    }
+
+    /// <summary>
+    /// Tries again while the running watcher reads the file, since it cannot be replaced then.
+    /// </summary>
+    private static void SaveSettingsFile(TestWorkspace workspace, BetterSavesOptions options) =>
+        WaitUntil(() => TrySaveSettingsFile(workspace, options), "The settings file could not be replaced.");
+
+    private static bool TrySaveSettingsFile(TestWorkspace workspace, BetterSavesOptions options)
+    {
+        try
+        {
+            BetterSavesOptionsStore.Save(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath), options);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

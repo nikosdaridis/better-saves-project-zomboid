@@ -338,12 +338,15 @@ public sealed class InGameCommandTests
     /// </summary>
     private static SaveWriterLoop MakeWatcherBusy(TestWorkspace workspace, SimulatedGame game, RunningWatcher watcher)
     {
+        // The look that made the first backup may still say that it is busy.
+        Waiting.Until(() => ReadBusyMark(workspace) == ModProtocol.FALSE_VALUE, $"The watcher never finished its first backup. Its log:{Environment.NewLine}{watcher.Log}");
+
         SaveWriterLoop writes = new(workspace, BUSY_FILE_NAME);
 
         try
         {
             game.Mod.RaisePostSave();
-            Waiting.Until(() => IsWatcherBusy(workspace), $"The watcher never said that it was busy. Its log:{Environment.NewLine}{watcher.Log}");
+            Waiting.Until(() => ReadBusyMark(workspace) == ModProtocol.TRUE_VALUE, $"The watcher never said that it was busy. Its log:{Environment.NewLine}{watcher.Log}");
             return writes;
         }
         catch (Exception)
@@ -353,7 +356,10 @@ public sealed class InGameCommandTests
         }
     }
 
-    private static bool IsWatcherBusy(TestWorkspace workspace)
+    /// <summary>
+    /// Returns null while the watcher is writing the file.
+    /// </summary>
+    private static string? ReadBusyMark(TestWorkspace workspace)
     {
         try
         {
@@ -362,11 +368,12 @@ public sealed class InGameCommandTests
             using StreamReader announcementReader = new(announcementFile);
 
             return ModProtocol.TryParse(announcementReader.ReadToEnd(), out Dictionary<string, string> valueMap)
-                && valueMap.GetValueOrDefault(ModProtocol.BUSY_KEY) == ModProtocol.TRUE_VALUE;
+                ? valueMap.GetValueOrDefault(ModProtocol.BUSY_KEY)
+                : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
     }
 

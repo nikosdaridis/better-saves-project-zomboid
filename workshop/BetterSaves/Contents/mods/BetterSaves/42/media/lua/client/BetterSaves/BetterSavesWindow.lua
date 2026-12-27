@@ -33,8 +33,9 @@ local SCROLL_BAR_ROOM = BORDER_SPACING * 2
 local CONFIRMATION_WIDTH_IN_LINES = 22
 local CONFIRMATION_HEIGHT_IN_LINES = 8
 
--- Both are the game's own numbers, from its MainScreen.lua.
+-- These are the game's own numbers, from its MainScreen.lua.
 local LOGO = { MARGIN = 50, REFERENCE_SCREEN_WIDTH = 1920 }
+local MENU_GROUP_SPACING = 16
 
 -- OWN_SIZE is how large the game writes the picture of a save, and OWN_FONT_HEIGHT is its small font at 1x.
 local PICTURE = { OWN_SIZE = 256, OWN_FONT_HEIGHT = 19, MAXIMUM_SCALE = 2, MINIMUM_SIZE = 64, OLDER_FROM_MS = 30000, STRIP_OPACITY = 0.7 }
@@ -46,6 +47,7 @@ local TIME = {
     MILLISECONDS_PER_MINUTE = 60000,
     MILLISECONDS_PER_HOUR = 3600000,
     MILLISECONDS_PER_DAY = 86400000,
+    HOURS_PER_DAY = 24,
 }
 
 local MONTH_NAMES = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
@@ -103,7 +105,17 @@ local TEXT = {
     CUT_OFF = "...",
     CONFIRM_RESTORE = "Go back to the backup from %s?",
     CONFIRM_KEPT = "Your save as it is now is kept as a backup.",
+    CONFIRM_BROUGHT_BACK = "This brings the game back.",
     CONFIRM_DEAD = "The character is dead in this backup.",
+    DELETE_NOW = "Delete now",
+    CONFIRM_DELETE = "Delete all %s backups of this game? They go to the Recycle Bin.",
+    CONFIRM_DELETE_ONE = "Delete the only backup of this game? It goes to the Recycle Bin.",
+    DELETED_IN = "Game deleted. Its backups will be deleted in %s.",
+    DELETED_SOON = "Game deleted. Its backups will be deleted soon.",
+    ONE_DAY = "1 day",
+    DAYS = "%s days",
+    ONE_HOUR = "1 hour",
+    HOURS = "%s hours",
     SAVES_WITHOUT_MOD = "Better Saves is switched off in %s of your saves.",
     SAVES_SWITCHED_ON = "Better Saves is switched on in %s more of your saves.",
     WINDOWS_ONLY = "Better Saves needs Windows.",
@@ -136,6 +148,12 @@ local UPDATE_LINE = {
 }
 local UPDATE_BY_HAND_LINE = "Version %s is out."
 
+-- The keys are the words for a save that is gone in ModProtocol.cs, and each line is for backups that stay.
+local ABSENCE = {
+    deleted = { mark = "  (deleted)", line = "Game deleted. Its backups stay." },
+    gone = { mark = "  (gone)", line = "This save is gone. Its backups stay." },
+}
+
 -- The keys are words of BackupNaming.cs.
 local ROW_TAG = {
     gamesave = "the game saved",
@@ -149,6 +167,7 @@ local ROW_TAG = {
 }
 
 local runGuarded = BetterSaves.runGuarded
+local tryGet = BetterSaves.tryGet
 local HEALTH = BetterSaves.HEALTH
 
 -- Returns the lines that take the place of a health's own line while a newer helper is out.
@@ -325,6 +344,34 @@ local function describePictureOlder(backup)
     return string.format(TEXT.PICTURE_OLDER, describeSpan(olderMs))
 end
 
+local function isAbsent(save)
+    return save ~= nil and save.absence ~= nil and ABSENCE[save.absence] ~= nil
+end
+
+-- Rounded up to a whole hour, so it never says that no time is left.
+local function describeTimeLeft(milliseconds)
+    local hours = math.ceil(milliseconds / TIME.MILLISECONDS_PER_HOUR)
+    local days = math.floor(hours / TIME.HOURS_PER_DAY)
+    hours = hours - days * TIME.HOURS_PER_DAY
+
+    local parts = {}
+    if days > 0 then
+        parts[#parts + 1] = days == 1 and TEXT.ONE_DAY or string.format(TEXT.DAYS, tostring(days))
+    end
+    if hours > 0 then
+        parts[#parts + 1] = hours == 1 and TEXT.ONE_HOUR or string.format(TEXT.HOURS, tostring(hours))
+    end
+    return table.concat(parts, " ")
+end
+
+local function describeAbsence(save)
+    if save.backupsDeletedUnixMs <= 0 then
+        return ABSENCE[save.absence].line, COLOR.TEXT
+    end
+    local leftMs = save.backupsDeletedUnixMs - getTimestampMs()
+    return leftMs > 0 and string.format(TEXT.DELETED_IN, describeTimeLeft(leftMs)) or TEXT.DELETED_SOON, COLOR.WARNING
+end
+
 local function buildRow(backup, characterLineWidth, pictureLineWidth)
     local isDead = backup.playerState == PLAYER_STATE_DEAD
     local gameDate = backup.gameDateText ~= "" and toGameDate(backup.gameDateText) or nil
@@ -427,8 +474,10 @@ local function planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screen
         nextY = nextY + BUTTON_HEIGHT + BORDER_SPACING
     end
     layout.bodyY = nextY
+    -- The line about a save that is gone comes and goes, so the screen must have room for it from the start.
+    layout.absenceHeight = isInSave and 0 or BUTTON_HEIGHT + BORDER_SPACING
     local heightAroundBody = layout.bodyY + BORDER_SPACING + BUTTON_HEIGHT + BORDER_SPACING
-    local bodyRoom = maximumHeight - heightAroundBody
+    local bodyRoom = maximumHeight - heightAroundBody - layout.absenceHeight
 
     local rowWidth = measureRowWidth()
     local underPictureHeight = FONT_HEIGHT_SMALL + ROW_PADDING * 2 + BUTTON_HEIGHT
@@ -490,6 +539,9 @@ function BetterSavesWindow:createChildren()
     self.savePicker:instantiate()
     self:addChild(self.savePicker)
 
+    self.deleteButton = addButton(self, 0, layout.bodyY, TEXT.DELETE_NOW, BetterSavesWindow.onDeletePressed)
+    self.deleteButton:setX(self.width - BORDER_SPACING - self.deleteButton.width)
+
     self.list = ISScrollingListBox:new(BORDER_SPACING, layout.bodyY, layout.listWidth, layout.bodyHeight)
     self.list:initialise()
     self.list:instantiate()
@@ -528,12 +580,22 @@ end
 
 function BetterSavesWindow:fillSavePicker()
     local pickedIndex = 0
+    local firstIndexOfSaveThere = nil
+
+    -- Once the backups of a save that is gone are deleted, nothing is left of it to show.
+    if isAbsent(self.save) and not BetterSaves.getSave(self.saveKey) then
+        self.saveKey = nil
+    end
 
     self.savePicker:clear()
     for _, save in ipairs(BetterSaves.getSaves()) do
-        self.savePicker:addOptionWithData(save.key, save.key)
+        local mark = isAbsent(save) and ABSENCE[save.absence].mark or ""
+        self.savePicker:addOptionWithData(save.key .. mark, save.key)
         if self.saveKey and string.lower(save.key) == string.lower(self.saveKey) then
             pickedIndex = self.savePicker:getOptionCount()
+        end
+        if mark == "" and not firstIndexOfSaveThere then
+            firstIndexOfSaveThere = self.savePicker:getOptionCount()
         end
     end
 
@@ -542,7 +604,7 @@ function BetterSavesWindow:fillSavePicker()
         self.savePicker:addOptionWithData(self.saveKey, self.saveKey)
         pickedIndex = self.savePicker:getOptionCount()
     elseif not self.saveKey and self.savePicker:getOptionCount() > 0 then
-        pickedIndex = 1
+        pickedIndex = firstIndexOfSaveThere or 1
         self.saveKey = self.savePicker:getOptionData(pickedIndex)
     end
     self.savePicker.selected = pickedIndex
@@ -553,6 +615,7 @@ function BetterSavesWindow:fillList()
     local pickedFile = self.fileToPick or (pickedRow and pickedRow.file)
     self.fileToPick = nil
 
+    self.save = BetterSaves.getSave(self.saveKey)
     -- A picture that could not be loaded may be there now.
     missingPictureMap = {}
 
@@ -597,6 +660,38 @@ function BetterSavesWindow:findUpdateLine(health, isInSave)
     return isByHand and lineMap.byHand or nil, isByHand
 end
 
+function BetterSavesWindow:refreshAbsence(minute, isInSave)
+    local save = not isInSave and isAbsent(self.save) and self.save or nil
+    if save == self.absentSave and minute == self.absenceMinute then
+        return
+    end
+    self.absentSave = save
+    self.absenceMinute = minute
+    self.absenceLine = nil
+    if save then
+        local line
+        line, self.absenceColor = describeAbsence(save)
+        self.absenceLine = fitText(line, self.deleteButton.x - BORDER_SPACING * 2)
+    end
+    self:placeBody(save and self.layout.absenceHeight or 0)
+end
+
+-- Moves the list and all below it down by the offset, and makes the window that much taller.
+function BetterSavesWindow:placeBody(offset)
+    if offset == self.bodyOffset then
+        return
+    end
+    local layout = self.layout
+    self.bodyOffset = offset
+    self.list:setY(layout.bodyY + offset)
+    self.restoreButton:setY(layout.restoreY + offset)
+    for _, button in ipairs(self.buttonsFromRight) do
+        button:setY(layout.buttonY + offset)
+    end
+    self:setHeight(layout.height + offset)
+    self:setY(math.min(self.y, getCore():getScreenHeight() - BORDER_SPACING - self.height))
+end
+
 function BetterSavesWindow:refresh()
     local loadedSaveKey = BetterSaves.getLoadedSave()
     local health = BetterSaves.getHealth()
@@ -619,6 +714,7 @@ function BetterSavesWindow:refresh()
             refreshAge(item.item)
         end
     end
+    self:refreshAbsence(minute, loadedSaveKey ~= nil)
 
     self.health = health
     local isUpdateByHand
@@ -630,6 +726,8 @@ function BetterSavesWindow:refresh()
         self.linkLine = nil
     end
     self.switchOnButton:setVisible(loadedSaveKey == nil and #self.savesWithoutMod > 0)
+    self.deleteButton:setVisible(self.absentSave ~= nil)
+    self.deleteButton:setEnable(isHealthy(health) and not isBusy)
     self.backUpButton:setVisible(loadedSaveKey ~= nil)
     self.backUpButton:setEnable(isHealthy(health) and not isBusy)
     self.restoreButton:setVisible(self:getPickedRow() ~= nil)
@@ -640,14 +738,16 @@ function BetterSavesWindow:refresh()
 end
 
 function BetterSavesWindow:prerender()
-    ISPanel.prerender(self)
+    -- First, since it can change the height that the background is drawn with.
     runGuarded("bringing the Better Saves window up to date", BetterSavesWindow.refresh, self)
+    ISPanel.prerender(self)
     runGuarded("drawing the Better Saves window", BetterSavesWindow.drawTexts, self)
 end
 
 function BetterSavesWindow:drawTexts()
     self:drawHeader()
     self:drawStatus()
+    self:drawAbsence()
     self:drawDetails()
 end
 
@@ -724,12 +824,20 @@ function BetterSavesWindow:drawStatus()
     self:drawText(self.statusText, textX, textY, color.r, color.g, color.b, 1, UIFont.Small)
 end
 
+function BetterSavesWindow:drawAbsence()
+    if self.absenceLine then
+        local color = self.absenceColor
+        self:drawText(self.absenceLine, BORDER_SPACING, self.deleteButton.y + (BUTTON_HEIGHT - FONT_HEIGHT_SMALL) / 2, color.r, color.g, color.b, 1, UIFont.Small)
+    end
+end
+
 function BetterSavesWindow:drawDetails()
     local layout = self.layout
+    local bodyY = layout.bodyY + self.bodyOffset
     local row = self:getPickedRow()
     if not row then
         if #self.list.items > 0 then
-            self:drawText(TEXT.PICK_A_BACKUP, layout.detailsX, layout.bodyY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+            self:drawText(TEXT.PICK_A_BACKUP, layout.detailsX, bodyY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
         end
         return
     end
@@ -738,22 +846,22 @@ function BetterSavesWindow:drawDetails()
     if side > 0 then
         local picture = findPicture(row.backup)
         if picture then
-            self:drawTextureScaledAspect(picture, layout.detailsX, layout.bodyY, side, side, 1, 1, 1, 1)
+            self:drawTextureScaledAspect(picture, layout.detailsX, bodyY, side, side, 1, 1, 1, 1)
             if row.pictureOlderLine then
-                self:drawPictureOlderStrip(row, layout.detailsX, layout.bodyY + side, side)
+                self:drawPictureOlderStrip(row, layout.detailsX, bodyY + side, side)
             end
         else
-            self:drawRect(layout.detailsX, layout.bodyY, side, side, 1, COLOR.BAR_BACKGROUND.r, COLOR.BAR_BACKGROUND.g, COLOR.BAR_BACKGROUND.b)
+            self:drawRect(layout.detailsX, bodyY, side, side, 1, COLOR.BAR_BACKGROUND.r, COLOR.BAR_BACKGROUND.g, COLOR.BAR_BACKGROUND.b)
             local noPictureX = layout.detailsX + math.floor((side - self.noPictureWidth) / 2)
-            local noPictureY = layout.bodyY + math.floor((side - FONT_HEIGHT_SMALL) / 2)
+            local noPictureY = bodyY + math.floor((side - FONT_HEIGHT_SMALL) / 2)
             self:drawText(TEXT.NO_PICTURE, noPictureX, noPictureY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
         end
-        self:drawRectBorder(layout.detailsX, layout.bodyY, side, side, 0.5, 1, 1, 1)
+        self:drawRectBorder(layout.detailsX, bodyY, side, side, 0.5, 1, 1, 1)
     end
 
     if row.characterLine then
         local characterColor = row.isDead and COLOR.DEAD or COLOR.TEXT
-        self:drawText(row.characterLine, layout.detailsX, layout.characterY, characterColor.r, characterColor.g, characterColor.b, 1, UIFont.Small)
+        self:drawText(row.characterLine, layout.detailsX, layout.characterY + self.bodyOffset, characterColor.r, characterColor.g, characterColor.b, 1, UIFont.Small)
     end
 end
 
@@ -904,19 +1012,30 @@ function BetterSavesWindow:onRestorePressed()
     end
 
     local question = string.format(TEXT.CONFIRM_RESTORE, backup.timeText .. " (" .. BetterSaves.describeAge(backup.unixMs) .. ")")
-    local text = question .. " <LINE> <LINE> " .. TEXT.CONFIRM_KEPT
+    local text = question .. " <LINE> <LINE> " .. (isAbsent(self.save) and TEXT.CONFIRM_BROUGHT_BACK or TEXT.CONFIRM_KEPT)
     if backup.playerState == PLAYER_STATE_DEAD then
         text = text .. " <LINE> <LINE> " .. TEXT.CONFIRM_DEAD
     end
+    self:confirm(text, function() return BetterSaves.restore(backup.save, backup.file) end)
+end
 
+function BetterSavesWindow:onDeletePressed()
+    local save = self.absentSave
+    local text = #save.backups == 1 and TEXT.CONFIRM_DELETE_ONE or string.format(TEXT.CONFIRM_DELETE, tostring(#save.backups))
+    self:confirm(text, function() return BetterSaves.deleteBackups(save.key) end)
+end
+
+-- onYes must return whether the helper was asked, and why not when it was not.
+function BetterSavesWindow:confirm(text, onYes)
+    self:closeConfirmation()
     local screenWidth = getCore():getScreenWidth()
     local screenHeight = getCore():getScreenHeight()
     local dialogWidth = FONT_HEIGHT_SMALL * CONFIRMATION_WIDTH_IN_LINES
     local dialogHeight = FONT_HEIGHT_SMALL * CONFIRMATION_HEIGHT_IN_LINES
     local dialogX = math.floor((screenWidth - dialogWidth) / 2)
     local dialogY = math.floor((screenHeight - dialogHeight) / 2)
-    local dialog = ISModalRichText:new(dialogX, dialogY, dialogWidth, dialogHeight, text, true, self, BetterSavesWindow.onRestoreConfirmed)
-    dialog.backup = backup
+    local dialog = ISModalRichText:new(dialogX, dialogY, dialogWidth, dialogHeight, text, true, self, BetterSavesWindow.onConfirmationAnswered)
+    dialog.onYes = onYes
     dialog:initialise()
     dialog:addToUIManager()
     dialog:setAlwaysOnTop(true)
@@ -924,7 +1043,14 @@ function BetterSavesWindow:onRestorePressed()
     self.confirmation = dialog
 end
 
-function BetterSavesWindow:onRestoreConfirmed(button)
+function BetterSavesWindow:closeConfirmation()
+    if self.confirmation then
+        pcall(function() self.confirmation:removeFromUIManager() end)
+        self.confirmation = nil
+    end
+end
+
+function BetterSavesWindow:onConfirmationAnswered(button)
     local dialog = self.confirmation
     self.confirmation = nil
     if not dialog or button.internal ~= MODAL_YES then
@@ -932,15 +1058,12 @@ function BetterSavesWindow:onRestoreConfirmed(button)
     end
 
     self:forgetLastAnswer()
-    local wasAsked, problem = BetterSaves.restore(dialog.backup.save, dialog.backup.file)
+    local wasAsked, problem = dialog.onYes()
     self.problemText = not wasAsked and problem or nil
 end
 
 function BetterSavesWindow:close()
-    if self.confirmation then
-        pcall(function() self.confirmation:removeFromUIManager() end)
-        self.confirmation = nil
-    end
+    self:closeConfirmation()
     self:setVisible(false)
     self:removeFromUIManager()
     if BetterSavesWindow.instance == self then
@@ -985,6 +1108,12 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.healthLineMap = healthLineMap
     window.updateLineMap = updateLineMap
     window.saveKey = saveKey
+    window.save = nil
+    window.absentSave = nil
+    window.absenceMinute = -1
+    window.absenceLine = nil
+    window.absenceColor = nil
+    window.bodyOffset = 0
     window.fileToPick = fileToPick
     window.shownRevision = -1
     window.agesMinute = -1
@@ -1096,6 +1225,12 @@ local function addMainMenuButton()
     mainScreen.betterSavesButton = button
 end
 
+local function findPickedSaveKey(loadScreen)
+    local pickedItem = loadScreen.listbox.items[loadScreen.listbox.selected]
+    local save = pickedItem and pickedItem.item
+    return save and save.gameMode and save.saveName and save.gameMode .. "/" .. save.saveName or nil
+end
+
 local function addLoadScreenButton()
     local mainScreen = MainScreen and MainScreen.instance
     local loadScreen = mainScreen and mainScreen.loadScreen
@@ -1105,9 +1240,9 @@ local function addLoadScreenButton()
 
     local width = measureText(TEXT.LOAD_SCREEN_BUTTON) + BORDER_SPACING * 4
     local button = ISButton:new(loadScreen.deleteButton.x - BORDER_SPACING - width, loadScreen.deleteButton.y, width, BUTTON_HEIGHT, TEXT.LOAD_SCREEN_BUTTON, loadScreen, function()
-        local pickedItem = loadScreen.listbox.items[loadScreen.listbox.selected]
-        if pickedItem and pickedItem.item and pickedItem.item.gameMode and pickedItem.item.saveName then
-            runGuarded("opening the Better Saves window", BetterSavesWindow.open, pickedItem.item.gameMode .. "/" .. pickedItem.item.saveName)
+        local saveKey = findPickedSaveKey(loadScreen)
+        if saveKey then
+            runGuarded("opening the Better Saves window", BetterSavesWindow.open, saveKey)
         end
     end)
     button:initialise()
@@ -1125,6 +1260,25 @@ local function addLoadScreenButton()
     loadScreen.render = function(self)
         drawLoadScreen(self)
         pcall(function() button:setVisible(self.playButton:isVisible()) end)
+    end
+end
+
+-- The game deletes the picked save in here once the player has said yes, and takes it off its list first.
+local function watchDeletedSaves()
+    if not LoadGameScreen or LoadGameScreen.hasBetterSavesHook then
+        return
+    end
+    LoadGameScreen.hasBetterSavesHook = true
+
+    local deletePickedSave = LoadGameScreen.onDeleteModalClick
+    LoadGameScreen.onDeleteModalClick = function(self, button, ...)
+        local saveKey = tryGet(function()
+            return button.internal == MODAL_YES and findPickedSaveKey(LoadGameScreen.instance) or nil
+        end, nil)
+        deletePickedSave(self, button, ...)
+        if saveKey then
+            runGuarded("noting a deleted game", BetterSaves.noteDeletedSave, saveKey)
+        end
     end
 end
 
@@ -1224,16 +1378,70 @@ local function closeWhenSaveLoads()
     end
 end
 
+-- Without a save the game hides Load, and a menu that it built without one has no room for it.
+local function showLoadOption(mainScreen)
+    local loadOption = mainScreen.loadOption
+    if not loadOption or loadOption:isVisible() then
+        return
+    end
+    if not mainScreen.hasSaveFiles then
+        mainScreen.hasSaveFiles = true
+        local bottomPanel = mainScreen.bottomPanel
+        local addedHeight = loadOption:getHeight() + MENU_GROUP_SPACING
+        for _, menuOption in pairs(bottomPanel:getChildren()) do
+            if menuOption ~= loadOption and menuOption ~= mainScreen.latestSaveOption then
+                menuOption:setY(menuOption:getY() + addedHeight)
+            end
+        end
+        bottomPanel:setHeight(bottomPanel:getHeight() + addedHeight)
+    end
+    loadOption:setVisible(true)
+end
+
+-- A list filled anew picks its first save, and a yes to the game's question deletes whichever save is picked by then.
+local function refreshLoadScreen(loadScreen)
+    local isAskingToDelete = loadScreen.modal and loadScreen.modal:isVisible()
+    if not loadScreen:isVisible() or not loadScreen.listbox:isVisible() or isAskingToDelete then
+        return
+    end
+    local pickedItem = loadScreen.listbox.items[loadScreen.listbox.selected]
+    loadScreen:setSaveGamesList()
+    for index, item in ipairs(loadScreen.listbox.items) do
+        if pickedItem and item.text == pickedItem.text then
+            loadScreen.listbox.selected = index
+        end
+    end
+end
+
+local lastFollowedActivity = nil
+
+-- The game does not look for a save that a restore brought back.
+local function showSaveThatCameBack()
+    local activity = BetterSaves.getActivity()
+    if not activity or activity == lastFollowedActivity or activity.kind ~= BetterSaves.COMMAND.RESTORE or activity.stage ~= BetterSaves.STAGE.DONE then
+        return
+    end
+    lastFollowedActivity = activity
+    local mainScreen = MainScreen and MainScreen.instance
+    if not mainScreen or mainScreen.inGame == true then
+        return
+    end
+    showLoadOption(mainScreen)
+    refreshLoadScreen(mainScreen.loadScreen)
+end
+
 -- The game builds its menu screen anew at the main menu and for every save, so the buttons are added each time.
 local function onMainMenuEnter()
     runGuarded("adding the Better Saves button to the main menu", addMainMenuButton)
     runGuarded("adding the Backups button to the Load screen", addLoadScreenButton)
+    runGuarded("watching for deleted games", watchDeletedSaves)
 end
 
 local function onMainMenuFrame()
     runGuarded("offering to finish the setup", offerSetup)
     runGuarded("showing the go-back at the main menu", reopenForGoBack)
     runGuarded("closing the window of the go-back", closeWhenSaveLoads)
+    runGuarded("showing the game that came back", showSaveThatCameBack)
 end
 
 local function onGameStart()

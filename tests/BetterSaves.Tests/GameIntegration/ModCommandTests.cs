@@ -249,6 +249,62 @@ public sealed class ModCommandTests : IDisposable
     }
 
     [Fact]
+    public void DeletingTheBackupsOfAGoneGameIsLeftAsACommandWithTheSave()
+    {
+        Announce();
+        AdvanceAndTickInMenu();
+
+        ModCommandOutcome outcome = _mod.DeleteBackups(_saveKey);
+        ModCommand? command = _channel.TryReadCommand();
+
+        Assert.True(outcome.WasAsked);
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.DeleteBackups, command.Kind);
+        Assert.Equal(_workspace.Identity, command.Identity);
+        Assert.Equal("Deleting the backups...", _mod.GetActivity()?.Text);
+
+        Announce(commandId: command.CommandId, commandState: ModCommandState.Done);
+        AdvanceAndTickInMenu();
+
+        Assert.False(_mod.IsBusy());
+        Assert.Equal(new ModActivity("delete-backups", DONE_STAGE, "The backups are in the Recycle Bin.", IsWarning: false), _mod.GetActivity());
+    }
+
+    [Fact]
+    public void AWatcherThatStopsWhileItDeletesBackupsIsGivenUpOn()
+    {
+        AdvanceAndTickInMenu();
+        _mod.DeleteBackups(_saveKey);
+        Announce(commandId: ReadCommandId(), commandState: ModCommandState.Working);
+        AdvanceAndTickInMenu();
+
+        AdvanceAndTickInMenu(SILENCE_LIMIT_MILLISECONDS);
+
+        Assert.False(_mod.IsBusy());
+        Assert.Equal(new ModActivity("delete-backups", FAILED_STAGE, "Better Saves stopped before it had finished.", IsWarning: true), _mod.GetActivity());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DeletedGamesWaitForTheWatcherAlsoWhenTheScriptsLoadAnew(bool hasModStorage)
+    {
+        SaveIdentity otherIdentity = new(TestWorkspace.GAME_MODE, OTHER_SAVE_NAME);
+        ModChannel channel = hasModStorage ? new(_workspace.Paths.ModChannelDirectoryPath, _workspace.Paths.ModStorageChannelDirectoryPath) : _channel;
+        _mod = LoadScripts(hasModStorage);
+        _mod.NoteDeletedSave(_saveKey);
+        _mod = LoadScripts(hasModStorage);
+        _mod.NoteDeletedSave(otherIdentity.ToString());
+
+        Assert.Equal([_workspace.Identity, otherIdentity], channel.TakeDeletedSaves());
+
+        _mod.NoteDeletedSave(_saveKey);
+
+        Assert.Equal([_workspace.Identity], channel.TakeDeletedSaves());
+        Assert.Empty(channel.TakeDeletedSaves());
+    }
+
+    [Fact]
     public void InTheMainMenuThereIsNoSaveToBackUp()
     {
         _mod.FrontEndTick();

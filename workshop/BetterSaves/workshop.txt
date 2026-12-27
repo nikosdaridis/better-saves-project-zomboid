@@ -30,6 +30,7 @@ description=[*][b]Does it go online?[/b] Only to update itself, from this projec
 description=[*][b]Windows shows a blue box?[/b] The file is new to Windows. Press [b]More info[/b], then [b]Run anyway[/b].
 description=[*][b]Game doesn't start?[/b] Open [b]Better Saves - Go back to a backup[/b] in the Start menu.
 description=[*][b]Something is wrong?[/b] Press [b]Report a problem[/b] in the Better Saves window, then paste into the thread of that name in Discussions.
+description=[*][b]You delete a game?[/b] Its backups stay for 30 days, so you can still bring it back.
 description=[*][b]Where are the backups?[/b] In the folder BetterSaves in your user profile, as plain zip files.
 description=[*][b]How do I remove it?[/b] Unsubscribe, then uninstall Better Saves in Windows' settings, under Installed apps. Your backups stay.
 description=[/list]

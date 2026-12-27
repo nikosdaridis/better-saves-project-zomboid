@@ -485,13 +485,16 @@ public sealed class ModRatingTests : IDisposable
         Assert.NotNull(ReadCard());
     }
 
-    [Fact]
-    public void OpeningTheFolderOfTheBackupsHidesNothingAndItsFailureCountsForNothing()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACommandThatNeitherBacksUpNorGoesBackHidesNothingAndItsFailureCountsForNothing(bool isDeletion)
     {
         MakeCardDue();
         StartGameAgain();
+        string saveKey = _workspace.Identity.ToString();
 
-        Assert.True(_mod.OpenBackupFolder(_workspace.Identity.ToString(), string.Empty).WasAsked);
+        Assert.True((isDeletion ? _mod.DeleteBackups(saveKey) : _mod.OpenBackupFolder(saveKey, string.Empty)).WasAsked);
         _commandId = _channel.TryReadCommand()?.CommandId ?? 0;
         AdvanceAndTickInMenu();
         Assert.NotNull(ReadCard());

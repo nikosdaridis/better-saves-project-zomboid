@@ -163,6 +163,14 @@ function ISUIElement:getHeight()
     return self.height
 end
 
+function ISUIElement:getY()
+    return self.y
+end
+
+function ISUIElement:getChildren()
+    return self.children
+end
+
 function ISUIElement:setX(x)
     self.x = x
 end
@@ -321,6 +329,11 @@ function ISScrollingListBox:clear()
     self.count = 0
 end
 
+function ISScrollingListBox:removeItemByIndex(index)
+    self.count = self.count - 1
+    return table.remove(self.items, index)
+end
+
 function ISScrollingListBox:setOnMouseDoubleClick(target, onMouseDoubleClick)
     self.onmousedblclick = onMouseDoubleClick
     self.target = target
@@ -393,9 +406,12 @@ end
 
 -- The game closes the dialog before it says which button it was.
 function ISModalRichText:answer(buttonName)
+    self:setVisible(false)
     self:removeFromUIManager()
     self.onclick(self.target, { internal = buttonName })
 end
+
+ISModalDialog = ISModalRichText:derive("ISModalDialog")
 
 -- ModScriptHost makes this table and says whether it is the main menu or the pause menu.
 local mainScreen = MainScreen.instance
@@ -413,19 +429,79 @@ mainScreen.reportBug = cornerButton
 mainScreen.termsOfService = ISButton:new(cornerButton.x, cornerButton.y - 32, 160, 22, "Terms of service", mainScreen, function() end)
 mainScreen.modListDetail = ISButton:new(cornerButton.x, cornerButton.y - 32, 160, 22, "Mods", mainScreen, function() end)
 mainScreen.bottomPanel.setVisible = function() end
+mainScreen.bottomPanel.setHeight = ISUIElement.setHeight
+mainScreen.bottomPanel.getHeight = ISUIElement.getHeight
+mainScreen.bottomPanel.getChildren = ISUIElement.getChildren
+mainScreen.soloScreen = ISPanel:new(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+mainScreen.soloScreen:setVisible(false)
 
-local loadScreen = ISPanel:new(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+LoadGameScreen = ISPanel:derive("LoadGameScreen")
+
+local loadScreen = LoadGameScreen:new(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
 loadScreen.listbox = ISScrollingListBox:new(10, 10, 600, 600)
-loadScreen.deleteButton = ISButton:new(1500, 1000, 80, 22, "Delete", loadScreen, function() end)
 loadScreen.playButton = ISButton:new(1700, 1000, 80, 22, "Play", loadScreen, function() end)
+loadScreen.deleteButton = ISButton:new(1500, 1000, 80, 22, "Delete", loadScreen, function(self)
+    self.modal = ISModalDialog:new(830, 480, 260, 120, "Delete this save?", true, self, LoadGameScreen.onDeleteModalClick)
+    self.modal:addToUIManager()
+end)
 loadScreen:instantiate()
+loadScreen:setVisible(false)
+LoadGameScreen.instance = loadScreen
+mainScreen.loadScreen = loadScreen
+
+function LoadGameScreen:setSaveGamesList()
+    self.listbox:clear()
+    for _, folder in ipairs(getFullSaveDirectoryTable()) do
+        local saveInfo = getSaveInfo(folder)
+        self.listbox:addItem(folder, { gameMode = saveInfo.gameMode, saveName = saveInfo.saveName })
+    end
+end
 
 -- The game decides this anew in every frame.
-function loadScreen:render()
+function LoadGameScreen:render()
     self.playButton:setVisible(self.listbox.items[self.listbox.selected] ~= nil)
 end
 
-mainScreen.loadScreen = loadScreen
+function LoadGameScreen:onDeleteModalClick(button)
+    if button.internal ~= "YES" then
+        return
+    end
+    local listbox = LoadGameScreen.instance.listbox
+    local pickedItem = listbox:removeItemByIndex(listbox.selected)
+    deleteSave(pickedItem.text)
+    listbox.selected = 1
+    if #listbox.items == 0 then
+        LoadGameScreen.instance:setVisible(false)
+        mainScreen.loadOption:setVisible(false)
+        mainScreen.latestSaveOption:setVisible(false)
+        mainScreen.soloScreen:setVisible(true)
+    end
+end
+
+local MENU = { OPTION_WIDTH = 200, OPTION_HEIGHT = 40, GROUP_SPACING = 16 }
+
+local function addMenuOption(y)
+    local option = ISUIElement:new(0, y, MENU.OPTION_WIDTH, MENU.OPTION_HEIGHT)
+    table.insert(mainScreen.bottomPanel.children, option)
+    return option
+end
+
+-- The game builds its menu once, and without a save it hides Load and starts the next group in its place.
+local function buildMainMenu()
+    local hasSaveFiles = #getFullSaveDirectoryTable() > 0
+    local nextGroupY = hasSaveFiles and MENU.OPTION_HEIGHT + MENU.GROUP_SPACING or 0
+    mainScreen.hasSaveFiles = hasSaveFiles
+    mainScreen.bottomPanel.children = {}
+    mainScreen.latestSaveOption = addMenuOption(0)
+    mainScreen.latestSaveOption:setVisible(false)
+    mainScreen.loadOption = addMenuOption(0)
+    mainScreen.loadOption:setVisible(hasSaveFiles)
+    mainScreen.tutorialOption = addMenuOption(nextGroupY)
+    mainScreen.survivalOption = addMenuOption(nextGroupY + MENU.OPTION_HEIGHT)
+    mainScreen.bottomPanel:setHeight(nextGroupY + MENU.OPTION_HEIGHT * 2)
+end
+
+Events.OnMainMenuEnter.Add(buildMainMenu)
 
 ISPostDeathUI = ISPanel:derive("ISPostDeathUI")
 ISPostDeathUI.instance = {}
@@ -507,6 +583,18 @@ end
 JoypadState = {
     getMainMenuJoypad = function() return TestUi.mainMenuJoypad end,
 }
+
+local deleteSaveOnDisk = deleteSave
+
+function deleteSave(folder)
+    for index, save in ipairs(TestUi.saves) do
+        if save.folder == folder then
+            table.remove(TestUi.saves, index)
+            break
+        end
+    end
+    deleteSaveOnDisk(folder)
+end
 
 -- A test fills TestUi.saves with { folder, gameMode, hasModList, isModActive }.
 function getFullSaveDirectoryTable()
@@ -617,7 +705,15 @@ function TestUi.hideDeathScreen()
     end
 end
 
-function TestUi.pickSaveOnLoadScreen(gameMode, saveName)
-    loadScreen.listbox:clear()
-    loadScreen.listbox:addItem(gameMode .. "/" .. saveName, { gameMode = gameMode, saveName = saveName })
+function TestUi.openLoadScreen()
+    loadScreen:setSaveGamesList()
+    loadScreen:setVisible(true)
+end
+
+function TestUi.pickSaveOnLoadScreen(folder)
+    for index, item in ipairs(loadScreen.listbox.items) do
+        if item.text == folder then
+            loadScreen.listbox.selected = index
+        end
+    end
 end

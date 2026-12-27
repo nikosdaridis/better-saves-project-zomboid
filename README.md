@@ -58,6 +58,10 @@ of your saves, and one button switches it on in all of them.
 **How much space do the backups take?** Each takes about a quarter of the save's size. For a save of 200 MB that is
 50 MB, or about 2.5 GB for 50 backups.
 
+**What happens to the backups of a game I delete?** They stay for 30 days after you delete it on the Load screen, so
+you can still bring it back. The Better Saves window shows the time left, and **Delete now** moves them to the Recycle
+Bin. To keep them for good, switch off **Delete backups of deleted games** in the options.
+
 **Where are they?** In `%USERPROFILE%\BetterSaves\backups`. The button **Open folder** shows them. To keep them on
 another disk, set `backupRootPath` in `%USERPROFILE%\BetterSaves\config.json`.
 

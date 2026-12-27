@@ -87,6 +87,7 @@ local function describeSettings()
     end
     return "Settings: a backup every " .. BetterSaves.describeSeconds(intervalSeconds) .. ", the newest " .. toWholeNumberText(newestCount)
         .. ", " .. describeDays(dayCount) .. (valueMap.saveGameBeforeBackup == FALSE_VALUE and ", without saving the game first" or "")
+        .. (valueMap.deleteBackupsOfDeletedGames == FALSE_VALUE and ", backups of deleted games kept" or "")
 end
 
 local function describeLastBackup(saveKey)

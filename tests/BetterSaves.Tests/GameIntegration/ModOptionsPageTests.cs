@@ -79,8 +79,18 @@ public sealed class ModOptionsPageTests : IDisposable
             """).String;
         string[][] items = [.. page.Split('\n').Select(static item => item.Split('|'))];
 
-        Assert.Equal(["slider", "slider", "slider", "tickbox", "tickbox"], items.Select(static item => item[0]));
+        Assert.Equal(["slider", "slider", "slider", "tickbox", "tickbox", "tickbox"], items.Select(static item => item[0]));
         Assert.All(items, static item => Assert.InRange(item[1].Length, 0, LONGEST_TOOLTIP_LENGTH));
+    }
+
+    [Fact]
+    public void TheTooltipNamesTheDaysAfterWhichTheHelperDeletesTheBackupsOfADeletedGame()
+    {
+        StartSaveWithOptionsScreen(new BetterSavesOptions());
+
+        string tooltip = _mod.Evaluate($"return PZAPI.ModOptions.Dict.BetterSaves.dict.{ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY}.tooltip").String;
+
+        Assert.StartsWith($"{new WatcherTimings().DeletedGameBackupLifetime.TotalDays} days after ", tooltip, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -110,7 +120,8 @@ public sealed class ModOptionsPageTests : IDisposable
             MaxBackupCount = 33,
             DailyBackupCount = 5,
             SaveGameBeforeBackup = false,
-            ShowInGameNotices = false
+            ShowInGameNotices = false,
+            DeleteBackupsOfDeletedGames = false
         });
 
         Assert.Equal(new SliderReading(70, 70, "70", INTERVAL_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY));
@@ -118,6 +129,7 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.Equal(new SliderReading(5, 5, "5", DAILY_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.DAILY_BACKUP_COUNT_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));
+        Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY));
 
         _mod.PressApply();
 

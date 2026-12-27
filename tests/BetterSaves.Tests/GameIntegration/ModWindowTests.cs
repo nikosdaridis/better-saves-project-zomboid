@@ -55,6 +55,7 @@ public sealed class ModWindowTests : IDisposable
     private const string LINK_BUTTON = "linkButton";
     private const string SWITCH_ON_BUTTON = "switchOnButton";
     private const string SAVE_PICKER = "savePicker";
+    private const string DELETE_BUTTON = "deleteButton";
     private const string DEATH_BUTTON_TITLE = "Go back to a backup";
     private const string YES = "YES";
     private const string NO = "NO";
@@ -81,6 +82,9 @@ public sealed class ModWindowTests : IDisposable
     private const int ACTIVITY_VISIBLE_MILLISECONDS = 20_000;
 
     private const string WINDOW = "BetterSavesWindow.instance";
+    private const string LOAD_SCREEN = "MainScreen.instance.loadScreen";
+    private const string MOD_QUESTION = "ISModalRichText";
+    private const string GAME_QUESTION = "ISModalDialog";
     private const string LIST = "list";
     private const string LIST_TYPE = "ISScrollingListBox";
     private const int FOUR_K_WIDTH = 3840;
@@ -95,7 +99,7 @@ public sealed class ModWindowTests : IDisposable
     private const string LONG_ANSWER_START = "The backup failed: ";
     private const int LONG_ANSWER_LENGTH = 500;
 
-    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, LINK_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+    private static readonly string[] WINDOW_CONTROLS = [SETUP_BUTTON, LINK_BUTTON, SWITCH_ON_BUTTON, SAVE_PICKER, DELETE_BUTTON, LIST, RESTORE_BUTTON, BACK_UP_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
 
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
@@ -595,10 +599,16 @@ public sealed class ModWindowTests : IDisposable
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
         UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
 
-        foreach (bool isInSave in new[] { true, false })
+        (bool isInSave, SaveAbsence? absence, string place)[] places =
+        [
+            (true, null, "in a save"),
+            (false, null, "in the main menu"),
+            (false, DeletedIn(new TimeSpan(28, 23, 0, 0)), "in the main menu with a deleted game")
+        ];
+
+        foreach ((bool isInSave, SaveAbsence? absence, string place) in places)
         {
-            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave);
-            string place = isInSave ? "in a save" : "in the main menu";
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave, absence: absence);
             Box window = ReadBox(mod, WINDOW);
             double margin = ReadBox(mod, $"{WINDOW}.{LIST}").X - window.X;
             Box insideMargins = new(window.X + margin, window.Y + margin, window.Width - margin * 2, window.Height - margin * 2);
@@ -610,6 +620,7 @@ public sealed class ModWindowTests : IDisposable
             Assert.All(shownControls, control => Assert.False(shownControls.Exists(other => !ReferenceEquals(other, control) && other.Overlaps(control)), $"{place}: the control at {control} runs into another one."));
 
             List<ElementText> texts = ReadDrawnTexts(mod);
+            Assert.Equal(absence is not null, texts.Exists(static text => text.Text == "Game deleted. Its backups will be deleted in 28 days 23 hours."));
             Assert.True(window.IsOnWholeDots, $"{place}: the window stands between dots, at {window}.");
             Assert.All(texts, text => Assert.True(text.Box.IsOnWholeDots, $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
 
@@ -1187,12 +1198,15 @@ public sealed class ModWindowTests : IDisposable
         AdvanceAndTickInMenu();
         DrawFrame();
 
-        // No save is picked on the Load screen yet.
-        Assert.False(_mod.Evaluate("return MainScreen.instance.loadScreen.betterSavesButton:isVisible()").Boolean);
-
-        _mod.Evaluate($"TestUi.pickSaveOnLoadScreen('{TestWorkspace.GAME_MODE}', '{OTHER_SAVE_NAME}')");
+        // Without a save, none is picked on the Load screen.
+        OpenLoadScreen();
         DrawFrame();
-        _mod.Evaluate("MainScreen.instance.loadScreen.betterSavesButton:forceClick()");
+        Assert.False(_mod.Evaluate($"return {LOAD_SCREEN}.betterSavesButton:isVisible()").Boolean);
+
+        OpenLoadScreen(_workspace.Identity, _otherIdentity);
+        PickOnLoadScreen(_otherIdentity);
+        DrawFrame();
+        _mod.Evaluate($"{LOAD_SCREEN}.betterSavesButton:forceClick()");
         string frame = DrawFrame();
 
         Assert.Equal([BackupFileName(minutesAgo: 1)], ReadWindowRows());
@@ -1200,7 +1214,7 @@ public sealed class ModWindowTests : IDisposable
         Assert.True(IsWindowControlVisible(SAVE_PICKER));
         Assert.False(IsWindowControlVisible(BACK_UP_BUTTON));
 
-        _mod.Evaluate($"BetterSavesWindow.instance.{SAVE_PICKER}:pick(2)");
+        PickSave(2);
         DrawFrame();
 
         Assert.Equal([BackupFileName(minutesAgo: 3), BackupFileName(minutesAgo: 6)], ReadWindowRows());
@@ -1216,6 +1230,305 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal(BackupFileName(minutesAgo: 3), _channel.TryReadCommand()?.BackupFileName);
         Assert.Equal(_workspace.Identity, _channel.TryReadCommand()?.Identity);
+    }
+
+    [Fact]
+    public void AGameDeletedOnTheLoadScreenIsNotedForTheHelperOnceTheGameHasDeletedIt()
+    {
+        List<string> deletedFolders = [];
+        _mod.OnDeleteSave = folder =>
+        {
+            Assert.Empty(_channel.TakeDeletedSaves());
+            deletedFolders.Add(folder);
+        };
+        _mod.EnterMainMenu();
+        // A second main menu must not make the mod note a game twice.
+        _mod.EnterMainMenu();
+        OpenLoadScreen(_otherIdentity, _workspace.Identity);
+        PickOnLoadScreen(_workspace.Identity);
+
+        AskToDeleteOnLoadScreen();
+        AnswerGame(NO);
+
+        Assert.Empty(deletedFolders);
+        Assert.Empty(_channel.TakeDeletedSaves());
+
+        AskToDeleteOnLoadScreen();
+        AnswerGame(YES);
+
+        Assert.Equal([ToFolder(_workspace.Identity)], deletedFolders);
+        Assert.Equal([_workspace.Identity], _channel.TakeDeletedSaves());
+
+        // With the last save the game leaves its Load screen.
+        AskToDeleteOnLoadScreen();
+        AnswerGame(YES);
+
+        Assert.Equal([_otherIdentity], _channel.TakeDeletedSaves());
+        Assert.False(_mod.Evaluate($"return {LOAD_SCREEN}:isVisible()").Boolean);
+    }
+
+    [Theory]
+    [InlineData(30, 0, 0, "in 30 days")]
+    [InlineData(23, 3, 10, "in 23 days 4 hours")]
+    [InlineData(22, 23, 10, "in 23 days")]
+    [InlineData(1, 0, 10, "in 1 day 1 hour")]
+    [InlineData(0, 4, 0, "in 4 hours")]
+    [InlineData(0, 0, 1, "in 1 hour")]
+    [InlineData(0, 0, 0, "soon")]
+    [InlineData(-1, 0, 0, "soon")]
+    public void TheWindowSaysHowLongTheBackupsOfADeletedGameStay(int days, int hours, int minutes, string expectedTime)
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(new TimeSpan(days, hours, minutes, 0)) });
+
+        Assert.True(IsDrawnAsWarning($"Game deleted. Its backups will be deleted {expectedTime}."));
+        Assert.Equal([$"{_saveKey}  (deleted)"], ReadSavePickerOptions());
+        Assert.True(IsWindowButtonUsable(DELETE_BUTTON));
+    }
+
+    [Fact]
+    public void TheTimeLeftGoesDownWhileTheWindowIsOpen()
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(TimeSpan.FromHours(2)) });
+        Assert.Contains("deleted in 2 hours.", DrawFrame(), StringComparison.Ordinal);
+
+        _nowUnixMilliseconds += MILLISECONDS_PER_MINUTE * 61;
+        Assert.Contains("deleted in 1 hour.", DrawFrame(), StringComparison.Ordinal);
+
+        _nowUnixMilliseconds += MILLISECONDS_PER_MINUTE * 60;
+        Assert.Contains("deleted soon.", DrawFrame(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(true, "deleted", "Game deleted. Its backups stay.")]
+    [InlineData(false, "gone", "This save is gone. Its backups stay.")]
+    public void BackupsOfAGoneGameThatStayHaveNoCountdownAndCanBeDeletedByHand(bool wasDeletedInGame, string expectedMark, string expectedLine)
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = new SaveAbsence(wasDeletedInGame, BackupsDeletedUtc: null) });
+
+        Assert.False(IsDrawnAsWarning(expectedLine));
+        Assert.Equal([$"{_saveKey}  ({expectedMark})"], ReadSavePickerOptions());
+        Assert.True(IsWindowButtonUsable(DELETE_BUTTON));
+    }
+
+    [Fact]
+    public void TheWindowOpensOnASaveThatIsThereAndMakesRoomOnlyForTheLineAboutADeletedOne()
+    {
+        string[] movedControls = [LIST, RESTORE_BUTTON, REPORT_BUTTON, WORKSHOP_BUTTON, FOLDER_BUTTON, CLOSE_BUTTON];
+        OpenWindowInMainMenu(
+            Listing(_otherIdentity, minutesAgo: 1, PlayerState.Alive, CHARACTER_NAME) with { Absence = DeletedIn(TimeSpan.FromDays(23)) },
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME));
+
+        Assert.Equal([BackupFileName(minutesAgo: 3)], ReadWindowRows());
+        Assert.False(IsWindowControlVisible(DELETE_BUTTON));
+        Box windowBefore = ReadBox(_mod, WINDOW);
+        List<Box> partsBefore = ReadPartsBelowTheLine();
+
+        PickSave(1);
+        DrawFrame();
+
+        Assert.Equal([BackupFileName(minutesAgo: 1)], ReadWindowRows());
+        Box deleteButton = ReadBox(_mod, $"{WINDOW}.{DELETE_BUTTON}");
+        double addedHeight = ReadBox(_mod, WINDOW).Height - windowBefore.Height;
+        Assert.True(addedHeight > deleteButton.Height);
+        Assert.Equal(partsBefore.ConvertAll(box => box with { Y = box.Y + addedHeight }), ReadPartsBelowTheLine());
+        Assert.InRange(deleteButton.Y, ReadBox(_mod, $"{WINDOW}.{SAVE_PICKER}").Bottom, ReadBox(_mod, $"{WINDOW}.{LIST}").Y - deleteButton.Height);
+
+        PickSave(2);
+        DrawFrame();
+
+        Assert.False(IsWindowControlVisible(DELETE_BUTTON));
+        Assert.Equal(windowBefore, ReadBox(_mod, WINDOW));
+        Assert.Equal(partsBefore, ReadPartsBelowTheLine());
+
+        List<Box> ReadPartsBelowTheLine() =>
+        [
+            .. movedControls.Select(control => ReadBox(_mod, $"{WINDOW}.{control}")),
+            .. ReadDrawnTexts(_mod).Where(static text => text.Text is "No picture" or CHARACTER_NAME).Select(static text => text.Box)
+        ];
+    }
+
+    [Fact]
+    public void DeleteNowAsksFirstAndThenLeavesTheWindowWithTheOtherSaves()
+    {
+        OpenWindowInMainMenu(
+            Listing(_otherIdentity, minutesAgo: 1) with { Absence = DeletedIn(TimeSpan.FromDays(23)) },
+            Listing(_otherIdentity, minutesAgo: 2),
+            Listing(_workspace.Identity, minutesAgo: 3));
+        PickSave(1);
+        DrawFrame();
+
+        ClickWindowButton(DELETE_BUTTON);
+
+        Assert.Equal("Delete all 2 backups of this game? They go to the Recycle Bin.", ReadConfirmationText());
+
+        AnswerConfirmation(NO);
+
+        Assert.Null(_channel.TryReadCommand());
+
+        ClickWindowButton(DELETE_BUTTON);
+        AnswerConfirmation(YES);
+        ModCommand? command = _channel.TryReadCommand();
+
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.DeleteBackups, command.Kind);
+        Assert.Equal(_otherIdentity, command.Identity);
+        Assert.Contains("Deleting the backups...", DrawFrame(), StringComparison.Ordinal);
+        Assert.False(IsWindowButtonUsable(DELETE_BUTTON));
+
+        WriteBackupList(revision: 6, Listing(_workspace.Identity, minutesAgo: 3));
+        Announce(backupListRevision: 6, commandId: command.CommandId, commandState: ModCommandState.Done);
+        AdvanceAndTickInMenu();
+        string frame = DrawFrame();
+
+        Assert.Contains("The backups are in the Recycle Bin.", frame, StringComparison.Ordinal);
+        Assert.Contains($"Better Saves: backups of {TestWorkspace.SAVE_NAME}", frame, StringComparison.Ordinal);
+        Assert.Equal([_saveKey], ReadSavePickerOptions());
+        Assert.Equal([BackupFileName(minutesAgo: 3)], ReadWindowRows());
+        Assert.False(IsWindowControlVisible(DELETE_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ANewQuestionTakesThePlaceOfTheOneThatIsStillOpen(bool isDeletionAskedLast)
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(TimeSpan.FromDays(23)) });
+        DrawFrame();
+
+        ClickWindowButton(isDeletionAskedLast ? RESTORE_BUTTON : DELETE_BUTTON);
+        ClickWindowButton(isDeletionAskedLast ? DELETE_BUTTON : RESTORE_BUTTON);
+        string? question = ReadConfirmationText();
+        AnswerConfirmation(YES);
+
+        Assert.StartsWith(isDeletionAskedLast ? "Delete the only backup of this game? It goes to the Recycle Bin." : "Go back to the backup from ", question, StringComparison.Ordinal);
+        Assert.Equal(isDeletionAskedLast ? ModCommandKind.DeleteBackups : ModCommandKind.Restore, _channel.TryReadCommand()?.Kind);
+        Assert.Null(ReadConfirmationText());
+    }
+
+    [Fact]
+    public void GoingBackToAGameThatIsGoneSaysThatItBringsTheGameBackAndThenTheLineGoes()
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(TimeSpan.FromDays(23)) });
+        DrawFrame();
+
+        ClickWindowButton(RESTORE_BUTTON);
+
+        Assert.Contains("This brings the game back.", ReadConfirmationText(), StringComparison.Ordinal);
+        Assert.DoesNotContain("kept as a backup", ReadConfirmationText(), StringComparison.Ordinal);
+
+        AnswerConfirmation(YES);
+        WriteBackupList(revision: 6, Listing(_workspace.Identity, minutesAgo: 3));
+        Announce(backupListRevision: 6, commandId: _channel.TryReadCommand()?.CommandId ?? 0, commandState: ModCommandState.Done);
+        AdvanceAndTickInMenu();
+
+        Assert.DoesNotContain("Game deleted", DrawFrame(), StringComparison.Ordinal);
+        Assert.Equal([_saveKey], ReadSavePickerOptions());
+        Assert.False(IsWindowControlVisible(DELETE_BUTTON));
+    }
+
+    [Fact]
+    public void InsideASaveNoLineSaysThatItIsGone()
+    {
+        // The list is from before the save was brought back.
+        _mod.StartGame();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(TimeSpan.FromDays(23)) });
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        Assert.DoesNotContain("Game deleted", DrawFrame(), StringComparison.Ordinal);
+        Assert.False(IsWindowControlVisible(DELETE_BUTTON));
+    }
+
+    [Fact]
+    public void DeleteNowWaitsForAHelperThatRuns()
+    {
+        OpenWindowInMainMenu(Listing(_workspace.Identity, minutesAgo: 3) with { Absence = DeletedIn(TimeSpan.FromDays(23)) });
+        AdvanceAndTickInMenu(HEARTBEAT_LIFETIME_MILLISECONDS);
+        DrawFrame();
+
+        Assert.True(IsWindowControlVisible(DELETE_BUTTON));
+        Assert.False(IsWindowButtonUsable(DELETE_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGameThatIsBroughtBackIsOnTheMenuAgain(bool wasThereWhenTheMenuWasBuilt)
+    {
+        if (wasThereWhenTheMenuWasBuilt)
+        {
+            SetSavesOfGame(_workspace.Identity);
+        }
+        _mod.EnterMainMenu();
+        if (wasThereWhenTheMenuWasBuilt)
+        {
+            _mod.Evaluate("TestUi.openLoadScreen()");
+            AskToDeleteOnLoadScreen();
+            AnswerGame(YES);
+        }
+        BringBack(_workspace.Identity, ModCommandState.Failed);
+        Assert.True(_mod.DeleteBackups(_saveKey).WasAsked);
+        AnswerCommand(ModCommandState.Done);
+        Assert.False(IsLoadOnTheMenu());
+
+        SetSavesOfGame(_workspace.Identity);
+        BringBack(_workspace.Identity);
+
+        Assert.True(IsLoadOnTheMenu());
+        string menuAfterwards = DescribeMenu();
+        _mod.EnterMainMenu();
+        Assert.Equal(DescribeMenu(), menuAfterwards);
+    }
+
+    [Fact]
+    public void AGameThatIsBroughtBackIsListedOnTheOpenLoadScreenAndThePickStays()
+    {
+        _mod.EnterMainMenu();
+        OpenLoadScreen(new SaveIdentity("Survivor", "WestPoint"), _otherIdentity);
+        PickOnLoadScreen(_otherIdentity);
+
+        SetSavesOfGame(_workspace.Identity, new SaveIdentity("Survivor", "WestPoint"), _otherIdentity);
+        BringBack(_workspace.Identity);
+
+        Assert.Equal([ToFolder(_workspace.Identity), @"Survivor\WestPoint", ToFolder(_otherIdentity)], ReadLoadScreenFolders());
+        Assert.Equal(ToFolder(_otherIdentity), ReadPickedFolder());
+
+        // Filling the list reads every save, so it happens once and not in every frame.
+        SetSavesOfGame(_otherIdentity);
+        AdvanceAndTickInMenu();
+
+        Assert.Equal(3, ReadLoadScreenFolders().Count);
+    }
+
+    [Fact]
+    public void WhileTheSettingsOfASaveAreOpenTheLoadScreenIsLeftAlone()
+    {
+        _mod.EnterMainMenu();
+        OpenLoadScreen(_otherIdentity);
+        _mod.Evaluate($"{LOAD_SCREEN}.listbox:setVisible(false)");
+
+        SetSavesOfGame(_workspace.Identity, _otherIdentity);
+        BringBack(_workspace.Identity);
+
+        Assert.Equal([ToFolder(_otherIdentity)], ReadLoadScreenFolders());
+    }
+
+    [Fact]
+    public void WhileTheGameAsksWhetherToDeleteASaveItsLoadScreenIsLeftAlone()
+    {
+        _mod.EnterMainMenu();
+        OpenLoadScreen(_otherIdentity);
+        AskToDeleteOnLoadScreen();
+
+        SetSavesOfGame(_workspace.Identity, _otherIdentity);
+        BringBack(_workspace.Identity);
+
+        Assert.Equal([ToFolder(_otherIdentity)], ReadLoadScreenFolders());
+
+        AnswerGame(YES);
+
+        Assert.Equal([_otherIdentity], _channel.TakeDeletedSaves());
     }
 
     [Fact]
@@ -1301,6 +1614,7 @@ public sealed class ModWindowTests : IDisposable
             MainScreen.instance.termsOfService = nil
             MainScreen.instance.modListDetail = nil
             MainScreen.instance.loadScreen.deleteButton = nil
+            LoadGameScreen = nil
             """);
 
         _mod.EnterMainMenu();
@@ -1325,6 +1639,96 @@ public sealed class ModWindowTests : IDisposable
         Announce(backupListRevision: 5);
         AdvanceAndTick();
     }
+
+    private void OpenWindowInMainMenu(params BackupListing[] listings)
+    {
+        _mod.EnterMainMenu();
+        WriteBackupList(revision: 5, listings);
+        Announce(backupListRevision: 5);
+        AdvanceAndTickInMenu();
+        ClickMenuScreenButton();
+        DrawFrame();
+    }
+
+    /// <summary>
+    /// Counts from the next look of the mod at the list, which is when the window opens.
+    /// </summary>
+    private SaveAbsence DeletedIn(TimeSpan timeLeft) =>
+        new(WasDeletedInGame: true, DateTimeOffset.FromUnixTimeMilliseconds(_nowUnixMilliseconds + POLL_STEP_MILLISECONDS) + timeLeft);
+
+    /// <summary>
+    /// Fails when the text is not drawn exactly once.
+    /// </summary>
+    private bool IsDrawnAsWarning(string text) => _mod.Evaluate(
+        $$"""
+        local warnings = {}
+        for _, drawing in ipairs(TestUi.drawings) do
+            if drawing.text == "{{text}}" then
+                warnings[#warnings + 1] = drawing.red == 1 and drawing.green == 0.6 and drawing.blue == 0.3
+            end
+        end
+        assert(#warnings == 1, "drawn " .. #warnings .. " times")
+        return warnings[1]
+        """).Boolean;
+
+    private void PickSave(int optionNumber) => _mod.Evaluate($"{WINDOW}.{SAVE_PICKER}:pick({optionNumber})");
+
+    private List<string> ReadSavePickerOptions() => ReadLines($"{WINDOW}.{SAVE_PICKER}.options", "text");
+
+    /// <summary>
+    /// As the game names a save in its own list.
+    /// </summary>
+    private static string ToFolder(SaveIdentity identity) => $@"{identity.GameMode}\{identity.SaveName}";
+
+    private void SetSavesOfGame(params SaveIdentity[] identities)
+    {
+        IEnumerable<string> saves = identities.Select(static identity => $$"""{ folder = [[{{ToFolder(identity)}}]], gameMode = "{{identity.GameMode}}", hasModList = true, isModActive = true }""");
+        _mod.Evaluate($$"""TestUi.saves = { {{string.Join(", ", saves)}} }""");
+    }
+
+    private void OpenLoadScreen(params SaveIdentity[] identities)
+    {
+        SetSavesOfGame(identities);
+        _mod.Evaluate("TestUi.openLoadScreen()");
+    }
+
+    private void PickOnLoadScreen(SaveIdentity identity) => _mod.Evaluate($"TestUi.pickSaveOnLoadScreen([[{ToFolder(identity)}]])");
+
+    private void AskToDeleteOnLoadScreen() => _mod.Evaluate($"{LOAD_SCREEN}.deleteButton:forceClick()");
+
+    private void AnswerGame(string buttonName) => _mod.Evaluate($"TestUi.findOpen('{GAME_QUESTION}'):answer('{buttonName}')");
+
+    private List<string> ReadLoadScreenFolders() => ReadLines($"{LOAD_SCREEN}.listbox.items", "text");
+
+    private string ReadPickedFolder() => _mod.Evaluate($"return {LOAD_SCREEN}.listbox.items[{LOAD_SCREEN}.listbox.selected].text").String;
+
+    private bool IsLoadOnTheMenu() => _mod.Evaluate("return MainScreen.instance.loadOption:isVisible()").Boolean;
+
+    private string DescribeMenu() => string.Join(' ', [.. ReadLines("MainScreen.instance.bottomPanel.children", "y"), _mod.Evaluate("return MainScreen.instance.bottomPanel.height").Number]);
+
+    private void BringBack(SaveIdentity identity, ModCommandState answer = ModCommandState.Done)
+    {
+        Assert.True(_mod.Restore(identity.ToString(), BackupFileName(minutesAgo: 3)).WasAsked);
+        AnswerCommand(answer);
+    }
+
+    private void AnswerCommand(ModCommandState commandState)
+    {
+        Announce(commandId: _channel.TryReadCommand()?.CommandId ?? 0, commandState: commandState);
+        AdvanceAndTickInMenu();
+    }
+
+    private List<string> ReadLines(string list, string fieldName) =>
+    [
+        .. _mod.Evaluate(
+            $$"""
+            local lines = {}
+            for index, item in ipairs({{list}}) do
+                lines[index] = tostring(item.{{fieldName}})
+            end
+            return table.concat(lines, "\n")
+            """).String.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+    ];
 
     private string DrawFrame() => _mod.Evaluate("return TestUi.drawFrame()").String;
 
@@ -1378,9 +1782,9 @@ public sealed class ModWindowTests : IDisposable
     private bool IsWindowOpen() => _mod.Evaluate("return BetterSavesWindow.instance ~= nil").Boolean;
 
     private string? ReadConfirmationText() =>
-        _mod.Evaluate("local dialog = TestUi.findOpen('ISModalRichText') return dialog and dialog.text or nil") is { Type: MoonSharp.Interpreter.DataType.String } text ? text.String : null;
+        _mod.Evaluate($"local dialog = TestUi.findOpen('{MOD_QUESTION}') return dialog and dialog.text or nil") is { Type: MoonSharp.Interpreter.DataType.String } text ? text.String : null;
 
-    private void AnswerConfirmation(string buttonName) => _mod.Evaluate($"TestUi.findOpen('ISModalRichText'):answer('{buttonName}')");
+    private void AnswerConfirmation(string buttonName) => _mod.Evaluate($"TestUi.findOpen('{MOD_QUESTION}'):answer('{buttonName}')");
 
     private void ReleaseModWithHelper(string helperVersion) => _mod.ModDirectoryPath = WriteReleasedMod(helperVersion);
 
@@ -1496,7 +1900,8 @@ public sealed class ModWindowTests : IDisposable
         bool isInSave,
         string? workshopId = null,
         string watcherVersion = REQUIRED_WATCHER_VERSION,
-        string? releasedHelperVersion = null)
+        string? releasedHelperVersion = null,
+        SaveAbsence? absence = null)
     {
         ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
         if (workshopId is not null)
@@ -1509,7 +1914,7 @@ public sealed class ModWindowTests : IDisposable
         }
         WriteBackupList(
             revision: 5,
-            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, LONG_CHARACTER_NAME, "1993-09-28 23:59"),
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, LONG_CHARACTER_NAME, "1993-09-28 23:59") with { Absence = absence },
             Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40"),
             Listing(_workspace.Identity, minutesAgo: 600, PlayerState.Dead, CHARACTER_NAME),
             Listing(_workspace.Identity, minutesAgo: 9_000));

@@ -282,6 +282,8 @@ internal sealed class ModScriptHost
 
     public List<string> LoadedSaves { get; } = [];
 
+    public Action<string>? OnDeleteSave { get; set; }
+
     public List<string> LoadedPicturePaths { get; } = [];
 
     public string? LastDrawnText { get; private set; }
@@ -397,6 +399,10 @@ internal sealed class ModScriptHost
 
     public ModCommandOutcome OpenBackupFolder(string saveKey, string backupFileName) =>
         ToOutcome(CallMod("openBackupFolder", DynValue.NewString(saveKey), DynValue.NewString(backupFileName)));
+
+    public ModCommandOutcome DeleteBackups(string saveKey) => ToOutcome(CallMod("deleteBackups", DynValue.NewString(saveKey)));
+
+    public void NoteDeletedSave(string saveKey) => CallMod("noteDeletedSave", DynValue.NewString(saveKey));
 
     public void Tick()
     {
@@ -610,6 +616,12 @@ internal sealed class ModScriptHost
         {
             SaveGameCallCount++;
             OnSaveGame?.Invoke();
+            return DynValue.Nil;
+        }));
+
+        globals.Set("deleteSave", DynValue.NewCallback((_, arguments) =>
+        {
+            OnDeleteSave?.Invoke(arguments[0].String);
             return DynValue.Nil;
         }));
 

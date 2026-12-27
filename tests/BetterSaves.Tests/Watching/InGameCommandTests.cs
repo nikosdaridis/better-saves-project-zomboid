@@ -345,6 +345,63 @@ public sealed class InGameCommandTests
         Assert.Equal(0, game.Mod.ExitToMenuCallCount);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AGameDeletedOnTheLoadScreenCanBeBroughtBackAndItsBackupsCanBeDeleted(bool hasModStorage)
+    {
+        const string CLICK_YES = "TestUi.findOpen('ISModalRichText'):answer('YES')";
+        const string DELETE_ON_LOAD_SCREEN = "TestUi.openLoadScreen() MainScreen.instance.loadScreen.deleteButton:forceClick() TestUi.findOpen('ISModalDialog'):answer('YES')";
+        const string COUNTDOWN = "Game deleted. Its backups will be deleted in 30 days.";
+
+        using TestWorkspace workspace = CreateWorkspaceWithARunningGame();
+        string listSave = $$"""TestUi.saves = { { folder = [[{{workspace.Identity.GameMode}}\{{workspace.Identity.SaveName}}]], gameMode = "{{workspace.Identity.GameMode}}", hasModList = true, isModActive = true } }""";
+        ModScriptHost mod = new(
+            Path.Combine(workspace.Paths.ZomboidUserPath, SimulatedGame.LUA_DIRECTORY_NAME),
+            static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            hasUserInterface: true,
+            hasModStorage: hasModStorage)
+        {
+            OnDeleteSave = _ => Directory.Delete(workspace.SaveDirectoryPath, recursive: true)
+        };
+        mod.Evaluate(listSave);
+        mod.EnterMainMenu();
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST);
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        Dictionary<string, byte[]> backedUpContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        mod.Evaluate("MainScreen.instance.betterSavesButton:forceClick()");
+        WaitForWindow("just now");
+
+        mod.Evaluate(DELETE_ON_LOAD_SCREEN);
+        WaitForWindow(COUNTDOWN);
+        Assert.False(Directory.Exists(workspace.SaveDirectoryPath));
+
+        mod.Evaluate(listSave);
+        mod.Evaluate($"BetterSavesWindow.instance.restoreButton:forceClick() {CLICK_YES}");
+        Assert.DoesNotContain("Game deleted", WaitForWindow("The backup is in place."), StringComparison.Ordinal);
+        AssertSameTree(backedUpContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
+
+        mod.Evaluate(DELETE_ON_LOAD_SCREEN);
+        WaitForWindow(COUNTDOWN);
+        List<string> backupFilePaths = workspace.Repository.ListBackups(workspace.Identity).ConvertAll(static listedBackup => listedBackup.FilePath);
+        mod.Evaluate($"BetterSavesWindow.instance.deleteButton:forceClick() {CLICK_YES}");
+        Assert.Contains("No backups yet", WaitForWindow("The backups are in the Recycle Bin."), StringComparison.Ordinal);
+
+        Assert.Contains(backup.FilePath, backupFilePaths);
+        Assert.Equal(backupFilePaths, watcher.RecycleBin.TakenPaths);
+        Assert.False(Directory.Exists(workspace.Paths.GetBackupDirectoryPath(workspace.Identity)));
+        Assert.Empty(mod.ReportedProblems);
+
+        string WaitForWindow(string expectedText) => Waiting.For(
+            () =>
+            {
+                mod.FrontEndTick();
+                string frame = mod.Evaluate("return TestUi.drawFrame()").String;
+                return frame.Contains(expectedText, StringComparison.Ordinal) ? frame : null;
+            },
+            $"The window never said \"{expectedText}\". The watcher's log:{Environment.NewLine}{watcher.Log}");
+    }
+
     private static TestWorkspace CreateWorkspaceWithARunningGame()
     {
         TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = GameStandIn.GetProcessName() });

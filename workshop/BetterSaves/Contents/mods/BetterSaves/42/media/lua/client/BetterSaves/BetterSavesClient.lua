@@ -12,6 +12,7 @@ local BACKUPS_FILE_NAME = "BetterSaves/backups.txt"
 local MOD_FILE_NAME = "BetterSaves/mod.txt"
 local SETTINGS_FILE_NAME = "BetterSaves/settings.txt"
 local COMMAND_FILE_NAME = "BetterSaves/command.txt"
+local DELETED_SAVES_FILE_NAME = "BetterSaves/deleted.txt"
 local TERMINATOR_KEY = "end"
 local TERMINATOR_VALUE = "1"
 
@@ -141,7 +142,7 @@ local SETTINGS_NOT_TAKEN_TEXT = "Better Saves has NOT taken the new settings. Th
 -- A script may hold two hundred names of its own and a function may reach sixty of them, so what belongs
 -- together is kept in one table.
 
-local COMMAND = { BACKUP_NOW = "backup-now", RESTORE = "restore", OPEN_FOLDER = "open-folder" }
+local COMMAND = { BACKUP_NOW = "backup-now", RESTORE = "restore", OPEN_FOLDER = "open-folder", DELETE_BACKUPS = "delete-backups" }
 
 local COMMAND_STATE = { WORKING = "working", READY = "ready", DONE = "done", FAILED = "failed" }
 
@@ -163,6 +164,9 @@ local TEXT = {
     RESTORE_NOTICE = "Better Saves: you are playing the backup you went back to.",
     FOLDER_SENT = "Asking Better Saves to open the folder...",
     FOLDER_DONE = "Opened in File Explorer",
+    DELETE_SENT = "Deleting the backups...",
+    DELETE_DONE = "The backups are in the Recycle Bin.",
+    DELETE_CUT_OFF = "Better Saves stopped before it had finished.",
     BACKING_UP = "Backing up...",
     BACKED_UP = "Backed up",
     NOT_ANSWERING = "Better Saves is not answering. Nothing was changed.",
@@ -184,6 +188,7 @@ local COMMAND_LINE_MAP = {
     [COMMAND.BACKUP_NOW] = { sent = TEXT.BACKUP_SENT, working = TEXT.BACKUP_WORKING, done = TEXT.BACKUP_DONE },
     [COMMAND.RESTORE] = { sent = TEXT.RESTORE_SENT, working = TEXT.RESTORE_WORKING, done = TEXT.RESTORE_DONE },
     [COMMAND.OPEN_FOLDER] = { sent = TEXT.FOLDER_SENT, working = TEXT.FOLDER_SENT, done = TEXT.FOLDER_DONE },
+    [COMMAND.DELETE_BACKUPS] = { sent = TEXT.DELETE_SENT, working = TEXT.DELETE_SENT, done = TEXT.DELETE_DONE, cutOff = TEXT.DELETE_CUT_OFF },
 }
 
 local MOD_OPTIONS_ID = "BetterSaves"
@@ -216,6 +221,11 @@ local SETTING_DEFINITIONS = {
         key = "showNotices", kind = SETTING_KIND_FLAG, fallback = true,
         label = "Show Spiffo while a backup is made",
         tooltip = "Warnings always show.",
+    },
+    {
+        key = "deleteBackupsOfDeletedGames", kind = SETTING_KIND_FLAG, fallback = true,
+        label = "Delete backups of deleted games",
+        tooltip = "30 days after you delete the game on the Load screen.",
     },
 }
 
@@ -1118,7 +1128,12 @@ local function readBackupList()
             local mapKey = string.lower(saveKey)
             local save = saveMap[mapKey]
             if not save then
-                save = { key = saveKey, backups = {} }
+                save = {
+                    key = saveKey,
+                    backups = {},
+                    absence = valueMap[prefix .. "saveState"],
+                    backupsDeletedUnixMs = readNumber(valueMap, prefix .. "backupsDeletedUnixMs") or 0,
+                }
                 saveMap[mapKey] = save
                 saves[#saves + 1] = save
             end
@@ -1158,11 +1173,15 @@ local function followBackupList(valueMap)
     end
 end
 
+local function findSave(saveKey)
+    return saveKey and state.backupList.saveMap[string.lower(saveKey)] or nil
+end
+
 local function findBackups(saveKey)
     if not saveKey then
         return {}
     end
-    local save = state.backupList.saveMap[string.lower(saveKey)]
+    local save = findSave(saveKey)
     if save then
         return save.backups
     end
@@ -1348,13 +1367,17 @@ local function tellOutcome(outcome)
     end
 end
 
+local function isBackupOrRestore(command)
+    return command.kind == COMMAND.BACKUP_NOW or command.kind == COMMAND.RESTORE
+end
+
 local function finishCommand(stage, text)
     local command = state.command
     command.isHandled = true
     writeCommandFile()
     showStage(command.kind, stage, text)
 
-    if command.kind ~= COMMAND.OPEN_FOLDER then
+    if isBackupOrRestore(command) then
         tellOutcome({
             hasWorked = stage == STAGE.DONE,
             unixMs = getTimestampMs(),
@@ -1499,7 +1522,7 @@ local function followCommand(nowMs)
     elseif commandState == COMMAND_STATE.FAILED then
         finishCommand(STAGE.FAILED, answer.commandText ~= "" and answer.commandText or TEXT.COMMAND_FAILED)
     elseif readWatcherSilenceMs(nowMs) > COMMAND_WAIT.SILENCE_MS then
-        finishCommand(STAGE.FAILED, TEXT.STOPPED_WORKING)
+        finishCommand(STAGE.FAILED, readCommandLines(command.kind).cutOff or TEXT.STOPPED_WORKING)
     elseif commandState == COMMAND_STATE.READY then
         followReadyRestore(command, nowMs)
     elseif commandState == COMMAND_STATE.WORKING then
@@ -1927,6 +1950,7 @@ BetterSaves.VERSION = MOD_VERSION
 BetterSaves.REQUIRED_WATCHER_VERSION = REQUIRED_WATCHER_VERSION
 BetterSaves.HEALTH = HEALTH
 BetterSaves.STAGE = STAGE
+BetterSaves.COMMAND = COMMAND
 
 BetterSaves.runGuarded = runGuarded
 BetterSaves.tryGet = tryGet
@@ -1962,9 +1986,15 @@ function BetterSaves.getCharacter()
     return characterName, readPlayerState(player) == PLAYER_STATE_DEAD
 end
 
--- Returns a list of { key, backups } for every save that has backups.
+-- Returns a list of { key, backups, absence, backupsDeletedUnixMs } for every save that has backups, with absence nil for a
+-- save that is there and 0 for backups that stay.
 function BetterSaves.getSaves()
     return state.backupList.saves
+end
+
+-- Returns what getSaves lists for exactly this save, or nil.
+function BetterSaves.getSave(saveKey)
+    return findSave(saveKey)
 end
 
 -- Returns the backups of a save, newest first, or an empty list.
@@ -2013,7 +2043,7 @@ end
 
 -- Returns whether a backup or a restore is under way, whoever asked for it.
 function BetterSaves.isWorking()
-    local isCommandUnderWay = isBusy() and state.command.kind ~= COMMAND.OPEN_FOLDER
+    local isCommandUnderWay = isBusy() and isBackupOrRestore(state.command)
     return isCommandUnderWay or state.watcherAnswer.isBusy
 end
 
@@ -2058,6 +2088,24 @@ end
 
 function BetterSaves.openBackupFolder(saveKey, backupFile)
     return sendCommand(COMMAND.OPEN_FOLDER, saveKey, backupFile, false)
+end
+
+-- The helper refuses this for a save that is still there.
+function BetterSaves.deleteBackups(saveKey)
+    return sendCommand(COMMAND.DELETE_BACKUPS, saveKey, "", false)
+end
+
+-- Several can be waiting, since the helper reads and empties the file only while it runs.
+function BetterSaves.noteDeletedSave(saveKey)
+    local valueMap = readValues(DELETED_SAVES_FILE_NAME) or {}
+    local lines = {}
+    local key = "1.save"
+    while valueMap[key] do
+        lines[#lines + 1] = key .. "=" .. valueMap[key]
+        key = toWholeNumberText(#lines + 1) .. ".save"
+    end
+    lines[#lines + 1] = key .. "=" .. toSingleLine(saveKey)
+    BetterSaves.writeValues(DELETED_SAVES_FILE_NAME, lines)
 end
 
 state.loadedAtMs = getTimestampMs()

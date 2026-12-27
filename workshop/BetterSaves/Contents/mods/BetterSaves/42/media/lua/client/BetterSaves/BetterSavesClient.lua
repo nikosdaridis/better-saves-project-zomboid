@@ -54,7 +54,11 @@ local ACTIVITY_VISIBLE_MS = 20000
 
 local FULL_SAVE = {
     PAUSE_SETTLE_MS = 2000,
+    -- Earlier a new survivor is still fading in, and a tree in front still hides them.
+    FIRST_PICTURE_DELAY_MS = 1000,
 }
+
+local SAVE_PICTURE_PATH = "%s/Saves/%s/thumb.png"
 
 local LIVE_SAVE = {
     FRAME_WATCH_AFTER_MS = 2500,
@@ -246,6 +250,7 @@ local state = {
     pausedSinceMs = 0,
     isGamePaused = false,
     isFullSaveWelcome = false,
+    firstPicture = nil,
     isSavingOnRequest = false,
     liveSave = nil,
     lastLiveSave = nil,
@@ -1036,7 +1041,7 @@ end
 
 local function handleRequest(valueMap, nowMs)
     -- A new request waits until the live save under way has answered the one before.
-    if state.liveSave then
+    if state.liveSave or state.firstPicture then
         return
     end
 
@@ -1616,9 +1621,37 @@ local function followFullSaveMoment(nowMs)
     end
 end
 
+-- The game makes the picture of a save only in its full save, so a new game has none yet.
+local function isPictureMissing()
+    local saveKey = readLoadedSaveKey()
+    return saveKey ~= nil and not fileExists(string.format(SAVE_PICTURE_PATH, getMyDocumentFolder(), saveKey))
+end
+
+local function planFirstPicture(nowMs)
+    local isWatcherHeard = nowMs - state.lastHeartbeatMs <= HEARTBEAT_MAXIMUM_AGE_MS
+    local isNeeded = isWatcherHeard and tryGet(isPictureMissing, false)
+    state.firstPicture = isNeeded and { firstFrameMs = nil } or nil
+end
+
+local function advanceFirstPicture(nowMs)
+    local firstPicture = state.firstPicture
+    if not state.isActive or not firstPicture then
+        return
+    end
+    firstPicture.firstFrameMs = firstPicture.firstFrameMs or nowMs
+    -- A clock set back must not hold back the picture until the old time comes round again.
+    if math.abs(nowMs - firstPicture.firstFrameMs) < FULL_SAVE.FIRST_PICTURE_DELAY_MS then
+        return
+    end
+    state.firstPicture = nil
+    performFullSave()
+    writeReport()
+end
+
 local function onTick()
     local nowMs = getTimestampMs()
     noteFrame(nowMs)
+    advanceFirstPicture(nowMs)
 
     -- Runs before the polling, so the frame that took a request does not also write the first part.
     advanceLiveSave()
@@ -1678,6 +1711,7 @@ local function onGameStart()
     state.lastHeartbeatMs = valueMap and (readNumber(valueMap, "heartbeatUnixMs") or 0) or 0
     state.shownNoticeId = valueMap and (readNumber(valueMap, "noticeId") or 0) or 0
     state.lastSeenRequestId = 0
+    planFirstPicture(nowMs)
 
     writeReport()
 

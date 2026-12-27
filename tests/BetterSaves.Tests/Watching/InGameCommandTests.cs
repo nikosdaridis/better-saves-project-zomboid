@@ -57,6 +57,36 @@ public sealed class InGameCommandTests
     }
 
     [Fact]
+    public void TheFirstBackupOfANewGameHasItsPicture()
+    {
+        byte[] gamePicture = [0x89, 0x50, 0x4E, 0x47, 7, 7];
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = GameStandIn.GetProcessName() });
+        Directory.Delete(workspace.SaveDirectoryPath);
+        using SimulatedGame game = new(workspace);
+        game.EnterMainMenu();
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST with { ModStartTimeout = LONG_ANSWER_WAIT });
+        Waiting.Until(() => game.Mod.GetHealth() == PROTECTED_HEALTH, $"The mod never saw the watcher in the main menu. The watcher's log:{Environment.NewLine}{watcher.Log}");
+        game.StopFrames();
+        game.Mod.OnSaveGame = () =>
+        {
+            workspace.WriteSaveFile(BackupVerifier.SAVE_PICTURE_ENTRY_NAME, gamePicture);
+            WriteFullSave(workspace);
+        };
+        workspace.WriteSampleSave();
+        File.Delete(Path.Combine(workspace.SaveDirectoryPath, BackupVerifier.SAVE_PICTURE_ENTRY_NAME));
+        game.Start();
+
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[^1];
+
+        using ZipArchive archive = ZipFile.OpenRead(firstBackup.FilePath);
+        ZipArchiveEntry? picture = archive.GetEntry(BackupVerifier.SAVE_PICTURE_ENTRY_NAME);
+        Assert.NotNull(picture);
+        Assert.Equal(gamePicture.Length, picture.Length);
+        Assert.Equal(SaveCompleteness.FullSave, firstBackup.Completeness);
+    }
+
+    [Fact]
     public void BackUpNowInTheGameMakesABackupAndTheListGrows()
     {
         using TestWorkspace workspace = CreateWorkspaceWithARunningGame();

@@ -2,6 +2,7 @@ using System.Text;
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
+using BetterSaves.Storage;
 
 namespace BetterSaves.Tests.GameIntegration;
 
@@ -64,6 +65,8 @@ public sealed class ModScriptTests : IDisposable
 
     private const int PAUSE_SETTLE_MILLISECONDS = 2_000;
 
+    private const int FIRST_PICTURE_DELAY_MILLISECONDS = 1_000;
+
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
     private readonly ModScriptHost _mod;
@@ -73,6 +76,7 @@ public sealed class ModScriptTests : IDisposable
     {
         _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
         _mod = new ModScriptHost(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _nowUnixMilliseconds);
+        _workspace.WriteSaveFile(BackupVerifier.SAVE_PICTURE_ENTRY_NAME, [1]);
     }
 
     public void Dispose() => _workspace.Dispose();
@@ -655,6 +659,85 @@ public sealed class ModScriptTests : IDisposable
     }
 
     [Fact]
+    public void ANewGameIsSavedInFullOnceItsSurvivorIsDrawnSoThatItHasAPicture()
+    {
+        const int SAVE_DURATION_MILLISECONDS = 900;
+        const int SLOW_START_MILLISECONDS = 5_000;
+
+        _mod.OnSaveGame = () => _nowUnixMilliseconds += SAVE_DURATION_MILLISECONDS;
+        Announce();
+        StartNewGame();
+        _nowUnixMilliseconds += SLOW_START_MILLISECONDS;
+        TickFrame();
+        TickFramesFor(FIRST_PICTURE_DELAY_MILLISECONDS - FRAME_MILLISECONDS);
+
+        Assert.Equal(0, _mod.SaveGameCallCount);
+
+        TickFrame();
+        ModReport report = ReadReport();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Equal(_nowUnixMilliseconds, report.LastFullSaveUnixMilliseconds);
+        Assert.Equal(SAVE_DURATION_MILLISECONDS, report.Game.FullSaveDurationMilliseconds);
+
+        Play(REPORT_STEP_MILLISECONDS);
+        TickUntilTheFirstPicture();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void AClockSetBackDoesNotKeepANewGameFromItsPicture()
+    {
+        const int ONE_HOUR_MILLISECONDS = 3_600_000;
+
+        Announce();
+        StartNewGame();
+        TickFrame();
+        _nowUnixMilliseconds -= ONE_HOUR_MILLISECONDS;
+        TickFrame();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void AGameThatHasAPictureIsNotSavedWhenItStarts()
+    {
+        Announce();
+        _mod.StartGame();
+        TickUntilTheFirstPicture();
+
+        Assert.Equal(0, _mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void ANewGameIsNotSavedWhenItStartsWithoutARunningWatcher()
+    {
+        StartNewGame();
+        TickUntilTheFirstPicture();
+
+        Assert.Equal(0, _mod.SaveGameCallCount);
+    }
+
+    [Fact]
+    public void ARequestThatIsWaitingWhenANewGameStartsIsTakenAfterItsFirstPicture()
+    {
+        Announce(requestId: 77);
+        StartNewGame();
+        TickUntilTheFirstPicture();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Empty(_mod.SavedLiveSaveParts);
+        Assert.Equal(0, ReadReport().LastRequestId);
+
+        AdvanceAndAnswerWithLiveSave();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Equal(77, ReadReport().LastRequestId);
+        Assert.Equal(SaveReply.SavedLive, ReadReport().LastRequestReply);
+    }
+
+    [Fact]
     public void ARequestTheWatcherGaveUpOnIsIgnored()
     {
         _mod.StartGame();
@@ -1116,6 +1199,18 @@ public sealed class ModScriptTests : IDisposable
         Assert.NotNull(command);
         Announce(commandId: command.CommandId, commandState: ModCommandState.Done);
         AdvanceAndTick();
+    }
+
+    private void StartNewGame()
+    {
+        File.Delete(Path.Combine(_workspace.SaveDirectoryPath, BackupVerifier.SAVE_PICTURE_ENTRY_NAME));
+        _mod.StartGame();
+    }
+
+    private void TickUntilTheFirstPicture()
+    {
+        TickFrame();
+        TickFramesFor(FIRST_PICTURE_DELAY_MILLISECONDS);
     }
 
     private void AdvanceAndTick(int milliseconds = POLL_STEP_MILLISECONDS)

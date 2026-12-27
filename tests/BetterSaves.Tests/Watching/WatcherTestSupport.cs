@@ -21,6 +21,7 @@ internal static class WatcherTestTimings
         ClosedSaveQuiet = TimeSpan.FromMilliseconds(150),
         SaveAnswerTimeout = TimeSpan.FromSeconds(2),
         LiveSaveProofTimeout = TimeSpan.FromSeconds(1),
+        ModStartTimeout = TimeSpan.Zero,
         MinimumBackupSpacing = TimeSpan.Zero,
         ActiveTick = TimeSpan.FromMilliseconds(50),
         IdleTick = TimeSpan.FromMilliseconds(50),
@@ -35,6 +36,8 @@ internal static class WatcherTestTimings
 internal static class GameStandIn
 {
     public const string LIVE_SAVE_MARKER_FILE_NAME = "map_t.bin";
+
+    private const string DATABASE_FILE_NAME = "players.db";
 
     private static readonly string[] FULL_SAVE_MARKER_FILE_NAMES = ["map_ver.bin", "map.bin"];
     private static readonly byte[] CLOCK_AFTER_BACKGROUND_SAVE = [5, 6, 7, 8];
@@ -60,6 +63,12 @@ internal static class GameStandIn
 
     public static void WriteBackgroundSave(TestWorkspace workspace) =>
         workspace.WriteSaveFile(LIVE_SAVE_MARKER_FILE_NAME, CLOCK_AFTER_BACKGROUND_SAVE);
+
+    /// <summary>
+    /// The game keeps this file open for as long as it has the save loaded.
+    /// </summary>
+    public static FileStream OpenDatabase(TestWorkspace workspace) =>
+        new(Path.Combine(workspace.SaveDirectoryPath, DATABASE_FILE_NAME), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
 
     /// <summary>
     /// Only a write after the mod's request can then count as the game's background save.
@@ -254,6 +263,49 @@ internal sealed class RunningWatcher : IDisposable
     }
 }
 
+internal sealed class SaveWriterLoop : IDisposable
+{
+    private static readonly TimeSpan WRITE_INTERVAL = TimeSpan.FromMilliseconds(50);
+
+    private readonly CancellationTokenSource _stopSource = new();
+    private readonly Thread _thread;
+
+    public SaveWriterLoop(TestWorkspace workspace, string fileName, TimeSpan? writeInterval = null)
+    {
+        CancellationToken stopToken = _stopSource.Token;
+
+        _thread = new Thread(() =>
+        {
+            byte writeNumber = 0;
+
+            while (!stopToken.IsCancellationRequested)
+            {
+                try
+                {
+                    workspace.WriteSaveFile(fileName, [writeNumber++]);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // The watcher is reading the file, and the next write comes a moment later.
+                }
+
+                stopToken.WaitHandle.WaitOne(writeInterval ?? WRITE_INTERVAL);
+            }
+        })
+        {
+            IsBackground = true
+        };
+        _thread.Start();
+    }
+
+    public void Dispose()
+    {
+        _stopSource.Cancel();
+        _thread.Join();
+        _stopSource.Dispose();
+    }
+}
+
 internal sealed class SimulatedGame : IDisposable
 {
     public const string LUA_DIRECTORY_NAME = "Lua";
@@ -312,7 +364,7 @@ internal sealed class SimulatedGame : IDisposable
     }
 
     /// <summary>
-    /// The background save is written only after the frame that asks for it, or the watcher could take it for an earlier one.
+    /// The background save is written only after the frame that asks for it, or the watcher could take it for an earlier one, and never in a pause.
     /// </summary>
     public void SaveLivePart(string partName) => _isBackgroundSaveAsked |= partName == ModScriptHost.LIVE_SAVE_BACKGROUND_PART;
 
@@ -353,7 +405,7 @@ internal sealed class SimulatedGame : IDisposable
             {
                 runFrame(mod);
 
-                if (_isBackgroundSaveAsked)
+                if (_isBackgroundSaveAsked && !mod.IsPaused)
                 {
                     _isBackgroundSaveAsked = false;
                     GameStandIn.WriteBackgroundSave(_workspace);

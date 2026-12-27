@@ -85,6 +85,11 @@ public sealed record SaveSituation
     public required bool IsModActive { get; init; }
 
     /// <summary>
+    /// How long the game has been writing to the loaded save without a word from the mod, or <see langword="null"/> when the mod reports.
+    /// </summary>
+    public required TimeSpan? WrittenWithoutModFor { get; init; }
+
+    /// <summary>
     /// The state of the player character, as the mod last reported it.
     /// </summary>
     public required PlayerState PlayerState { get; init; }
@@ -103,6 +108,8 @@ public sealed record SaveSituation
     /// Whether the mod says the moment suits a full save, such as a pause or a sleep.
     /// </summary>
     public required bool IsFullSaveWelcome { get; init; }
+
+    public required bool IsGamePaused { get; init; }
 
     /// <summary>
     /// How many backups in a row have failed.
@@ -180,7 +187,16 @@ public static class BackupPlanner
 
         if (!situation.IsModActive)
         {
-            return new BackupPlan(BackupStep.CaptureHot, requestedKind);
+            // Until the mod's first report the game may still be loading the save, or making it.
+            return situation.WrittenWithoutModFor < timings.ModStartTimeout
+                ? BackupPlan.Wait
+                : new BackupPlan(BackupStep.CaptureHot, requestedKind);
+        }
+
+        // A paused game never finishes a live save, so without a full save the backup waits until the game goes on.
+        if (situation.IsGamePaused && !situation.IsFullSaveWelcome)
+        {
+            return BackupPlan.Wait;
         }
 
         // A scheduled backup of a dead character would only push an older, living one out.

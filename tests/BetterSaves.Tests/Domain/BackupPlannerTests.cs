@@ -16,10 +16,12 @@ public sealed class BackupPlannerTests
         QuietFor = TimeSpan.FromSeconds(1),
         IsSaveLoaded = true,
         IsModActive = true,
+        WrittenWithoutModFor = null,
         PlayerState = PlayerState.Alive,
         HasManualRequest = false,
         HasUnbackedGameSave = false,
         IsFullSaveWelcome = false,
+        IsGamePaused = false,
         ConsecutiveFailureCount = 0,
         TimeSinceLastFailure = null
     };
@@ -56,9 +58,36 @@ public sealed class BackupPlannerTests
     }
 
     [Fact]
-    public void CopiesHotWhenTheModIsNotThere()
+    public void CopiesHotAtOnceWhenTheModIsThereButMustNotSaveTheGame()
     {
         Assert.Equal(new BackupPlan(BackupStep.CaptureHot, BackupKind.Scheduled), Plan(DUE_WITH_MOD with { IsModActive = false, PlayerState = PlayerState.Unknown }));
+    }
+
+    [Theory]
+    [InlineData(299, BackupStep.Wait)]
+    [InlineData(300, BackupStep.CaptureHot)]
+    public void CopiesWithoutTheModOnlyOnceTheGameHasWrittenForFiveMinutes(int secondsWritten, BackupStep expectedStep)
+    {
+        SaveSituation situation = DUE_WITH_MOD with
+        {
+            IsModActive = false,
+            WrittenWithoutModFor = TimeSpan.FromSeconds(secondsWritten),
+            PlayerState = PlayerState.Unknown
+        };
+
+        Assert.Equal(new BackupPlan(expectedStep, BackupKind.Scheduled), Plan(situation));
+        Assert.Equal(new BackupPlan(BackupStep.CaptureHot, BackupKind.Manual), Plan(situation with { HasManualRequest = true }));
+    }
+
+    [Fact]
+    public void WaitsWhileTheGameIsPausedAndNoFullSaveIsDue()
+    {
+        SaveSituation pausedGame = DUE_WITH_MOD with { IsGamePaused = true };
+
+        Assert.Equal(BackupPlan.Wait, Plan(pausedGame));
+        Assert.Equal(new BackupPlan(BackupStep.AskModToSave, BackupKind.Scheduled), Plan(pausedGame with { IsFullSaveWelcome = true }));
+        Assert.Equal(new BackupPlan(BackupStep.AskModToSave, BackupKind.Manual), Plan(pausedGame with { HasManualRequest = true }));
+        Assert.Equal(new BackupPlan(BackupStep.CaptureAfterGameSave, BackupKind.GameSave), Plan(pausedGame with { HasUnbackedGameSave = true }));
     }
 
     [Fact]

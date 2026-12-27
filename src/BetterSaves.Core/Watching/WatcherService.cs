@@ -726,21 +726,26 @@ public sealed class WatcherService : IDisposable
         // Read again, since the mod may have written since the pass began.
         ModReport? modReport = ReadModReport();
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        bool isModActive = IsModActive(session.Identity, game, modReport);
+        bool isModHeard = IsModHeard(session.Identity, game, modReport);
+        bool isModActive = isModHeard && _options.SaveGameBeforeBackup;
+        bool isSaveLoaded = IsSaveLoaded(session, game, isModActive, now);
+        session.WithoutModSinceUtc = isSaveLoaded && !isModHeard ? session.WithoutModSinceUtc ?? session.LastChangeUtc : null;
 
         SaveSituation situation = new()
         {
             HasUnsavedChanges = hasUnsavedChanges,
             TimeSinceLastBackup = now - session.LastBackupUtc,
             QuietFor = now - session.LastChangeUtc,
-            IsSaveLoaded = IsSaveLoaded(session, game, isModActive, now),
+            IsSaveLoaded = isSaveLoaded,
             IsModActive = isModActive,
+            WrittenWithoutModFor = session.LastChangeUtc - session.WithoutModSinceUtc,
             PlayerState = isModActive && modReport is not null ? modReport.PlayerState : PlayerState.Unknown,
             HasManualRequest = session.HasManualRequest,
             HasUnbackedGameSave = isModActive
                 && modReport is not null
                 && modReport.LastFullSaveUnixMilliseconds > (session.LastBackupUtc?.ToUnixTimeMilliseconds() ?? 0),
             IsFullSaveWelcome = isModActive && modReport is not null && modReport.IsFullSaveWelcome,
+            IsGamePaused = isModActive && modReport is not null && modReport.IsGamePaused,
             ConsecutiveFailureCount = session.ConsecutiveFailureCount,
             TimeSinceLastFailure = now - session.LastFailureUtc
         };
@@ -756,7 +761,7 @@ public sealed class WatcherService : IDisposable
         {
             BackupStep.Wait => static () => { },
             BackupStep.CaptureClosed => () => RunBackup(session, plan.Kind, SaveCompleteness.Closed, DescribeClosedSave(session, modReport), cancellationToken),
-            BackupStep.CaptureHot => () => CaptureAfterQuiet(session, plan.Kind, SaveCompleteness.HotSave, isModActive ? modReport?.Game : null, cancellationToken),
+            BackupStep.CaptureHot => () => CaptureHot(session, plan.Kind, game, isModActive ? modReport?.Game : null, cancellationToken),
             BackupStep.CaptureAfterGameSave => () => CaptureAfterQuiet(session, plan.Kind, SaveCompleteness.FullSave, modReport?.Game, cancellationToken),
             BackupStep.AskModToSave => () => AskModThenCapture(session, plan.Kind, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(plan), $"Not expected: {plan.Step}")
@@ -776,9 +781,12 @@ public sealed class WatcherService : IDisposable
             ? modReport.Game with { FullSaveDurationMilliseconds = null }
             : null;
 
-    private bool IsModActive(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport)
+    private bool IsModActive(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport) =>
+        _options.SaveGameBeforeBackup && IsModHeard(identity, game, modReport);
+
+    private bool IsModHeard(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport)
     {
-        if (!_options.SaveGameBeforeBackup || game is null || modReport is null || modReport.Identity != identity)
+        if (game is null || modReport is null || modReport.Identity != identity)
         {
             return false;
         }
@@ -822,7 +830,7 @@ public sealed class WatcherService : IDisposable
         if (now - session.LastUsageProbeUtc >= USAGE_PROBE_INTERVAL)
         {
             session.LastUsageProbeUtc = now;
-            session.WasOpenAtLastProbe = SaveUsageInspector.FindProcessesWithOpenFiles(_paths.GetSaveDirectoryPath(session.Identity)).Count > 0;
+            session.WasOpenAtLastProbe = SaveUsageInspector.IsSaveOpen(_paths.GetSaveDirectoryPath(session.Identity));
         }
 
         return session.WasOpenAtLastProbe;
@@ -864,17 +872,26 @@ public sealed class WatcherService : IDisposable
         _hasUnwrittenAnnouncement |= _updater.State != previousState;
     }
 
-    private void CaptureAfterQuiet(SaveSession session, BackupKind kind, SaveCompleteness completeness, GameSnapshotInfo? game, CancellationToken cancellationToken)
+    private void CaptureHot(SaveSession session, BackupKind kind, GameProcessInfo? game, GameSnapshotInfo? recordedGame, CancellationToken cancellationToken)
     {
-        if (!WaitForQuiet(session, cancellationToken))
+        WaitForQuiet(session, cancellationToken);
+
+        // The game writes to the save just before the mod's first report, which can come during the wait.
+        if (kind != BackupKind.Manual && IsModActive(session.Identity, game, ReadModReport()))
         {
-            _log.Info($"{session.Identity} was written to without a pause for {_timings.QuietWaitTimeout.TotalSeconds:0} s. Copying anyway: the copy only keeps files that read the same twice.");
+            return;
         }
 
+        RunBackup(session, kind, SaveCompleteness.HotSave, recordedGame, cancellationToken);
+    }
+
+    private void CaptureAfterQuiet(SaveSession session, BackupKind kind, SaveCompleteness completeness, GameSnapshotInfo? game, CancellationToken cancellationToken)
+    {
+        WaitForQuiet(session, cancellationToken);
         RunBackup(session, kind, completeness, game, cancellationToken);
     }
 
-    private bool WaitForQuiet(SaveSession session, CancellationToken cancellationToken)
+    private void WaitForQuiet(SaveSession session, CancellationToken cancellationToken)
     {
         long waitStartedTimestamp = Stopwatch.GetTimestamp();
 
@@ -893,12 +910,13 @@ public sealed class WatcherService : IDisposable
 
             if (quietFor >= _timings.QuietBeforeCapture)
             {
-                return true;
+                return;
             }
 
             if (Stopwatch.GetElapsedTime(waitStartedTimestamp) >= _timings.QuietWaitTimeout)
             {
-                return false;
+                _log.Info($"{session.Identity} was written to without a pause for {_timings.QuietWaitTimeout.TotalSeconds:0} s. Copying anyway: the copy only keeps files that read the same twice.");
+                return;
             }
 
             TimeSpan remainingQuiet = _timings.QuietBeforeCapture - quietFor;
@@ -971,8 +989,14 @@ public sealed class WatcherService : IDisposable
             ? finishedUnixMilliseconds
             : _requestUnixMilliseconds;
 
-        if (!WaitForLiveSave(session.Identity, backgroundSaveAskedUnixMilliseconds, cancellationToken))
+        if (!WaitForLiveSave(session.Identity, backgroundSaveAskedUnixMilliseconds, cancellationToken, out bool isGamePaused))
         {
+            if (isGamePaused)
+            {
+                _log.Info($"The game was paused before it had finished the live save of {session.Identity}, so the backup waits.");
+                return;
+            }
+
             _log.Warning($"The game's background save did not write {LIVE_SAVE_MARKER_FILE_NAME} of {session.Identity} within {_timings.LiveSaveProofTimeout.TotalSeconds:0} s of the live save. The backup is marked as a hot save.");
             completeness = SaveCompleteness.HotSave;
         }
@@ -985,18 +1009,25 @@ public sealed class WatcherService : IDisposable
         CaptureAfterQuiet(session, kind, completeness, modReport?.Game, cancellationToken);
     }
 
-    private bool WaitForLiveSave(SaveIdentity identity, long askedUnixMilliseconds, CancellationToken cancellationToken)
+    private bool WaitForLiveSave(SaveIdentity identity, long askedUnixMilliseconds, CancellationToken cancellationToken, out bool isGamePaused)
     {
         string saveDirectoryPath = _paths.GetSaveDirectoryPath(identity);
         string markerFilePath = Path.Combine(saveDirectoryPath, LIVE_SAVE_MARKER_FILE_NAME);
         DateTime earliestWriteUtc = DateTimeOffset.FromUnixTimeMilliseconds(askedUnixMilliseconds).UtcDateTime - GetWriteTimeTolerance(saveDirectoryPath);
         long waitStartedTimestamp = Stopwatch.GetTimestamp();
+        isGamePaused = false;
 
         while (true)
         {
             if (File.GetLastWriteTimeUtc(markerFilePath) >= earliestWriteUtc)
             {
                 return true;
+            }
+
+            if (ReadModReport() is { IsGamePaused: true })
+            {
+                isGamePaused = true;
+                return false;
             }
 
             if (Stopwatch.GetElapsedTime(waitStartedTimestamp) >= _timings.LiveSaveProofTimeout)
@@ -1752,6 +1783,8 @@ public sealed class WatcherService : IDisposable
         public int ConsecutiveFailureCount { get; set; }
 
         public bool HasManualRequest { get; set; }
+
+        public DateTimeOffset? WithoutModSinceUtc { get; set; }
 
         public DateTimeOffset LastUsageProbeUtc { get; set; } = DateTimeOffset.MinValue;
 

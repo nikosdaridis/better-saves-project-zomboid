@@ -309,7 +309,7 @@ internal sealed class ModScriptHost
     public bool HasOptionsSection => _optionsScreen is not null && CallOptionsScreen("hasSection", DynValue.NewString(MOD_OPTIONS_SECTION_ID)).Boolean;
 
     // The world map pauses the game too, as the pause key and the pause menu do.
-    private bool IsPaused => IsPausedByKey || IsPauseMenuOpen || IsWorldMapOpen;
+    public bool IsPaused => IsPausedByKey || IsPauseMenuOpen || IsWorldMapOpen;
 
     public void StartGame()
     {

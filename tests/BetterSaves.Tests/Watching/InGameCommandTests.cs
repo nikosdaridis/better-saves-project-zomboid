@@ -10,7 +10,6 @@ namespace BetterSaves.Tests.Watching;
 
 public sealed class InGameCommandTests
 {
-    private const string DATABASE_FILE_NAME = "players.db";
     private const string HOT_SAVED_FILE_NAME = "map_t.bin";
     private const string FULL_SAVED_FILE_NAME = "gos_farming.bin";
     private const string PROTECTED_HEALTH = "protected";
@@ -25,6 +24,7 @@ public sealed class InGameCommandTests
     private const long PAST_EVERY_WAIT_MILLISECONDS = 240_000;
 
     private static readonly TimeSpan NO_BACKUP_OBSERVATION_TIME = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LONG_ANSWER_WAIT = TimeSpan.FromSeconds(30);
 
     // Long enough that the tests always end the wait for a quiet moment themselves.
     private static readonly WatcherTimings BUSY_WATCHER_TIMINGS = WatcherTestTimings.FAST with { QuietWaitTimeout = TimeSpan.FromSeconds(30) };
@@ -79,6 +79,29 @@ public sealed class InGameCommandTests
         Assert.Equal(0, game.Mod.SaveGameCallCount);
         Assert.Equal(game.Mod.LiveSaveFrameCount * 2, game.Mod.SavedLiveSaveParts.Count);
         Assert.False(game.Mod.IsBusy());
+    }
+
+    [Fact]
+    public void BackUpNowInAPauseIsAFullSaveThoughThePauseAlreadyHadOne()
+    {
+        using TestWorkspace workspace = CreateWorkspaceWithARunningGame();
+        GameStandIn.AgeTheClockFile(workspace);
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST with { SaveAnswerTimeout = LONG_ANSWER_WAIT });
+        watcher.WaitForBackups(1);
+        game.Mod.IsPauseMenuOpen = true;
+        watcher.WaitForBackups(2);
+
+        Assert.True(game.Mod.BackUpNow().WasAsked);
+
+        Waiting.Until(
+            () => game.Mod.GetBackups(workspace.Identity.ToString()) is [{ Why: "manual", Completeness: "full" }, { Why: "scheduled", Completeness: "full" }, _],
+            $"The backup that was asked for in the pause is not a full save. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.Equal(2, game.Mod.SaveGameCallCount);
+        Assert.Equal(game.Mod.LiveSaveFrameCount, game.Mod.SavedLiveSaveParts.Count);
     }
 
     [Fact]
@@ -166,8 +189,7 @@ public sealed class InGameCommandTests
         Dictionary<string, byte[]> backedUpContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
         string saveKey = workspace.Identity.ToString();
 
-        // The game keeps this file open for as long as it has the save loaded.
-        FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, DATABASE_FILE_NAME), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        FileStream openDatabase = GameStandIn.OpenDatabase(workspace);
 
         try
         {
@@ -226,7 +248,7 @@ public sealed class InGameCommandTests
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
         Dictionary<string, byte[]> backedUpContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
         string saveKey = workspace.Identity.ToString();
-        FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, DATABASE_FILE_NAME), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        FileStream openDatabase = GameStandIn.OpenDatabase(workspace);
 
         try
         {
@@ -278,7 +300,7 @@ public sealed class InGameCommandTests
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
         string saveKey = workspace.Identity.ToString();
         ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
-        FileStream openDatabase = new(Path.Combine(workspace.SaveDirectoryPath, DATABASE_FILE_NAME), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        FileStream openDatabase = GameStandIn.OpenDatabase(workspace);
 
         try
         {
@@ -379,28 +401,30 @@ public sealed class InGameCommandTests
 
         mod.Evaluate(listSave);
         mod.Evaluate($"BetterSavesWindow.instance.restoreButton:forceClick() {CLICK_YES}");
-        Assert.DoesNotContain("Game deleted", WaitForWindow("The backup is in place."), StringComparison.Ordinal);
+
+        // The helper answers first, and its new list of backups comes a moment later.
+        WaitForWindow("The backup is in place.", static frame => !frame.Contains("Game deleted", StringComparison.Ordinal));
         AssertSameTree(backedUpContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
 
         mod.Evaluate(DELETE_ON_LOAD_SCREEN);
         WaitForWindow(COUNTDOWN);
         List<string> backupFilePaths = workspace.Repository.ListBackups(workspace.Identity).ConvertAll(static listedBackup => listedBackup.FilePath);
         mod.Evaluate($"BetterSavesWindow.instance.deleteButton:forceClick() {CLICK_YES}");
-        Assert.Contains("No backups yet", WaitForWindow("The backups are in the Recycle Bin."), StringComparison.Ordinal);
+        WaitForWindow("The backups are in the Recycle Bin.", static frame => frame.Contains("No backups yet", StringComparison.Ordinal));
 
         Assert.Contains(backup.FilePath, backupFilePaths);
         Assert.Equal(backupFilePaths, watcher.RecycleBin.TakenPaths);
         Assert.False(Directory.Exists(workspace.Paths.GetBackupDirectoryPath(workspace.Identity)));
         Assert.Empty(mod.ReportedProblems);
 
-        string WaitForWindow(string expectedText) => Waiting.For(
+        void WaitForWindow(string expectedText, Func<string, bool>? showsNewList = null) => Waiting.Until(
             () =>
             {
                 mod.FrontEndTick();
                 string frame = mod.Evaluate("return TestUi.drawFrame()").String;
-                return frame.Contains(expectedText, StringComparison.Ordinal) ? frame : null;
+                return frame.Contains(expectedText, StringComparison.Ordinal) && showsNewList?.Invoke(frame) != false;
             },
-            $"The window never said \"{expectedText}\". The watcher's log:{Environment.NewLine}{watcher.Log}");
+            $"The window never said \"{expectedText}\" with the list that belongs to it. The watcher's log:{Environment.NewLine}{watcher.Log}");
     }
 
     private static TestWorkspace CreateWorkspaceWithARunningGame()
@@ -469,48 +493,5 @@ public sealed class InGameCommandTests
         using MemoryStream content = new();
         entryStream.CopyTo(content);
         return content.ToArray();
-    }
-
-    private sealed class SaveWriterLoop : IDisposable
-    {
-        private static readonly TimeSpan WRITE_INTERVAL = TimeSpan.FromMilliseconds(50);
-
-        private readonly CancellationTokenSource _stopSource = new();
-        private readonly Thread _thread;
-
-        public SaveWriterLoop(TestWorkspace workspace, string fileName)
-        {
-            CancellationToken stopToken = _stopSource.Token;
-
-            _thread = new Thread(() =>
-            {
-                byte writeNumber = 0;
-
-                while (!stopToken.IsCancellationRequested)
-                {
-                    try
-                    {
-                        workspace.WriteSaveFile(fileName, [writeNumber++]);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        // The watcher is reading the file, and the next write comes a moment later.
-                    }
-
-                    stopToken.WaitHandle.WaitOne(WRITE_INTERVAL);
-                }
-            })
-            {
-                IsBackground = true
-            };
-            _thread.Start();
-        }
-
-        public void Dispose()
-        {
-            _stopSource.Cancel();
-            _thread.Join();
-            _stopSource.Dispose();
-        }
     }
 }

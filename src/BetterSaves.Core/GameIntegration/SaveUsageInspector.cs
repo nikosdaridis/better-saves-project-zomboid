@@ -10,9 +10,17 @@ public static class SaveUsageInspector
     private const string DATABASE_SEARCH_PATTERN = "*.db";
 
     /// <summary>
-    /// The game keeps its databases open while a save is loaded, and Windows is only asked about those that are.
+    /// The game keeps its databases open while a save is loaded.
     /// </summary>
-    public static List<FileUserInfo> FindProcessesWithOpenFiles(string saveDirectoryPath)
+    public static bool IsSaveOpen(string saveDirectoryPath) => FindOpenDatabases(saveDirectoryPath).Length > 0;
+
+    /// <summary>
+    /// Can be empty for a save that is open, since Windows cannot always tell.
+    /// </summary>
+    public static List<FileUserInfo> FindProcessesWithOpenFiles(string saveDirectoryPath) =>
+        FileUsageProbe.FindProcessesUsing(FindOpenDatabases(saveDirectoryPath));
+
+    private static string[] FindOpenDatabases(string saveDirectoryPath)
     {
         if (!FileUsageProbe.IsSupported || !Directory.Exists(saveDirectoryPath))
         {
@@ -21,9 +29,7 @@ public static class SaveUsageInspector
 
         try
         {
-            string[] databaseFilePaths = Directory.GetFiles(saveDirectoryPath, DATABASE_SEARCH_PATTERN);
-
-            return FileUsageProbe.FindProcessesUsing(Array.FindAll(databaseFilePaths, IsOpenForWriting));
+            return Array.FindAll(Directory.GetFiles(saveDirectoryPath, DATABASE_SEARCH_PATTERN), IsOpenForWriting);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

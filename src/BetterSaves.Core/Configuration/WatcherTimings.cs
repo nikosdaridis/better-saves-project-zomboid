@@ -36,6 +36,11 @@ public sealed record WatcherTimings
     public TimeSpan ModReportMaximumAge { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// How long the game must have been writing to a loaded save without a word from the mod before the save is copied anyway, since the mod is silent until the player is in the game.
+    /// </summary>
+    public TimeSpan ModStartTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// The shortest time between two backups that follow full saves the game made on its own, unless the backup interval is shorter.
     /// </summary>
     public TimeSpan MinimumBackupSpacing { get; init; } = TimeSpan.FromSeconds(60);

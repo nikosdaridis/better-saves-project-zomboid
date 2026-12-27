@@ -18,7 +18,6 @@ public sealed class WatcherUpdateTests : IDisposable
     private const string MOD_DIRECTORY_NAME = "WorkshopMod";
     private const string MOD_RELEASE_FILE_PATH = "common/Setup/release.txt";
     private const string RELEASE_REPOSITORY = "someone/some-repository";
-    private const string DATABASE_FILE_NAME = "players.db";
     private const string HOT_SAVED_FILE_NAME = "map_t.bin";
 
     // The watcher goes through the saves in the order of their names, so this one comes after the broken one.
@@ -54,8 +53,7 @@ public sealed class WatcherUpdateTests : IDisposable
         game.Start();
         using RunningWatcher watcher = new(workspace, LEFT_SOON_TIMINGS, updater: updater);
 
-        // The game keeps this file open for as long as it has the save loaded.
-        using (OpenDatabase(workspace))
+        using (GameStandIn.OpenDatabase(workspace))
         {
             WaitForUpdateState(game, ModProtocol.WAITING_UPDATE_STATE, watcher);
             Thread.Sleep(NO_INSTALLATION_OBSERVATION_TIME);
@@ -85,7 +83,7 @@ public sealed class WatcherUpdateTests : IDisposable
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
         ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
 
-        using (OpenDatabase(workspace))
+        using (GameStandIn.OpenDatabase(workspace))
         {
             Assert.True(game.Mod.Restore(workspace.Identity.ToString(), backup.FileName).WasAsked);
             Waiting.Until(
@@ -214,9 +212,6 @@ public sealed class WatcherUpdateTests : IDisposable
     private void WaitForUpdateState(SimulatedGame game, string expectedState, RunningWatcher watcher) => Waiting.Until(
         () => game.Mod.GetHelperUpdateState() == expectedState,
         $"The mod never heard that the update is {expectedState}. The update's log:{Environment.NewLine}{_updaterLog}{Environment.NewLine}The watcher's log:{Environment.NewLine}{watcher.Log}");
-
-    private static FileStream OpenDatabase(TestWorkspace workspace) =>
-        new(Path.Combine(workspace.SaveDirectoryPath, DATABASE_FILE_NAME), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
 
     private static void MakeWriteTimeUnreadable(string filePath)
     {

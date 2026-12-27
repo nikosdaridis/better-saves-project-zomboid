@@ -26,6 +26,22 @@ public sealed class GameProbeTests
     }
 
     [Fact]
+    public void ASaveIsOpenForAsLongAsAProgramHasADatabaseOfItOpen()
+    {
+        using TestWorkspace workspace = new();
+        string databaseFilePath = workspace.WriteSaveFile(DATABASE_FILE_NAME, [1, 2, 3]);
+
+        Assert.False(SaveUsageInspector.IsSaveOpen(workspace.SaveDirectoryPath));
+
+        using (new FileStream(databaseFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+        {
+            Assert.True(SaveUsageInspector.IsSaveOpen(workspace.SaveDirectoryPath));
+        }
+
+        Assert.False(SaveUsageInspector.IsSaveOpen(workspace.SaveDirectoryPath));
+    }
+
+    [Fact]
     public void AFileThatTheGameOnlyWritesIsNotAskedAbout()
     {
         using TestWorkspace workspace = new();

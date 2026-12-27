@@ -63,6 +63,8 @@ public sealed record ModReport
 
     public required bool IsFullSaveWelcome { get; init; }
 
+    public required bool IsGamePaused { get; init; }
+
     public LiveSaveCost? LastLiveSave { get; init; }
 
     public required GameSnapshotInfo Game { get; init; }
@@ -94,6 +96,7 @@ public sealed record ModReport
             LastFullSaveUnixMilliseconds = ModProtocol.ReadLong(valueMap, ModProtocol.LAST_FULL_SAVE_TIME_KEY),
             WasLastFullSaveRequested = ModProtocol.ReadText(valueMap, ModProtocol.LAST_FULL_SAVE_REQUESTED_KEY) == ModProtocol.TRUE_VALUE,
             IsFullSaveWelcome = ModProtocol.ReadText(valueMap, ModProtocol.FULL_SAVE_WELCOME_KEY) == ModProtocol.TRUE_VALUE,
+            IsGamePaused = ModProtocol.ReadText(valueMap, ModProtocol.GAME_PAUSED_KEY) == ModProtocol.TRUE_VALUE,
             LastLiveSave = LiveSaveCost.TryRead(valueMap),
             Game = new GameSnapshotInfo
             {

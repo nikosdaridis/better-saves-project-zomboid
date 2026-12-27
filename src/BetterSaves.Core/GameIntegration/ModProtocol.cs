@@ -113,6 +113,7 @@ internal static class ModProtocol
     public const string LAST_FULL_SAVE_DURATION_KEY = "lastFullSaveDurationMs";
 
     public const string FULL_SAVE_WELCOME_KEY = "fullSaveWelcome";
+    public const string GAME_PAUSED_KEY = "gamePaused";
 
     public const string LAST_LIVE_SAVE_REQUEST_ID_KEY = "lastLiveSaveRequestId";
     public const string LAST_LIVE_SAVE_TIME_KEY = "lastLiveSaveUnixMs";

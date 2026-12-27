@@ -244,6 +244,7 @@ local state = {
     lastFullSaveWorldAgeHours = nil,
     backupIntervalSeconds = nil,
     pausedSinceMs = 0,
+    isGamePaused = false,
     isFullSaveWelcome = false,
     isSavingOnRequest = false,
     liveSave = nil,
@@ -574,6 +575,7 @@ local function writeReport()
         "lastFullSaveRequested=" .. (state.wasLastFullSaveRequested and TRUE_VALUE or FALSE_VALUE),
         "lastFullSaveDurationMs=" .. toWholeNumberText(state.lastFullSaveDurationMs),
         "fullSaveWelcome=" .. (state.isFullSaveWelcome and TRUE_VALUE or FALSE_VALUE),
+        "gamePaused=" .. (state.isGamePaused and TRUE_VALUE or FALSE_VALUE),
         "lastLiveSaveRequestId=" .. toWholeNumberText(liveSave.requestId or 0),
         "lastLiveSaveUnixMs=" .. toWholeNumberText(liveSave.finishedMs or 0),
         "lastLiveSaveDurationMs=" .. toWholeNumberText(liveSave.durationMs or 0),
@@ -1003,6 +1005,12 @@ local function finishIndicator(nowMs)
     indicator.madeAtMs = nowMs
 end
 
+-- A paused game never finishes a live save, so what the player asks for there is always the full save.
+local function isAskedForInPause()
+    local command = state.command
+    return state.isGamePaused and command ~= nil and command.kind == COMMAND.BACKUP_NOW and not command.isHandled
+end
+
 local function answerRequest(requestId)
     local player = tryGet(getPlayer, nil)
     local result
@@ -1011,7 +1019,7 @@ local function answerRequest(requestId)
         result = RESULT_SKIPPED_NO_PLAYER
     elseif readPlayerState(player) == PLAYER_STATE_DEAD then
         result = RESULT_SKIPPED_DEAD
-    elseif isFullSaveWelcome(player, getTimestampMs()) then
+    elseif isAskedForInPause() or isFullSaveWelcome(player, getTimestampMs()) then
         startIndicator(getTimestampMs())
         result = performFullSave()
     else
@@ -1599,8 +1607,10 @@ local function followFullSaveMoment(nowMs)
         state.pausedSinceMs = 0
     end
 
+    local isPaused = tryGet(isGamePaused, false)
     local isWelcome = isFullSaveWelcome(tryGet(getPlayer, nil), nowMs)
-    if isWelcome ~= state.isFullSaveWelcome then
+    if isPaused ~= state.isGamePaused or isWelcome ~= state.isFullSaveWelcome then
+        state.isGamePaused = isPaused
         state.isFullSaveWelcome = isWelcome
         writeReport()
     end
@@ -1654,6 +1664,7 @@ local function onGameStart()
     -- The save was just read whole from disk, so it counts as written in full.
     noteFullSave(0, false, 0)
     state.pausedSinceMs = 0
+    state.isGamePaused = false
     state.liveSave = nil
     state.lastLiveSave = nil
     state.frames.watch = nil

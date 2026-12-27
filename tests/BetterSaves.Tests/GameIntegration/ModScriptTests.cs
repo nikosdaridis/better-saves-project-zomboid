@@ -513,6 +513,83 @@ public sealed class ModScriptTests : IDisposable
     }
 
     [Fact]
+    public void ABackupThePlayerAsksForInAPauseIsAFullSaveEachTime()
+    {
+        _mod.StartGame();
+        Play();
+        _mod.IsPauseMenuOpen = true;
+        AdvanceAndTick();
+
+        // So soon after the pause began the mod makes no full save by itself.
+        AskForBackup(requestId: 77);
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Equal(SaveReply.SavedFull, ReadReport().LastRequestReply);
+
+        AnswerCommand();
+        AskForBackup(requestId: 78);
+
+        Assert.Equal(2, _mod.SaveGameCallCount);
+
+        AnswerCommand();
+        _mod.IsPauseMenuOpen = false;
+        _mod.IsWorldMapOpen = true;
+        AskForBackup(requestId: 79);
+
+        Assert.Equal(3, _mod.SaveGameCallCount);
+        Assert.Empty(_mod.SavedLiveSaveParts);
+        Assert.Equal(79, ReadReport().LastRequestId);
+        Assert.Equal(SaveReply.SavedFull, ReadReport().LastRequestReply);
+    }
+
+    [Fact]
+    public void OnlyThePlayersOwnBackupInAPauseIsAFullSaveEachTime()
+    {
+        _mod.StartGame();
+        Play();
+        _mod.IsPauseMenuOpen = true;
+        AdvanceAndTick();
+        AskForBackup(requestId: 77);
+        AnswerCommand();
+
+        Announce(requestId: 78);
+        AdvanceAndAnswerWithLiveSave();
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Equal(SaveReply.SavedLive, ReadReport().LastRequestReply);
+
+        // A player who asks and goes on at once is not stopped either.
+        Play();
+        AskForBackup(requestId: 79);
+        TickFrames(_mod.LiveSaveFrameCount);
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+        Assert.Equal(79, ReadReport().LastRequestId);
+        Assert.Equal(SaveReply.SavedLive, ReadReport().LastRequestReply);
+    }
+
+    [Fact]
+    public void TheWatcherIsToldAtOnceWhenTheGameIsPausedAndWhenItGoesOn()
+    {
+        _mod.StartGame();
+        Play();
+
+        Assert.False(ReadReport().IsGamePaused);
+
+        // The game stands still behind the world map too.
+        _mod.IsWorldMapOpen = true;
+        AdvanceAndTick();
+
+        Assert.True(ReadReport().IsGamePaused);
+        Assert.Equal(_nowUnixMilliseconds, ReadReport().ReportUnixMilliseconds);
+
+        Play();
+
+        Assert.False(ReadReport().IsGamePaused);
+        Assert.Equal(_nowUnixMilliseconds, ReadReport().ReportUnixMilliseconds);
+    }
+
+    [Fact]
     public void APauseGetsNoFullSaveUntilTheWorldHasRunSinceTheSaveWasWrittenInFull()
     {
         // Just loaded, what is on disk is the game as it stands.
@@ -1004,7 +1081,9 @@ public sealed class ModScriptTests : IDisposable
         string noticeText = "",
         ModNoticeKind noticeKind = ModNoticeKind.Info,
         string watcherVersion = "",
-        bool showNotices = true)
+        bool showNotices = true,
+        long commandId = 0,
+        ModCommandState commandState = ModCommandState.None)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
@@ -1015,10 +1094,28 @@ public sealed class ModScriptTests : IDisposable
             RequestUnixMilliseconds = requestUnixMilliseconds ?? _nowUnixMilliseconds,
             NoticeId = noticeId,
             NoticeKind = noticeKind,
-            NoticeText = noticeText
+            NoticeText = noticeText,
+            CommandId = commandId,
+            CommandState = commandState
         });
 
         Assert.True(wasWritten);
+    }
+
+    private void AskForBackup(long requestId)
+    {
+        Assert.True(_mod.BackUpNow().WasAsked);
+        Announce(requestId: requestId);
+        AdvanceAndTick();
+    }
+
+    private void AnswerCommand()
+    {
+        ModCommand? command = _channel.TryReadCommand();
+
+        Assert.NotNull(command);
+        Announce(commandId: command.CommandId, commandState: ModCommandState.Done);
+        AdvanceAndTick();
     }
 
     private void AdvanceAndTick(int milliseconds = POLL_STEP_MILLISECONDS)

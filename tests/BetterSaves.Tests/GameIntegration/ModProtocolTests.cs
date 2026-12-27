@@ -259,6 +259,24 @@ public sealed class ModProtocolTests
     }
 
     [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData(null, false)]
+    public void AReportSaysWhetherTheGameIsPaused(string? pausedText, bool isExpectedPaused)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave" };
+
+        if (pausedText is not null)
+        {
+            valueMap["gamePaused"] = pausedText;
+        }
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(isExpectedPaused, report.IsGamePaused);
+    }
+
+    [Theory]
     [InlineData("alive", PlayerState.Alive)]
     [InlineData("dead", PlayerState.Dead)]
     [InlineData("", null)]

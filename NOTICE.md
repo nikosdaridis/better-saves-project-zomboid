@@ -29,3 +29,6 @@ terms apply under section 7 of the GNU Affero General Public License:
 
 Better Saves is an unofficial mod for Project Zomboid, a game by The Indie Stone. It is not made, endorsed or
 supported by The Indie Stone. The game's name is used only to say which game the mod is for.
+
+The pictures in `assets/screenshots` show the game. Its art belongs to The Indie Stone, is used under the
+[Indie Stone Terms](https://projectzomboid.com/blog/support/terms-conditions/), and is not covered by this licence.

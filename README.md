@@ -4,6 +4,8 @@
 
 Automatic save backups and in-game restore for Project Zomboid (Build 42).
 
+<p align="center"><img src="assets/screenshots/go-back.gif" alt="A survivor dies, goes back to a backup and is alive again" width="640"></p>
+
 - **Auto save backups while you play.** One every 60 seconds. The newest 50 are kept, plus one a day for the last
   7 days. You choose how often and how many.
 - **Restore from inside the game.** Pick a backup, press one button, and play on.
@@ -28,6 +30,8 @@ are signed or widely known.
 
 ## In the game
 
+<p align="center"><img src="assets/screenshots/backups.jpg" alt="The Better Saves window with a backup for every minute and a picture of the one that is picked" width="800"></p>
+
 | Where                       | What you find there                                                                          |
 | --------------------------- | -------------------------------------------------------------------------------------------- |
 | Main menu                   | **Better Saves**: the backups of all your saves                                              |
@@ -50,7 +54,8 @@ no window, starts with Windows and needs no administrator rights.
 file whose fingerprint (SHA-256) the mod names.
 
 **Does it slow the game down?** The game does not stop while you play: the mod saves in small parts, and the helper
-copies in the background. The game's own full save, which does stop it for a moment, waits until you sleep or pause.
+copies in the background. The game's own full save, which does stop it for a moment, waits until you sleep or pause. A
+new game makes one in its first second, so that its first backup has a picture too.
 
 **Can I use it with a save I already have?** Yes. The Better Saves window tells you when the mod is switched off in some
 of your saves, and one button switches it on in all of them.
@@ -80,6 +85,11 @@ Steam, or [open an issue](https://github.com/nikosdaridis/better-saves-project-z
 ## Licence
 
 Better Saves is free software under the GNU Affero General Public License, version 3 or any later version: see
-[LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The licence covers the code, not the name Better Saves or its logo.
+[LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The licence covers the code, not the name Better Saves, its logo or the
+pictures of the game.
 
 Better Saves is an unofficial mod. It is not made, endorsed or supported by The Indie Stone.
+
+Thanks to The Indie Stone for creating [Project Zomboid](https://projectzomboid.com/), which made this possible. This is
+an unofficial fan production for non-commercial purposes made under the
+[Indie Stone Terms](https://projectzomboid.com/blog/support/terms-conditions/).

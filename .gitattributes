@@ -7,5 +7,7 @@
 *.cmd text eol=crlf
 
 *.png binary
+*.jpg binary
+*.gif binary
 *.ico binary
 *.ttf binary

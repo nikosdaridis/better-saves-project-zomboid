@@ -4,3 +4,9 @@ The first version. It backs up your save while you play, and goes back to any ba
 [ 0.9.0 ]
 The first test release.
 [ ------ ]
+[ 0.9.1 ]
+When you delete a game, its backups are deleted 30 days later.
+You can choose 30 to 300 seconds between backups, and keep 20 to 200 of them.
+The helper's link has a Copy link button.
+When going back to a backup is cut off, the save comes back by itself.
+[ ------ ]

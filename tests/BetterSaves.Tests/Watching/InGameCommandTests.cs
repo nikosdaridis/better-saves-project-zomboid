@@ -26,6 +26,14 @@ public sealed class InGameCommandTests
     private static readonly TimeSpan NO_BACKUP_OBSERVATION_TIME = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan LONG_ANSWER_WAIT = TimeSpan.FromSeconds(30);
 
+    // A test's save has no open database, so shorter times could back it up before the mod is heard.
+    private static readonly WatcherTimings PATIENT_WITH_THE_MOD = WatcherTestTimings.FAST with
+    {
+        ClosedSaveQuiet = LONG_ANSWER_WAIT,
+        ModStartTimeout = LONG_ANSWER_WAIT,
+        SaveAnswerTimeout = LONG_ANSWER_WAIT
+    };
+
     // Long enough that the tests always end the wait for a quiet moment themselves.
     private static readonly WatcherTimings BUSY_WATCHER_TIMINGS = WatcherTestTimings.FAST with { QuietWaitTimeout = TimeSpan.FromSeconds(30) };
 
@@ -65,7 +73,7 @@ public sealed class InGameCommandTests
         Directory.Delete(workspace.SaveDirectoryPath);
         using SimulatedGame game = new(workspace);
         game.EnterMainMenu();
-        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST with { ModStartTimeout = LONG_ANSWER_WAIT });
+        using RunningWatcher watcher = new(workspace, PATIENT_WITH_THE_MOD);
         Waiting.Until(() => game.Mod.GetHealth() == PROTECTED_HEALTH, $"The mod never saw the watcher in the main menu. The watcher's log:{Environment.NewLine}{watcher.Log}");
         game.StopFrames();
         game.Mod.OnSaveGame = () =>
@@ -79,11 +87,7 @@ public sealed class InGameCommandTests
 
         BackupDescriptor firstBackup = watcher.WaitForBackups(1)[^1];
 
-        using ZipArchive archive = ZipFile.OpenRead(firstBackup.FilePath);
-        ZipArchiveEntry? picture = archive.GetEntry(BackupVerifier.SAVE_PICTURE_ENTRY_NAME);
-        Assert.NotNull(picture);
-        Assert.Equal(gamePicture.Length, picture.Length);
-        Assert.Equal(SaveCompleteness.FullSave, firstBackup.Completeness);
+        Assert.Equal(gamePicture, ReadArchivedBytes(firstBackup.FilePath, BackupVerifier.SAVE_PICTURE_ENTRY_NAME));
     }
 
     [Fact]

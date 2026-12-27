@@ -1,6 +1,7 @@
 using System.Text;
 using BetterSaves.Configuration;
 using BetterSaves.GameIntegration;
+using BetterSaves.Storage;
 
 namespace BetterSaves.Tests.GameIntegration;
 
@@ -33,6 +34,7 @@ public sealed class ModOptionsPageTests : IDisposable
     {
         _luaDirectoryPath = Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME);
         _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
+        _workspace.WriteSaveFile(BackupVerifier.SAVE_PICTURE_ENTRY_NAME, [1]);
         _mod = CreateMod();
     }
 

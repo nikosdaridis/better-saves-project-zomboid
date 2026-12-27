@@ -1627,10 +1627,8 @@ local function isPictureMissing()
     return saveKey ~= nil and not fileExists(string.format(SAVE_PICTURE_PATH, getMyDocumentFolder(), saveKey))
 end
 
-local function planFirstPicture(nowMs)
-    local isWatcherHeard = nowMs - state.lastHeartbeatMs <= HEARTBEAT_MAXIMUM_AGE_MS
-    local isNeeded = isWatcherHeard and tryGet(isPictureMissing, false)
-    state.firstPicture = isNeeded and { firstFrameMs = nil } or nil
+local function planFirstPicture()
+    state.firstPicture = tryGet(isPictureMissing, false) and { firstFrameMs = nil } or nil
 end
 
 local function advanceFirstPicture(nowMs)
@@ -1644,8 +1642,11 @@ local function advanceFirstPicture(nowMs)
         return
     end
     state.firstPicture = nil
-    performFullSave()
-    writeReport()
+    -- Not asked as the game starts, when the watcher may be writing its file and nothing can be read.
+    if nowMs - state.lastHeartbeatMs <= HEARTBEAT_MAXIMUM_AGE_MS then
+        performFullSave()
+        writeReport()
+    end
 end
 
 local function onTick()
@@ -1711,7 +1712,7 @@ local function onGameStart()
     state.lastHeartbeatMs = valueMap and (readNumber(valueMap, "heartbeatUnixMs") or 0) or 0
     state.shownNoticeId = valueMap and (readNumber(valueMap, "noticeId") or 0) or 0
     state.lastSeenRequestId = 0
-    planFirstPicture(nowMs)
+    planFirstPicture()
 
     writeReport()
 

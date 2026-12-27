@@ -711,6 +711,17 @@ public sealed class ModScriptTests : IDisposable
     }
 
     [Fact]
+    public void ANewGameHasItsPictureWhenTheWatcherIsHeardOnlyAfterItsStart()
+    {
+        StartNewGame();
+        TickFrame();
+        Announce();
+        TickFramesFor(FIRST_PICTURE_DELAY_MILLISECONDS);
+
+        Assert.Equal(1, _mod.SaveGameCallCount);
+    }
+
+    [Fact]
     public void ANewGameIsNotSavedWhenItStartsWithoutARunningWatcher()
     {
         StartNewGame();

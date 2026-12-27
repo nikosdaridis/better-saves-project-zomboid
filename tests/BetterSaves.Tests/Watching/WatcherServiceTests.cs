@@ -66,7 +66,7 @@ public sealed class WatcherServiceTests
                 workspace.WriteSaveFile(FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_AFTER_SAVE));
             }
 
-            GameStandIn.WriteLiveSavePart(workspace, partName);
+            game.SaveLivePart(partName);
         };
         game.Start();
         using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
@@ -99,7 +99,6 @@ public sealed class WatcherServiceTests
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
         workspace.WriteSampleSave();
         using SimulatedGame game = new(workspace);
-        game.Mod.OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(workspace, partName);
         game.Start();
         RunAWatcherUntilItLogsTheFramesOfALiveSave(workspace);
 
@@ -116,7 +115,6 @@ public sealed class WatcherServiceTests
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
         workspace.WriteSampleSave();
         using SimulatedGame game = new(workspace);
-        game.Mod.OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(workspace, partName);
         game.Mod.OnSaveGame = () => WriteFullSave(workspace);
         game.Start();
         RunAWatcherUntilItLogsTheFramesOfALiveSave(workspace);

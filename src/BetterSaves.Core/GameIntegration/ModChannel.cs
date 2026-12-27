@@ -151,7 +151,9 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
         }
 
         string storageFilePath = Path.Combine(StorageDirectoryPath, Path.GetFileName(filePath));
-        return File.GetLastWriteTimeUtc(storageFilePath) > File.GetLastWriteTimeUtc(filePath) ? storageFilePath : filePath;
+
+        // Both copies can carry the same time, and the storage is always written last.
+        return File.GetLastWriteTimeUtc(storageFilePath) >= File.GetLastWriteTimeUtc(filePath) ? storageFilePath : filePath;
     }
 
     private Dictionary<string, string>? TryReadValues(string filePath)

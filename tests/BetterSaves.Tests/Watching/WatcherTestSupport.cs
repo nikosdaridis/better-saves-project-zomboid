@@ -58,13 +58,8 @@ internal static class GameStandIn
         workspace.WriteSaveFile(otherFileName, otherFileContent);
     }
 
-    public static void WriteLiveSavePart(TestWorkspace workspace, string partName)
-    {
-        if (partName == ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
-        {
-            workspace.WriteSaveFile(LIVE_SAVE_MARKER_FILE_NAME, CLOCK_AFTER_BACKGROUND_SAVE);
-        }
-    }
+    public static void WriteBackgroundSave(TestWorkspace workspace) =>
+        workspace.WriteSaveFile(LIVE_SAVE_MARKER_FILE_NAME, CLOCK_AFTER_BACKGROUND_SAVE);
 
     /// <summary>
     /// Only a write after the mod's request can then count as the game's background save.
@@ -271,6 +266,7 @@ internal sealed class SimulatedGame : IDisposable
     private readonly string? _modDirectoryPath;
     private CancellationTokenSource _stopSource = new();
     private Thread? _frameThread;
+    private bool _isBackgroundSaveAsked;
 
     public SimulatedGame(TestWorkspace workspace, bool hasModStorage = false, string? modDirectoryPath = null)
     {
@@ -315,6 +311,11 @@ internal sealed class SimulatedGame : IDisposable
         _stopSource = new CancellationTokenSource();
     }
 
+    /// <summary>
+    /// The background save is written only after the frame that asks for it, or the watcher could take it for an earlier one.
+    /// </summary>
+    public void SaveLivePart(string partName) => _isBackgroundSaveAsked |= partName == ModScriptHost.LIVE_SAVE_BACKGROUND_PART;
+
     public string WaitForDrawnText(string expectedPart) => Waiting.For(
         () => Mod.Draw() is string drawnText && drawnText.Contains(expectedPart, StringComparison.Ordinal) ? drawnText : null,
         $"The mod never showed a line with \"{expectedPart}\".");
@@ -338,7 +339,7 @@ internal sealed class SimulatedGame : IDisposable
         new(_luaDirectoryPath, static () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), hasModStorage: _hasModStorage)
         {
             ModDirectoryPath = _modDirectoryPath,
-            OnLiveSavePart = partName => GameStandIn.WriteLiveSavePart(_workspace, partName)
+            OnLiveSavePart = SaveLivePart
         };
 
     private void RunFrames(Action<ModScriptHost> runFrame)
@@ -351,6 +352,13 @@ internal sealed class SimulatedGame : IDisposable
             while (!stopToken.IsCancellationRequested)
             {
                 runFrame(mod);
+
+                if (_isBackgroundSaveAsked)
+                {
+                    _isBackgroundSaveAsked = false;
+                    GameStandIn.WriteBackgroundSave(_workspace);
+                }
+
                 Thread.Sleep(GAME_FRAME_MILLISECONDS);
             }
         })

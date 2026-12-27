@@ -46,6 +46,15 @@ public sealed class ModChannelTests : IDisposable
     }
 
     [Fact]
+    public void OfTwoReportsWrittenAtTheSameTimeTheOneInTheModStorageIsRead()
+    {
+        WriteReport(LuaChannelDirectoryPath, LUA_FOLDER_SAVE_NAME, LATER_WRITE_TIME_UTC);
+        WriteReport(StorageChannelDirectoryPath, STORAGE_SAVE_NAME, LATER_WRITE_TIME_UTC);
+
+        Assert.Equal(STORAGE_SAVE_NAME, _channel.TryReadReport()?.Identity.SaveName);
+    }
+
+    [Fact]
     public void AReportThatIsOnlyInTheModStorageIsReadFromThere()
     {
         WriteReport(StorageChannelDirectoryPath, STORAGE_SAVE_NAME, LATER_WRITE_TIME_UTC);

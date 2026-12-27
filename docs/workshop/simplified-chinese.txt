@@ -1,0 +1,40 @@
+Better Saves - 自动存档备份与恢复 [B42]
+
+[h1]自动备份存档，在游戏里就能恢复[/h1]
+游戏过程中，Better Saves 每分钟备份一次你的存档。角色死亡、游戏闪退或模组出错，损失的只是一分钟，而不是你的幸存者：选一个备份，点一下按钮，继续玩。
+
+[h2]安装（只需一次，仅限 Windows）[/h2]
+[olist]
+[*]点击[b]订阅[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.0/BetterSavesSetup.msi]下载 Better Saves 助手程序[/url]
+打开下载的文件。
+[*]在[b]模组[/b]中启用本模组，然后开始游戏
+[/olist]
+
+支持 Build 42，已在 42.23 上测试。仅限单人游戏。模组本身的文字目前是英文。
+
+[h2]主要功能[/h2]
+[list]
+[*][b]自动备份存档，[/b]每 60 秒一次，不卡顿、不掉帧。保留最新的 50 个，另外最近 7 天每天再保留一个。间隔和数量都可以自己设置。
+[*][b]在游戏里恢复：[/b]主菜单、暂停菜单和“载入游戏”界面都会列出你的备份，并附有截图、游戏内日期，以及角色当时是否还活着。
+[*][b]角色死亡后，[/b]点击 [b]Go back to a backup[/b]（回到某个备份）。角色还活着的最新备份已经自动选好。
+[*][b]快速存档：[/b]随时可以点击 [b]Back up now[/b]（立即备份）。
+[*][b]什么都不会丢：[/b]每个备份都会经过检查，被替换的存档也会作为备份保留。
+[*][b]已有的存档[/b]同样可以使用，而且游戏世界里的任何东西都不会改变。
+[/list]
+
+[h2]常见问题[/h2]
+[list]
+[*][b]为什么需要助手程序？[/b]模组不能复制文件，所以由一个小程序在后台完成。
+[*][b]它会联网吗？[/b]只在更新自己时联网，从本项目的 GitHub 发布页下载。
+[*][b]Windows 弹出蓝色窗口？[/b]Windows 还不认识这个文件。点击[b]更多信息[/b]，再点击[b]仍要运行[/b]。
+[*][b]游戏无法启动？[/b]在“开始”菜单中打开 [b]Better Saves - Go back to a backup[/b]。
+[*][b]出了问题？[/b]在 Better Saves 窗口中点击 [b]Report a problem[/b]（报告问题），然后粘贴到“讨论”区的同名主题里。
+[*][b]删除了某个存档？[/b]它的备份还会保留 30 天，所以仍然可以找回来。
+[*][b]备份在哪里？[/b]在用户文件夹里的 BetterSaves 文件夹中，都是普通的 zip 文件。
+[*][b]怎么卸载？[/b]取消订阅，然后在 Windows 设置的“应用”里卸载 Better Saves。你的备份会保留。
+[/list]
+
+这是一个非官方的开源模组：[url=https://github.com/nikosdaridis/better-saves-project-zomboid]GitHub 上的 Better Saves[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].

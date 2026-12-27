@@ -84,7 +84,7 @@ Steam, or [open an issue](https://github.com/nikosdaridis/better-saves-project-z
 
 ## Licence
 
-Better Saves is free software under the GNU Affero General Public License, version 3 or any later version: see
+Better Saves is open source under the GNU Affero General Public License, version 3 or any later version: see
 [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The licence covers the code, not the name Better Saves, its logo or the
 pictures of the game.
 

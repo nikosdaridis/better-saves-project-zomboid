@@ -389,7 +389,10 @@ public sealed class InGameCommandTests
         string saveKey = workspace.Identity.ToString();
         workspace.WriteSaveFile(HOT_SAVED_FILE_NAME, [9, 9, 9]);
 
-        Waiting.Until(() => game.Mod.GetBackups(saveKey).Count == 1, "The mod never had the backup in its list in the main menu.");
+        // The changed file soon gets a backup of its own, so the list may already hold two.
+        Waiting.Until(
+            () => game.Mod.GetBackups(saveKey).Exists(row => row.File == backup.FileName),
+            "The mod never had the backup in its list in the main menu.");
 
         Assert.True(game.Mod.Restore(saveKey, backup.FileName).WasAsked);
 

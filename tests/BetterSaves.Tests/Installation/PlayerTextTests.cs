@@ -1,15 +1,17 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using BetterSaves.Updating;
 
 namespace BetterSaves.Tests.Installation;
 
-public sealed class PlayerTextTests
+public sealed partial class PlayerTextTests
 {
     private const string TEXT_DIRECTORY_NAME = "PlayerTexts";
     private const string WORKSHOP_FILE_NAME = "workshop.txt";
     private const string README_FILE_NAME = "README.md";
     private const string TITLE_KEY = "title=";
     private const string DESCRIPTION_KEY = "description=";
+    private const string END_OF_TRANSLATED_TITLE = "\n\n";
     private const string FIRST_PUBLIC_VERSION = "1.0.0";
 
     // Steam cuts or refuses what is longer.
@@ -39,6 +41,28 @@ public sealed class PlayerTextTests
 
         Assert.Contains($"{HelperUpdater.RELEASES_ADDRESS}/v{FIRST_PUBLIC_VERSION}/{HelperUpdater.INSTALLER_FILE_NAME}", text, StringComparison.Ordinal);
     }
+
+    [Theory]
+    [InlineData("brazilian-portuguese.txt")]
+    [InlineData("russian.txt")]
+    [InlineData("simplified-chinese.txt")]
+    [InlineData("spanish.txt")]
+    public void ATranslatedPageHasThePartsAndLinksOfTheEnglishOne(string fileName)
+    {
+        string text = File.ReadAllText(GetTextFilePath(fileName)).TrimEnd('\n');
+        int titleLength = text.IndexOf(END_OF_TRANSLATED_TITLE, StringComparison.Ordinal);
+        string title = text[..titleLength];
+        string description = text[(titleLength + END_OF_TRANSLATED_TITLE.Length)..];
+
+        Assert.InRange(Encoding.UTF8.GetByteCount(title), 1, MAXIMUM_TITLE_BYTES);
+        Assert.InRange(Encoding.UTF8.GetByteCount(description), 1, MAXIMUM_DESCRIPTION_BYTES);
+        Assert.Equal(ReadTags(string.Join('\n', ReadValues(DESCRIPTION_KEY))), ReadTags(description));
+    }
+
+    private static IEnumerable<string> ReadTags(string description) => SteamTag().Matches(description).Select(tag => tag.Value);
+
+    [GeneratedRegex(@"\[/?[a-z0-9*]+(?:=[^\]]*)?\]")]
+    private static partial Regex SteamTag();
 
     private static IEnumerable<string> ReadValues(string key) =>
         File.ReadLines(GetTextFilePath(WORKSHOP_FILE_NAME))

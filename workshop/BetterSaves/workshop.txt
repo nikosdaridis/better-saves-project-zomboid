@@ -8,7 +8,7 @@ description=[olist]
 description=[*]Press [b]Subscribe[/b]
 description=[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.0/BetterSavesSetup.msi]Download the Better Saves helper[/url]
 description=Open the file.
-description=[*]Play
+description=[*]Activate the mod in [b]Mods[/b], and play
 description=[/olist]
 description=
 description=Works with Build 42, tested on 42.23. Singleplayer only.
@@ -35,7 +35,7 @@ description=[*][b]Where are the backups?[/b] In the folder BetterSaves in your u
 description=[*][b]How do I remove it?[/b] Unsubscribe, then uninstall Better Saves in Windows' settings, under Installed apps. Your backups stay.
 description=[/list]
 description=
-description=This is an unofficial mod, free and open source: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves on GitHub[/url]
+description=This is an unofficial, open source mod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves on GitHub[/url]
 description=
 description=Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
 tags=Build 42;QoL;Misc;Interface

@@ -4,6 +4,7 @@ using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Storage;
 using BetterSaves.Tests.GameIntegration;
+using static BetterSaves.Tests.TestWorkspace;
 
 namespace BetterSaves.Tests.Watching;
 
@@ -468,16 +469,6 @@ public sealed class InGameCommandTests
         using MemoryStream content = new();
         entryStream.CopyTo(content);
         return content.ToArray();
-    }
-
-    private static void AssertSameTree(Dictionary<string, byte[]> expectedContentMap, Dictionary<string, byte[]> actualContentMap)
-    {
-        Assert.Equal(expectedContentMap.Keys.Order(StringComparer.Ordinal), actualContentMap.Keys.Order(StringComparer.Ordinal));
-
-        foreach ((string relativePath, byte[] expectedContent) in expectedContentMap)
-        {
-            Assert.True(expectedContent.AsSpan().SequenceEqual(actualContentMap[relativePath]), $"{relativePath} differs.");
-        }
     }
 
     private sealed class SaveWriterLoop : IDisposable

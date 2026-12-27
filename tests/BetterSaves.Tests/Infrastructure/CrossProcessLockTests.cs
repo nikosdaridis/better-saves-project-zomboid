@@ -1,3 +1,5 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
 using BetterSaves.Infrastructure;
 
 namespace BetterSaves.Tests.Infrastructure;
@@ -23,6 +25,18 @@ public sealed class CrossProcessLockTests
         }
 
         Assert.False(CrossProcessLock.IsHeld(PURPOSE, workspace.HomePath));
+    }
+
+    [Fact]
+    [SupportedOSPlatform("windows")]
+    public void ALockThatThisProgramMayNotOpenIsHeld()
+    {
+        using TestWorkspace workspace = new();
+        MutexSecurity noAccessForAnyone = new();
+        noAccessForAnyone.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        using Mutex mutexOfAnAdministrator = MutexAcl.Create(initiallyOwned: false, CrossProcessLock.BuildName(PURPOSE, workspace.HomePath), out _, noAccessForAnyone);
+
+        Assert.True(CrossProcessLock.IsHeld(PURPOSE, workspace.HomePath));
     }
 
     [Fact]

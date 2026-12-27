@@ -22,6 +22,17 @@ public sealed record RestoreResult
     public required int FileCount { get; init; }
 }
 
+public enum RestoreActivity
+{
+    None,
+    UnderWay,
+
+    /// <summary>
+    /// The save is still in staging, where the game does not find it, and no program is at work on it any more.
+    /// </summary>
+    CutOff
+}
+
 /// <summary>
 /// The save and any staged restore are unchanged, so the call can be repeated once the game lets go.
 /// </summary>
@@ -118,6 +129,9 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
     private const string STAGING_LOCK_PURPOSE = "RestoreStaging";
 
     private static readonly TimeSpan STORE_LOCK_TIMEOUT = TimeSpan.FromMinutes(2);
+
+    // The watcher tries again and again while a save cannot be brought back, and the log needs to say so only once.
+    private readonly HashSet<(string StagingDirectoryPath, string Message)> _loggedRecoverySet = [];
 
     /// <summary>
     /// Only tests set it.
@@ -291,12 +305,7 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
     /// </summary>
     public bool IsBeingRestored(SaveIdentity identity)
     {
-        if (!Directory.Exists(paths.RestoreStagingRootPath))
-        {
-            return false;
-        }
-
-        foreach (string stagingDirectoryPath in Directory.EnumerateDirectories(paths.RestoreStagingRootPath))
+        foreach (string stagingDirectoryPath in ListStagingDirectories())
         {
             if (TryReadMarker(stagingDirectoryPath, out SaveIdentity stagedIdentity) && stagedIdentity == identity)
             {
@@ -305,6 +314,30 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Looks at the restores of every program. One that was cut off comes before one that is under way.
+    /// </summary>
+    public RestoreActivity FindActivity()
+    {
+        RestoreActivity activity = RestoreActivity.None;
+
+        foreach (string stagingDirectoryPath in ListStagingDirectories())
+        {
+            if (CrossProcessLock.IsHeld(STAGING_LOCK_PURPOSE, stagingDirectoryPath))
+            {
+                activity = RestoreActivity.UnderWay;
+            }
+            else if (Directory.Exists(Path.Combine(stagingDirectoryPath, PREVIOUS_DIRECTORY_NAME))
+                && TryReadMarker(stagingDirectoryPath, out SaveIdentity identity)
+                && !Directory.Exists(paths.GetSaveDirectoryPath(identity)))
+            {
+                return RestoreActivity.CutOff;
+            }
+        }
+
+        return activity;
     }
 
     /// <summary>
@@ -321,7 +354,7 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
 
         using CrossProcessLock storeLock = CrossProcessLock.Acquire(BackupRepository.STORE_LOCK_PURPOSE, paths.BackupRootPath, STORE_LOCK_TIMEOUT);
 
-        foreach (string stagingDirectoryPath in Directory.GetDirectories(paths.RestoreStagingRootPath))
+        foreach (string stagingDirectoryPath in ListStagingDirectories())
         {
             // A restore that still waits for the game to let go of its save owns its folder.
             if (CrossProcessLock.IsHeld(STAGING_LOCK_PURPOSE, stagingDirectoryPath))
@@ -333,9 +366,13 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
 
             if (Directory.Exists(previousDirectoryPath) && TryReadMarker(stagingDirectoryPath, out SaveIdentity identity))
             {
-                messages.Add(TryReadWholeJournal(stagingDirectoryPath) is SavePatchJournal journal
-                    ? FinishInterruptedRewrite(identity, stagingDirectoryPath, journal)
-                    : RecoverPreviousSave(identity, stagingDirectoryPath, previousDirectoryPath));
+                string message = RecoverSave(identity, stagingDirectoryPath, previousDirectoryPath);
+                messages.Add(message);
+
+                if (_loggedRecoverySet.Add((stagingDirectoryPath, message)))
+                {
+                    log.Warning(message);
+                }
             }
 
             if (!Directory.Exists(previousDirectoryPath))
@@ -346,12 +383,20 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
 
         TryDeleteStagingRootIfEmpty();
 
-        foreach (string message in messages)
-        {
-            log.Warning(message);
-        }
-
         return messages;
+    }
+
+    private string[] ListStagingDirectories()
+    {
+        try
+        {
+            return Directory.Exists(paths.RestoreStagingRootPath) ? Directory.GetDirectories(paths.RestoreStagingRootPath) : [];
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // Another program has finished the last restore in it at this very moment.
+            return [];
+        }
     }
 
     private static bool TryReadMarker(string stagingDirectoryPath, out SaveIdentity identity)
@@ -392,7 +437,7 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
         }
         catch (Exception)
         {
-            // The save has not changed yet, so it goes back as it was, and without a journal the next start will not finish what was given up.
+            // The save has not changed yet, so it goes back as it was, and without a journal nobody finishes what was given up.
             TryDeleteFile(stagedRestore.JournalFilePath);
             PutSaveBack(identity, previousDirectoryPath, saveDirectoryPath);
             throw;
@@ -412,7 +457,7 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             throw new IOException(
-                $"The go-back of {identity} stopped half-way: {exception.Message} The save waits in {stagedRestore.StagingDirectoryPath} and is finished the next time Better Saves starts.",
+                $"The go-back of {identity} stopped half-way: {exception.Message} The save waits in {stagedRestore.StagingDirectoryPath}, and Better Saves finishes the go-back by itself.",
                 exception);
         }
 
@@ -472,7 +517,21 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            log.Error($"The save {identity} could not be put back after a go-back that did not happen. It is kept, unchanged, in {previousDirectoryPath} until Better Saves starts again.", exception);
+            log.Error($"The save {identity} could not be put back after a go-back that did not happen. It is kept, unchanged, in {previousDirectoryPath}, and Better Saves puts it back by itself.", exception);
+        }
+    }
+
+    private string RecoverSave(SaveIdentity identity, string stagingDirectoryPath, string previousDirectoryPath)
+    {
+        try
+        {
+            return TryReadWholeJournal(stagingDirectoryPath) is SavePatchJournal journal
+                ? FinishInterruptedRewrite(identity, stagingDirectoryPath, journal)
+                : RecoverPreviousSave(identity, stagingDirectoryPath, previousDirectoryPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return $"{stagingDirectoryPath} holds {identity} from a go-back that was cut off half-way. It could not be brought back yet: {exception.Message}";
         }
     }
 
@@ -501,26 +560,13 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
     }
 
     /// <summary>
-    /// A journal that is missing, not whole or unreadable means the save never changed, so it is only renamed back.
+    /// A journal that is missing or not whole means the save never changed, and one that cannot be read says nothing, so it throws.
     /// </summary>
-    private SavePatchJournal? TryReadWholeJournal(string stagingDirectoryPath)
+    private static SavePatchJournal? TryReadWholeJournal(string stagingDirectoryPath)
     {
         string journalFilePath = Path.Combine(stagingDirectoryPath, SavePatcher.JOURNAL_FILE_NAME);
 
-        if (!File.Exists(journalFilePath))
-        {
-            return null;
-        }
-
-        try
-        {
-            return SavePatcher.ReadJournal(journalFilePath);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            log.Warning($"The journal of an interrupted go-back in {stagingDirectoryPath} cannot be read: {exception.Message}");
-            return null;
-        }
+        return File.Exists(journalFilePath) ? SavePatcher.ReadJournal(journalFilePath) : null;
     }
 
     private string RecoverPreviousSave(SaveIdentity identity, string stagingDirectoryPath, string previousDirectoryPath)
@@ -529,7 +575,7 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
 
         if (!Directory.Exists(saveDirectoryPath))
         {
-            Directory.Move(previousDirectoryPath, saveDirectoryPath);
+            SavePatcher.MoveDirectory(previousDirectoryPath, saveDirectoryPath);
             return $"An interrupted restore of {identity} was rolled back: the save is as it was before the restore.";
         }
 

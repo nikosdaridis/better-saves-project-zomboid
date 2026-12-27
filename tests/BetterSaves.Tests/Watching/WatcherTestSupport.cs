@@ -27,6 +27,7 @@ internal static class WatcherTestTimings
         MinimumTickSpacing = TimeSpan.FromMilliseconds(10),
         HeartbeatInterval = TimeSpan.FromMilliseconds(200),
         RestoreRetryInterval = TimeSpan.FromMilliseconds(50),
+        StrandedSaveRetryInterval = TimeSpan.FromMilliseconds(50),
         BackupIntervalOverride = TimeSpan.FromHours(1)
     };
 }

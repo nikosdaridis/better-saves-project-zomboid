@@ -12,6 +12,8 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
     // The game's reader takes no byte order mark.
     private static readonly UTF8Encoding FILE_ENCODING = new(encoderShouldEmitUTF8Identifier: false);
 
+    private ModReport? _lastReport;
+
     /// <summary>
     /// The folder in the game's Lua folder, which every file path below names.
     /// </summary>
@@ -84,10 +86,18 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
         return TryWriteValues(BackupListFilePath, pairs);
     }
 
-    public ModReport? TryReadReport() =>
-        TryReadValues(ReportFilePath) is Dictionary<string, string> valueMap && ModReport.TryCreate(valueMap, out ModReport? report)
-            ? report
-            : null;
+    /// <summary>
+    /// Returns the report before while the game rewrites the file, so a report's age says whether the mod still answers.
+    /// </summary>
+    public ModReport? TryReadReport()
+    {
+        if (TryReadValues(ReportFilePath) is Dictionary<string, string> valueMap && ModReport.TryCreate(valueMap, out ModReport? report))
+        {
+            _lastReport = report;
+        }
+
+        return _lastReport;
+    }
 
     public ModSettingsChange? TryReadSettingsChange() =>
         TryReadValues(SettingsFilePath) is Dictionary<string, string> valueMap && ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change)

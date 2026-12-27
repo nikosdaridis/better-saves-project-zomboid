@@ -3,6 +3,8 @@ using BetterSaves.Domain;
 using BetterSaves.Infrastructure;
 using BetterSaves.Restore;
 using BetterSaves.Storage;
+using BetterSaves.Tests.Watching;
+using static BetterSaves.Tests.TestWorkspace;
 
 namespace BetterSaves.Tests.Restore;
 
@@ -24,6 +26,10 @@ public sealed class SaveRestorerTests
 
     // The sample save has more than a hundred files, so the percent has many steps to take.
     private const int MINIMUM_REPORTED_STEP_COUNT = 10;
+
+    private const string STAGING_DIRECTORY_NAME = "20261202-060000-000";
+
+    private static readonly TimeSpan OTHER_PROGRAM_WORK_TIME = TimeSpan.FromMilliseconds(300);
 
     [Fact]
     public void ARestoreBringsBackEveryFileAndKeepsTheStateItReplaced()
@@ -341,6 +347,8 @@ public sealed class SaveRestorerTests
         restorer.PutInPlace(stagedRestore, game: null, CancellationToken.None);
         stagedRestore.Release();
 
+        Assert.Equal(RestoreActivity.None, restorer.FindActivity());
+
         List<string> messages = restorer.RecoverInterruptedRestores();
         BackupDescriptor? safetyBackup = workspace.Repository.ListBackups(workspace.Identity).Find(static candidate => candidate.Kind == BackupKind.PreRestore);
 
@@ -361,11 +369,8 @@ public sealed class SaveRestorerTests
         workspace.WriteSampleSave();
         Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
 
-        // What a power cut between the two renames leaves, the save moved away and nothing in its place yet.
-        string stagingDirectoryPath = Path.Combine(workspace.Paths.RestoreStagingRootPath, "20261202-060000-000");
-        Directory.CreateDirectory(stagingDirectoryPath);
-        File.WriteAllText(Path.Combine(stagingDirectoryPath, "restore.txt"), workspace.Identity.ToString());
-        Directory.Move(workspace.SaveDirectoryPath, Path.Combine(stagingDirectoryPath, "previous"));
+        // What a power cut between the two renames leaves.
+        MoveSaveIntoStaging(workspace);
 
         List<string> messages = new SaveRestorer(workspace.Paths, workspace.Repository, NullLog.Instance).RecoverInterruptedRestores();
 
@@ -458,8 +463,6 @@ public sealed class SaveRestorerTests
     [Fact]
     public void AGoBackThatWasCutOffWhileItRewroteTheSaveIsFinishedOnTheNextStart()
     {
-        const int CHANGES_BEFORE_THE_CUT = 2;
-
         using TestWorkspace workspace = new();
         workspace.WriteSampleSave();
         workspace.MarkEverySaveFileWrittenLongAgo();
@@ -468,22 +471,7 @@ public sealed class SaveRestorerTests
         ChangeSave(workspace);
         Dictionary<string, byte[]> changedContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
 
-        // The program ends after the second change to the save, with no chance to clean up, as in a power cut.
-        SaveRestorer cutOffRestorer = new(workspace.Paths, workspace.Repository, NullLog.Instance)
-        {
-            AfterRewriteChange = changeCount =>
-            {
-                if (changeCount == CHANGES_BEFORE_THE_CUT)
-                {
-                    throw new SimulatedPowerCutException();
-                }
-            }
-        };
-        StagedRestore stagedRestore = cutOffRestorer.Stage(backup, CancellationToken.None);
-
-        Assert.Throws<SimulatedPowerCutException>(() => cutOffRestorer.PutInPlace(stagedRestore, game: null, CancellationToken.None));
-        stagedRestore.Release();
-        Assert.False(Directory.Exists(workspace.SaveDirectoryPath));
+        workspace.CutOffRestore(backup).Release();
 
         List<string> messages = new SaveRestorer(workspace.Paths, workspace.Repository, NullLog.Instance).RecoverInterruptedRestores();
 
@@ -557,11 +545,7 @@ public sealed class SaveRestorerTests
         Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
 
         // What a power cut leaves while the journal is written, the save moved away unchanged and the journal without its last line.
-        string stagingDirectoryPath = Path.Combine(workspace.Paths.RestoreStagingRootPath, "20261202-060000-000");
-        string journalFilePath = Path.Combine(stagingDirectoryPath, "patch.txt");
-        Directory.CreateDirectory(stagingDirectoryPath);
-        File.WriteAllText(Path.Combine(stagingDirectoryPath, "restore.txt"), workspace.Identity.ToString());
-        Directory.Move(workspace.SaveDirectoryPath, Path.Combine(stagingDirectoryPath, "previous"));
+        string journalFilePath = Path.Combine(MoveSaveIntoStaging(workspace), "patch.txt");
         SavePatcher.WriteJournal(journalFilePath, "2026-12-02_06-00-00_prerestore_closed.zip", new SavePatchSteps([CHANGED_FILE_PATH, CHUNK_PATH], [], []));
 
         Assert.NotNull(SavePatcher.ReadJournal(journalFilePath));
@@ -575,6 +559,118 @@ public sealed class SaveRestorerTests
         Assert.Single(messages);
         AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
         Assert.False(Directory.Exists(workspace.Paths.RestoreStagingRootPath));
+    }
+
+    [Fact]
+    public void ARestoreIsUnderWayWhileItsProgramRunsAndCutOffOnceItHasEnded()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        ChangeSave(workspace);
+        SaveRestorer restorer = new(workspace.Paths, workspace.Repository, NullLog.Instance);
+
+        Assert.Equal(RestoreActivity.None, restorer.FindActivity());
+
+        StagedRestore cutOffRestore = workspace.CutOffRestore(backup);
+
+        Assert.Equal(RestoreActivity.UnderWay, restorer.FindActivity());
+
+        cutOffRestore.Release();
+
+        Assert.Equal(RestoreActivity.CutOff, restorer.FindActivity());
+
+        restorer.RecoverInterruptedRestores();
+
+        Assert.Equal(RestoreActivity.None, restorer.FindActivity());
+    }
+
+    [Fact]
+    public void AnUnpackedBackupOfADeletedGameIsNoSaveToBringBack()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        SaveRestorer restorer = new(workspace.Paths, workspace.Repository, NullLog.Instance);
+
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        restorer.Stage(backup, CancellationToken.None).Release();
+
+        Assert.Equal(RestoreActivity.None, restorer.FindActivity());
+    }
+
+    [Fact]
+    public void ASaveThatIsStillInUseComesBackAtALaterTryAndIsLoggedOnce()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        string usedFilePath = Path.Combine(MoveSaveIntoStaging(workspace), "previous", CHANGED_FILE_PATH);
+        RecordingLog log = new();
+        SaveRestorer restorer = new(workspace.Paths, workspace.Repository, log);
+        string refusalMessage;
+
+        using (File.OpenRead(usedFilePath))
+        {
+            refusalMessage = Assert.Single(restorer.RecoverInterruptedRestores());
+
+            Assert.Equal([refusalMessage], restorer.RecoverInterruptedRestores());
+            Assert.Equal(RestoreActivity.CutOff, restorer.FindActivity());
+        }
+
+        string recoveryMessage = Assert.Single(restorer.RecoverInterruptedRestores());
+
+        AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
+        Assert.Equal($"WARN  {refusalMessage}{Environment.NewLine}WARN  {recoveryMessage}", log.ToString());
+    }
+
+    [Fact]
+    public void AGoBackWhoseJournalCannotBeReadYetIsFinishedAtALaterTry()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        ChangeSave(workspace);
+        StagedRestore cutOffRestore = workspace.CutOffRestore(backup);
+        cutOffRestore.Release();
+        SaveRestorer restorer = new(workspace.Paths, workspace.Repository, NullLog.Instance);
+
+        using (new FileStream(cutOffRestore.JournalFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            restorer.RecoverInterruptedRestores();
+
+            // The save is half rewritten, so the game must not get it like this.
+            Assert.False(Directory.Exists(workspace.SaveDirectoryPath));
+        }
+
+        restorer.RecoverInterruptedRestores();
+
+        AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
+    }
+
+    [Fact]
+    public void ARestoreThatAnotherProgramFinishesInTheMeantimeLeavesNothingToRecover()
+    {
+        using TestWorkspace workspace = new();
+        Directory.CreateDirectory(Path.Combine(workspace.Paths.RestoreStagingRootPath, STAGING_DIRECTORY_NAME));
+        using ManualResetEventSlim isOtherProgramAtWork = new();
+        Thread otherProgram = new(() =>
+        {
+            using CrossProcessLock storeLock = CrossProcessLock.Acquire(BackupRepository.STORE_LOCK_PURPOSE, workspace.Paths.BackupRootPath, TimeSpan.Zero);
+            isOtherProgramAtWork.Set();
+
+            // Long enough for the recovery below to wait for the lock.
+            Thread.Sleep(OTHER_PROGRAM_WORK_TIME);
+            Directory.Delete(workspace.Paths.RestoreStagingRootPath, recursive: true);
+        });
+        otherProgram.Start();
+        isOtherProgramAtWork.Wait();
+
+        List<string> messages = new SaveRestorer(workspace.Paths, workspace.Repository, NullLog.Instance).RecoverInterruptedRestores();
+        otherProgram.Join();
+
+        Assert.Empty(messages);
     }
 
     [Theory]
@@ -695,22 +791,22 @@ public sealed class SaveRestorerTests
         File.Move(rewrittenFilePath, archiveFilePath, overwrite: true);
     }
 
+    /// <summary>
+    /// Leaves the save unchanged in staging, with nothing in its place, and returns the staging folder.
+    /// </summary>
+    private static string MoveSaveIntoStaging(TestWorkspace workspace)
+    {
+        string stagingDirectoryPath = Path.Combine(workspace.Paths.RestoreStagingRootPath, STAGING_DIRECTORY_NAME);
+        Directory.CreateDirectory(stagingDirectoryPath);
+        File.WriteAllText(Path.Combine(stagingDirectoryPath, "restore.txt"), workspace.Identity.ToString());
+        Directory.Move(workspace.SaveDirectoryPath, Path.Combine(stagingDirectoryPath, "previous"));
+        return stagingDirectoryPath;
+    }
+
     private static void ChangeSave(TestWorkspace workspace)
     {
         workspace.WriteSaveFile(CHANGED_FILE_PATH, [1, 2, 3]);
         workspace.WriteSaveFile(ADDED_FILE_PATH, [4, 5, 6, 7]);
         File.Delete(Path.Combine(workspace.SaveDirectoryPath, DELETED_FILE_PATH));
     }
-
-    private static void AssertSameTree(Dictionary<string, byte[]> expectedContentMap, Dictionary<string, byte[]> actualContentMap)
-    {
-        Assert.Equal(expectedContentMap.Keys.Order(StringComparer.Ordinal), actualContentMap.Keys.Order(StringComparer.Ordinal));
-
-        foreach ((string relativePath, byte[] expectedContent) in expectedContentMap)
-        {
-            Assert.True(expectedContent.AsSpan().SequenceEqual(actualContentMap[relativePath]), $"{relativePath} differs.");
-        }
-    }
-
-    private sealed class SimulatedPowerCutException() : Exception("The power went off, as far as the go-back can tell.");
 }

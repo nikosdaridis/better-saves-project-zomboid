@@ -3,6 +3,7 @@ using BetterSaves.Capture;
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.Infrastructure;
+using BetterSaves.Restore;
 using BetterSaves.Storage;
 
 namespace BetterSaves.Tests;
@@ -15,6 +16,7 @@ internal sealed class TestWorkspace : IDisposable
     private const string ROOT_DIRECTORY_PREFIX = "better-saves-tests-";
     private const string HOME_DIRECTORY_NAME = "home";
     private const string ZOMBOID_DIRECTORY_NAME = "Zomboid";
+    private const int CHANGES_BEFORE_THE_CUT = 2;
 
     private static readonly TimeSpan LONG_AGO = TimeSpan.FromHours(1);
 
@@ -84,6 +86,28 @@ internal sealed class TestWorkspace : IDisposable
         }
     }
 
+    /// <summary>
+    /// Leaves the save half rewritten in staging. The program that did it counts as ended once the caller releases what this returns.
+    /// </summary>
+    public StagedRestore CutOffRestore(BackupDescriptor backup)
+    {
+        SaveRestorer cutOffRestorer = new(Paths, Repository, NullLog.Instance)
+        {
+            AfterRewriteChange = static changeCount =>
+            {
+                if (changeCount == CHANGES_BEFORE_THE_CUT)
+                {
+                    throw new SimulatedPowerCutException();
+                }
+            }
+        };
+        StagedRestore stagedRestore = cutOffRestorer.Stage(backup, CancellationToken.None);
+
+        Assert.Throws<SimulatedPowerCutException>(() => cutOffRestorer.PutInPlace(stagedRestore, game: null, CancellationToken.None));
+        Assert.False(Directory.Exists(SaveDirectoryPath));
+        return stagedRestore;
+    }
+
     public static void RemoveIndexFromBackup(string backupFilePath)
     {
         using ZipArchive archive = ZipFile.Open(backupFilePath, ZipArchiveMode.Update);
@@ -104,6 +128,16 @@ internal sealed class TestWorkspace : IDisposable
         return contentByPathMap;
     }
 
+    public static void AssertSameTree(Dictionary<string, byte[]> expectedContentMap, Dictionary<string, byte[]> actualContentMap)
+    {
+        Assert.Equal(expectedContentMap.Keys.Order(StringComparer.Ordinal), actualContentMap.Keys.Order(StringComparer.Ordinal));
+
+        foreach ((string relativePath, byte[] expectedContent) in expectedContentMap)
+        {
+            Assert.True(expectedContent.AsSpan().SequenceEqual(actualContentMap[relativePath]), $"{relativePath} differs.");
+        }
+    }
+
     public static byte[] RandomBytes(Random random, int length)
     {
         byte[] bytes = new byte[length];
@@ -122,4 +156,6 @@ internal sealed class TestWorkspace : IDisposable
             // A leftover temp folder is not worth failing a test for.
         }
     }
+
+    private sealed class SimulatedPowerCutException() : Exception("The power went off, as far as the go-back can tell.");
 }

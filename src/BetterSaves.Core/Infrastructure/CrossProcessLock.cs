@@ -43,12 +43,20 @@ public sealed class CrossProcessLock : IDisposable
     /// </summary>
     public static bool IsHeld(string purpose, string guardedDirectoryPath)
     {
-        if (!Mutex.TryOpenExisting(BuildName(purpose, guardedDirectoryPath), out Mutex? existingMutex))
+        try
         {
-            return false;
+            if (!Mutex.TryOpenExisting(BuildName(purpose, guardedDirectoryPath), out Mutex? existingMutex))
+            {
+                return false;
+            }
+
+            existingMutex.Dispose();
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Its holder runs as administrator and this program does not.
         }
 
-        existingMutex.Dispose();
         return true;
     }
 
@@ -58,7 +66,7 @@ public sealed class CrossProcessLock : IDisposable
         _mutex.Dispose();
     }
 
-    private static string BuildName(string purpose, string guardedDirectoryPath)
+    internal static string BuildName(string purpose, string guardedDirectoryPath)
     {
         // The path itself cannot be a lock name, since it holds separators and may be longer than a name can be.
         string normalizedPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(guardedDirectoryPath)).ToUpperInvariant();

@@ -105,6 +105,7 @@ public sealed class WatcherService : IDisposable
     private List<BackupListing> _publishedBackupListings = [];
     private DateTimeOffset _lastBackupListCheckUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastDeletedGameCheckUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastStrandedSaveAttemptUtc = DateTimeOffset.MinValue;
     private long _backupListRevision;
     private bool _isBackupListStale = true;
     private long _commandId;
@@ -251,6 +252,7 @@ public sealed class WatcherService : IDisposable
             return TimeSpan.Zero;
         }
 
+        bool isRestoreUnderWay = LookAfterCutOffRestores();
         AbsorbActivity();
 
         GameProcessInfo? game = GameProcessProbe.Find(_options.GameProcessName);
@@ -266,7 +268,7 @@ public sealed class WatcherService : IDisposable
         // Before the backups, since a busy watcher renews the last announcement, which must be one of this run.
         WriteHeartbeatIfDue(game);
 
-        bool hasPendingWork = _updater is { IsUnderWay: true };
+        bool hasPendingWork = isRestoreUnderWay || _updater is { IsUnderWay: true };
         _isBackupDue = false;
 
         // No save may be added from here on, or the map would change while it is walked.
@@ -582,6 +584,37 @@ public sealed class WatcherService : IDisposable
             _log.Info("Stop requested.");
             _isStopRequested = true;
         }
+    }
+
+    /// <summary>
+    /// Another program can end in the middle of a restore at any time, such as the command line tool when its window is closed.
+    /// Returns true while the loop must look again soon.
+    /// </summary>
+    private bool LookAfterCutOffRestores()
+    {
+        if (_timeProvider.GetUtcNow() - _lastStrandedSaveAttemptUtc < _timings.StrandedSaveRetryInterval)
+        {
+            return true;
+        }
+
+        try
+        {
+            RestoreActivity activity = _restorer.FindActivity();
+
+            if (activity != RestoreActivity.CutOff)
+            {
+                return activity == RestoreActivity.UnderWay;
+            }
+
+            _restorer.RecoverInterruptedRestores();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            _log.Warning($"A save that a cut-off go-back left out of its folder could not be brought back: {exception.Message}");
+        }
+
+        _lastStrandedSaveAttemptUtc = _timeProvider.GetUtcNow();
+        return true;
     }
 
     private void RescanSaves()
@@ -1028,7 +1061,7 @@ public sealed class WatcherService : IDisposable
             WaitHandle.WaitAny(waitHandles, MOD_REPLY_POLL_INTERVAL);
             cancellationToken.ThrowIfCancellationRequested();
 
-            modReport = ReadModReport() ?? modReport;
+            modReport = ReadModReport();
 
             if (modReport is not null && modReport.LastRequestId == _requestId)
             {

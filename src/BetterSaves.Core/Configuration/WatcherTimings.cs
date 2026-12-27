@@ -106,6 +106,11 @@ public sealed record WatcherTimings
     public TimeSpan RestoreSettleTime { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// How long the watcher waits before it tries once more to bring back a save that a restore, cut off halfway, has left out of its folder.
+    /// </summary>
+    public TimeSpan StrandedSaveRetryInterval { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     /// How often the watcher looks for backups that someone else added or removed, such as the command line tool.
     /// </summary>
     public TimeSpan BackupListRefreshInterval { get; init; } = TimeSpan.FromSeconds(20);

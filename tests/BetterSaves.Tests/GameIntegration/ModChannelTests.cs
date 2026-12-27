@@ -64,6 +64,21 @@ public sealed class ModChannelTests : IDisposable
     }
 
     [Fact]
+    public void WhileTheGameRewritesTheReportTheOneBeforeStillCounts()
+    {
+        const string NEXT_SAVE_NAME = "TheNextSave";
+
+        WriteReport(LuaChannelDirectoryPath, LUA_FOLDER_SAVE_NAME, EARLIER_WRITE_TIME_UTC);
+        Assert.Equal(LUA_FOLDER_SAVE_NAME, _channel.TryReadReport()?.Identity.SaveName);
+
+        WriteReport(LuaChannelDirectoryPath, NEXT_SAVE_NAME, LATER_WRITE_TIME_UTC, isFinished: false);
+        Assert.Equal(LUA_FOLDER_SAVE_NAME, _channel.TryReadReport()?.Identity.SaveName);
+
+        WriteReport(LuaChannelDirectoryPath, NEXT_SAVE_NAME, LATER_WRITE_TIME_UTC);
+        Assert.Equal(NEXT_SAVE_NAME, _channel.TryReadReport()?.Identity.SaveName);
+    }
+
+    [Fact]
     public void OnceTheGameHasMadeTheModStorageTheWatchersFilesGoIntoBothFolders()
     {
         Directory.CreateDirectory(StorageChannelDirectoryPath);

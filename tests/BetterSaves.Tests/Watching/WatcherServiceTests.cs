@@ -8,6 +8,7 @@ using BetterSaves.Restore;
 using BetterSaves.Storage;
 using BetterSaves.Tests.GameIntegration;
 using BetterSaves.Watching;
+using static BetterSaves.Tests.TestWorkspace;
 
 namespace BetterSaves.Tests.Watching;
 
@@ -525,11 +526,39 @@ public sealed class WatcherServiceTests
         workspace.WriteSaveFile("map_t.bin", [9, 9, 9]);
 
         RestoreResult result = new SaveRestorer(workspace.Paths, workspace.Repository, NullLog.Instance).Restore(backup, CancellationToken.None);
-        Dictionary<string, byte[]> restoredContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
 
         Assert.NotNull(result.SafetyBackup);
-        Assert.Equal(originalContentMap.Keys.Order(StringComparer.Ordinal), restoredContentMap.Keys.Order(StringComparer.Ordinal));
-        Assert.All(originalContentMap, entry => Assert.True(entry.Value.AsSpan().SequenceEqual(restoredContentMap[entry.Key]), $"{entry.Key} differs."));
+        AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
+    }
+
+    [Fact]
+    public void AGoBackThatAnotherProgramDidNotFinishIsFinishedByTheRunningWatcher()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        Dictionary<string, byte[]> originalContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
+
+        // Nothing wakes the loop when a program ends, so it must stay awake by itself.
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { IdleTick = NEVER_IN_A_TEST });
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        workspace.WriteSaveFile("map_t.bin", [9, 9, 9]);
+        watcher.WaitForBackups(2);
+
+        StagedRestore cutOffRestore = workspace.CutOffRestore(backup);
+        Thread.Sleep(NO_BACKUP_OBSERVATION_TIME);
+
+        // The other program still runs, so the restore is its own to finish.
+        Assert.False(Directory.Exists(workspace.SaveDirectoryPath));
+
+        using (File.OpenRead(Path.Combine(cutOffRestore.PreviousDirectoryPath, "players.db")))
+        {
+            cutOffRestore.Release();
+            WaitUntil(() => watcher.Log.Contains("could not be finished", StringComparison.Ordinal), "The watcher never tried to finish the go-back.");
+        }
+
+        WaitUntil(() => Directory.Exists(workspace.SaveDirectoryPath), "The save that the other program left behind never came back.");
+
+        AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
     }
 
     [Fact]
@@ -623,10 +652,7 @@ public sealed class WatcherServiceTests
         }
 
         WaitForAnswer(channel, commandId, ModCommandState.Done, watcher);
-        Dictionary<string, byte[]> restoredContentMap = TestWorkspace.ReadTree(workspace.SaveDirectoryPath);
-
-        Assert.Equal(originalContentMap.Keys.Order(StringComparer.Ordinal), restoredContentMap.Keys.Order(StringComparer.Ordinal));
-        Assert.All(originalContentMap, entry => Assert.True(entry.Value.AsSpan().SequenceEqual(restoredContentMap[entry.Key]), $"{entry.Key} differs."));
+        AssertSameTree(originalContentMap, TestWorkspace.ReadTree(workspace.SaveDirectoryPath));
 
         BackupDescriptor safetyBackup = WaitFor(
             () => workspace.Repository.ListBackups(workspace.Identity).Find(static candidate => candidate.Kind == BackupKind.PreRestore),

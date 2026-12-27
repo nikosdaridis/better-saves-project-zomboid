@@ -348,7 +348,7 @@ local function mayAsk()
     if not rating.isDue or rating.hasFailed then
         return false
     end
-    if BetterSaves.getHealth() ~= HEALTH.PROTECTED or BetterSaves.isWorking() or isControllerInUse() then
+    if BetterSaves.getHealth() ~= HEALTH.PROTECTED or BetterSaves.isGoingBack() or isControllerInUse() then
         return false
     end
     local _, isDead = BetterSaves.getCharacter()

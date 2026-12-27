@@ -2052,10 +2052,8 @@ function BetterSaves.isBusy()
     return isBusy()
 end
 
--- Returns whether a backup or a restore is under way, whoever asked for it.
-function BetterSaves.isWorking()
-    local isCommandUnderWay = isBusy() and isBackupOrRestore(state.command)
-    return isCommandUnderWay or state.watcherAnswer.isBusy
+function BetterSaves.isGoingBack()
+    return isBusy() and state.command.kind == COMMAND.RESTORE
 end
 
 -- Returns the save and the backup of a restore asked for inside that save and still under way, or nil.

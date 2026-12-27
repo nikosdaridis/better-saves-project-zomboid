@@ -83,7 +83,6 @@ public sealed class ModRatingTests : IDisposable
         ThePlayerPlays,
         TheCharacterIsDead,
         AScreenOfTheGameIsOpen,
-        ABackupRuns,
         AGoBackRuns,
         TheLastBackupFailed,
         TheHelperIsMissing,
@@ -442,7 +441,6 @@ public sealed class ModRatingTests : IDisposable
     [InlineData(Obstacle.ThePlayerPlays)]
     [InlineData(Obstacle.TheCharacterIsDead)]
     [InlineData(Obstacle.AScreenOfTheGameIsOpen)]
-    [InlineData(Obstacle.ABackupRuns)]
     [InlineData(Obstacle.AGoBackRuns)]
     [InlineData(Obstacle.TheLastBackupFailed)]
     [InlineData(Obstacle.TheHelperIsMissing)]
@@ -461,6 +459,43 @@ public sealed class ModRatingTests : IDisposable
 
         TakeOutOfTheWay(obstacle);
         AdvanceAndTick();
+        Assert.NotNull(ReadCard());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCardStaysOnTheScreenWhileABackupRuns(bool isAskedForByThePlayer)
+    {
+        MakeCardDue();
+        OpenPauseMenu();
+        Assert.NotNull(ReadCard());
+
+        if (isAskedForByThePlayer)
+        {
+            Assert.True(_mod.BackUpNow().WasAsked);
+        }
+
+        Announce(isBusy: true);
+        AdvanceAndTick();
+        Assert.NotNull(ReadCard());
+
+        TellAboutBackup(ModNoticeKind.Backup);
+        AdvanceAndTick();
+        Assert.NotNull(ReadCard());
+    }
+
+    [Fact]
+    public void TheCardStaysAwayWhileAGoBackFromInsideASaveRunsInTheMainMenu()
+    {
+        MakeCardDue();
+        OpenPauseMenu();
+        AskToGoBack(_workspace.Identity);
+        StartGameAgain();
+        Assert.Null(ReadCard());
+
+        AnswerCommand(ModCommandState.Done);
+        AdvanceAndTickInMenu();
         Assert.NotNull(ReadCard());
     }
 
@@ -841,7 +876,6 @@ public sealed class ModRatingTests : IDisposable
             Obstacle.ThePlayerPlays => () => _mod.IsPauseMenuOpen = false,
             Obstacle.TheCharacterIsDead => Die,
             Obstacle.AScreenOfTheGameIsOpen => () => _mod.Evaluate("MainScreen.instance.bottomPanel:setVisible(false)"),
-            Obstacle.ABackupRuns => () => Announce(isBusy: true),
             Obstacle.AGoBackRuns => () => AskToGoBack(_otherIdentity),
             Obstacle.TheLastBackupFailed => () => TellAboutBackup(ModNoticeKind.Warning),
             Obstacle.TheHelperIsMissing => () => File.Delete(_channel.AnnouncementFilePath),
@@ -862,7 +896,7 @@ public sealed class ModRatingTests : IDisposable
             Obstacle.AScreenOfTheGameIsOpen => () => _mod.Evaluate("MainScreen.instance.bottomPanel:setVisible(true)"),
             Obstacle.AGoBackRuns => () => AnswerCommand(ModCommandState.Done),
             Obstacle.TheLastBackupFailed => () => TellAboutBackup(ModNoticeKind.Backup),
-            Obstacle.ABackupRuns or Obstacle.TheHelperIsMissing or Obstacle.TheHelperHasStopped or Obstacle.TheHelperIsTooOld => () => Announce(),
+            Obstacle.TheHelperIsMissing or Obstacle.TheHelperHasStopped or Obstacle.TheHelperIsTooOld => () => Announce(),
             Obstacle.AControllerIsUsed => () => _mod.Evaluate("TestUi.mainMenuJoypad = nil"),
             _ => throw new ArgumentOutOfRangeException(nameof(obstacle), $"Not expected: {obstacle}")
         };

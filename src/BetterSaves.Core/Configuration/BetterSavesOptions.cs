@@ -61,6 +61,11 @@ public sealed record BetterSavesOptions
 
     public int LogRetentionDays { get; init; } = 14;
 
+    /// <summary>
+    /// It counts only for a game that was deleted on the game's own Load screen.
+    /// </summary>
+    public bool DeleteBackupsOfDeletedGames { get; init; } = true;
+
     [JsonIgnore]
     public TimeSpan BackupInterval => TimeSpan.FromSeconds(BackupIntervalSeconds);
 

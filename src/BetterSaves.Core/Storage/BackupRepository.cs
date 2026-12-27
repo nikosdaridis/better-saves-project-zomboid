@@ -196,6 +196,24 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         }
     }
 
+    /// <summary>
+    /// Returns how many it deleted, as one that a program has open stays.
+    /// </summary>
+    internal int DeleteBackups(SaveIdentity identity)
+    {
+        int deletedCount = 0;
+
+        foreach (BackupDescriptor backup in ListBackups(identity))
+        {
+            if (TryDeleteFile(backup.FilePath))
+            {
+                deletedCount++;
+            }
+        }
+
+        return deletedCount;
+    }
+
     public int DeleteUnfinishedBackups()
     {
         if (!Directory.Exists(paths.BackupRootPath))
@@ -218,7 +236,10 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         return deletedCount;
     }
 
-    private List<SaveIdentity> ListBackupFolders()
+    /// <summary>
+    /// Also returns the saves whose folder holds no backup.
+    /// </summary>
+    internal List<SaveIdentity> ListBackupFolders()
     {
         List<SaveIdentity> saves = [];
 

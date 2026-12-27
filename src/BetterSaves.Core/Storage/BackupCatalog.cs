@@ -19,9 +19,19 @@ public sealed record BackupListing
     /// The name of the picture's copy that the mod can load, or <see langword="null"/> until there is one.
     /// </summary>
     public string? PictureFileName { get; init; }
+
+    /// <summary>
+    /// Set only on the newest backup of a save that is gone.
+    /// </summary>
+    public SaveAbsence? Absence { get; init; }
 }
 
 public sealed record SavePicture(DateTimeOffset WrittenUtc, long LengthBytes);
+
+/// <summary>
+/// Without <paramref name="BackupsDeletedUtc"/> the backups stay.
+/// </summary>
+public sealed record SaveAbsence(bool WasDeletedInGame, DateTimeOffset? BackupsDeletedUtc);
 
 internal sealed record ArchiveSummary(BackupManifest? Manifest, SavePicture? Picture);
 

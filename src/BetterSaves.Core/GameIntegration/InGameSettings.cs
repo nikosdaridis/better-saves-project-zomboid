@@ -40,7 +40,12 @@ internal static class InGameSettings
             ModProtocol.SHOW_NOTICES_KEY,
             nameof(BetterSavesOptions.ShowInGameNotices),
             static options => options.ShowInGameNotices,
-            static (options, areShown) => options with { ShowInGameNotices = areShown })
+            static (options, areShown) => options with { ShowInGameNotices = areShown }),
+        ForFlag(
+            ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY,
+            nameof(BetterSavesOptions.DeleteBackupsOfDeletedGames),
+            static options => options.DeleteBackupsOfDeletedGames,
+            static (options, areDeleted) => options with { DeleteBackupsOfDeletedGames = areDeleted })
     ];
 
     public static void AppendTo(List<KeyValuePair<string, string>> pairs, BetterSavesOptions options)

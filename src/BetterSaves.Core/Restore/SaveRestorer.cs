@@ -287,6 +287,27 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
     }
 
     /// <summary>
+    /// True also for a restore that was cut off, since staging may then hold the only copy of the save.
+    /// </summary>
+    public bool IsBeingRestored(SaveIdentity identity)
+    {
+        if (!Directory.Exists(paths.RestoreStagingRootPath))
+        {
+            return false;
+        }
+
+        foreach (string stagingDirectoryPath in Directory.EnumerateDirectories(paths.RestoreStagingRootPath))
+        {
+            if (TryReadMarker(stagingDirectoryPath, out SaveIdentity stagedIdentity) && stagedIdentity == identity)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// Returns a line for each staging folder that held a save, and none for one that held only an unpacked backup.
     /// </summary>
     public List<string> RecoverInterruptedRestores()
@@ -308,12 +329,9 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
                 continue;
             }
 
-            string markerFilePath = Path.Combine(stagingDirectoryPath, MARKER_FILE_NAME);
             string previousDirectoryPath = Path.Combine(stagingDirectoryPath, PREVIOUS_DIRECTORY_NAME);
 
-            if (File.Exists(markerFilePath)
-                && Directory.Exists(previousDirectoryPath)
-                && SaveIdentity.TryParse(File.ReadAllText(markerFilePath), out SaveIdentity identity))
+            if (Directory.Exists(previousDirectoryPath) && TryReadMarker(stagingDirectoryPath, out SaveIdentity identity))
             {
                 messages.Add(TryReadWholeJournal(stagingDirectoryPath) is SavePatchJournal journal
                     ? FinishInterruptedRewrite(identity, stagingDirectoryPath, journal)
@@ -334,6 +352,14 @@ public sealed class SaveRestorer(BetterSavesPaths paths, BackupRepository reposi
         }
 
         return messages;
+    }
+
+    private static bool TryReadMarker(string stagingDirectoryPath, out SaveIdentity identity)
+    {
+        identity = default;
+        string markerFilePath = Path.Combine(stagingDirectoryPath, MARKER_FILE_NAME);
+
+        return File.Exists(markerFilePath) && SaveIdentity.TryParse(File.ReadAllText(markerFilePath), out identity);
     }
 
     private void RewriteSave(StagedRestore stagedRestore, RestorePatch patch, string saveDirectoryPath, GameSnapshotInfo? game, CancellationToken cancellationToken)

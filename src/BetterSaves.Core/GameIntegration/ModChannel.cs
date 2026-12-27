@@ -1,4 +1,5 @@
 using System.Text;
+using BetterSaves.Domain;
 using BetterSaves.Storage;
 
 namespace BetterSaves.GameIntegration;
@@ -32,10 +33,26 @@ public sealed class ModChannel(string channelDirectoryPath, string? storageChann
 
     public string LogFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.LOG_FILE_NAME);
 
+    public string DeletedSavesFilePath { get; } = Path.Combine(channelDirectoryPath, ModProtocol.DELETED_SAVES_FILE_NAME);
+
     public ModCommand? TryReadCommand() =>
         TryReadValues(CommandFilePath) is Dictionary<string, string> valueMap && ModCommand.TryCreate(valueMap, out ModCommand? command)
             ? command
             : null;
+
+    /// <summary>
+    /// Returns the saves that the player has deleted in the game since the last call.
+    /// </summary>
+    public IReadOnlyList<SaveIdentity> TakeDeletedSaves()
+    {
+        if (TryReadValues(DeletedSavesFilePath) is not Dictionary<string, string> valueMap || DeletedSavesMessage.Read(valueMap) is not { Count: > 0 } deletedSaves)
+        {
+            return [];
+        }
+
+        // Nothing is taken while the file cannot be emptied, or the same saves would be taken on every call.
+        return TryWriteValues(DeletedSavesFilePath, DeletedSavesMessage.EMPTY) ? deletedSaves : [];
+    }
 
     public HelperRelease? TryReadHelperRelease() =>
         TryReadValues(ReleaseFilePath) is Dictionary<string, string> valueMap ? HelperRelease.TryCreate(valueMap) : null;

@@ -17,6 +17,7 @@ internal static class ModProtocol
     public const string COMMAND_FILE_NAME = "command.txt";
     public const string RELEASE_FILE_NAME = "release.txt";
     public const string LOG_FILE_NAME = "log.txt";
+    public const string DELETED_SAVES_FILE_NAME = "deleted.txt";
 
     public static readonly long LATEST_TIMESTAMP_NUMBER = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
@@ -32,6 +33,7 @@ internal static class ModProtocol
     public const string DAILY_BACKUP_COUNT_KEY = "dailyBackupCount";
     public const string SAVE_GAME_BEFORE_BACKUP_KEY = "saveGameBeforeBackup";
     public const string SHOW_NOTICES_KEY = "showNotices";
+    public const string DELETE_BACKUPS_OF_DELETED_GAMES_KEY = "deleteBackupsOfDeletedGames";
 
     public const string HEARTBEAT_KEY = "heartbeatUnixMs";
     public const string REQUEST_ID_KEY = "requestId";
@@ -72,6 +74,10 @@ internal static class ModProtocol
     public const string BACKUP_SIZE_KEY = "sizeBytes";
     public const string BACKUP_PICTURE_KEY = "picture";
     public const string BACKUP_PICTURE_TIME_KEY = "pictureUnixMs";
+    public const string SAVE_STATE_KEY = "saveState";
+    public const string BACKUPS_DELETION_TIME_KEY = "backupsDeletedUnixMs";
+    public const string DELETED_SAVE_STATE = "deleted";
+    public const string GONE_SAVE_STATE = "gone";
 
     public const string COMMAND_ID_KEY = "commandId";
     public const string COMMAND_KEY = "command";
@@ -82,6 +88,7 @@ internal static class ModProtocol
     public const string BACKUP_NOW_COMMAND = "backup-now";
     public const string RESTORE_COMMAND = "restore";
     public const string OPEN_FOLDER_COMMAND = "open-folder";
+    public const string DELETE_BACKUPS_COMMAND = "delete-backups";
 
     public const string HELPER_VERSION_KEY = "helperVersion";
     public const string HELPER_FINGERPRINT_KEY = "helperSha256";

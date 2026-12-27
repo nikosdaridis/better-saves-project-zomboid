@@ -98,11 +98,23 @@ public sealed class SaveActivityMonitor : IDisposable
             return;
         }
 
+        // Windows reports a folder as changed even when it is only listed, and what changes inside has its own event.
+        if (eventArguments.ChangeType == WatcherChangeTypes.Changed && (saveNameLength < 0 || IsSubdirectory(eventArguments)))
+        {
+            return;
+        }
+
         ReadOnlySpan<char> saveKey = saveNameLength < 0 ? relativePath : relativePath[..(gameModeEnd + 1 + saveNameLength)];
 
         _lastActivityUtcTicksMap.GetAlternateLookup<ReadOnlySpan<char>>()[saveKey] = _timeProvider.GetUtcNow().UtcTicks;
         _onActivity();
     }
+
+    /// <summary>
+    /// No folder in a save has a dot in its name, so a file that the game just wrote is left alone.
+    /// </summary>
+    private static bool IsSubdirectory(FileSystemEventArgs eventArguments) =>
+        !Path.HasExtension(eventArguments.Name) && Directory.Exists(eventArguments.FullPath);
 
     private void OnError(object sender, ErrorEventArgs errorArguments)
     {

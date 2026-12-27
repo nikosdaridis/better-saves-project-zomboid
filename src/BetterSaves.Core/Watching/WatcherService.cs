@@ -32,6 +32,10 @@ public sealed class WatcherService : IDisposable
     private const string SAVE_NOT_RELEASED_TEXT = "The game did not close the save in time. Nothing was changed.";
     private const string COMMAND_WITHDRAWN_TEXT = "The game stopped waiting for Better Saves. Nothing was changed.";
     private const string FOLDER_NOT_SHOWN_TEXT = "Better Saves could not open File Explorer.";
+    private const string SAVE_STILL_THERE_TEXT = "This save is still there. Its backups were not deleted.";
+    private const string BACKUPS_GONE_TEXT = "These backups no longer exist.";
+    private const string BACKUPS_PARTLY_DELETED_TEXT = "Some of the backups could not be deleted. Try again.";
+    private const string BACKUPS_NOT_RECYCLED_TEXT = "Windows cannot move these backups to the Recycle Bin. Use Open folder and delete them there.";
 
     private static readonly TimeSpan MOD_REPLY_POLL_INTERVAL = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan GAME_EXIT_CHECK_INTERVAL = TimeSpan.FromSeconds(2);
@@ -59,6 +63,7 @@ public sealed class WatcherService : IDisposable
     private readonly TimeProvider _timeProvider;
     private readonly RecentLog _log;
     private readonly IFileExplorer _fileExplorer;
+    private readonly IRecycleBin _recycleBin;
     private readonly HelperUpdater? _updater;
     private readonly bool _hasFixedOptions;
     private readonly AutoResetEvent _wakeSignal = new(initialState: false);
@@ -72,6 +77,7 @@ public sealed class WatcherService : IDisposable
     private BetterSavesPaths _paths;
     private BackupRepository _repository;
     private SaveRestorer _restorer;
+    private GoneSaveBackups _goneSaveBackups;
     private ModChannel _modChannel;
     private BackupPictureStore _pictureStore;
     private SaveActivityMonitor? _activityMonitor;
@@ -98,6 +104,7 @@ public sealed class WatcherService : IDisposable
     private bool _isBackupDue;
     private List<BackupListing> _publishedBackupListings = [];
     private DateTimeOffset _lastBackupListCheckUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastDeletedGameCheckUtc = DateTimeOffset.MinValue;
     private long _backupListRevision;
     private bool _isBackupListStale = true;
     private long _commandId;
@@ -118,6 +125,7 @@ public sealed class WatcherService : IDisposable
         RecentLog log,
         BetterSavesOptions? fixedOptions = null,
         IFileExplorer? fileExplorer = null,
+        IRecycleBin? recycleBin = null,
         HelperUpdater? updater = null)
     {
         _homeDirectoryPath = homeDirectoryPath;
@@ -125,6 +133,7 @@ public sealed class WatcherService : IDisposable
         _timeProvider = timeProvider;
         _log = log;
         _fileExplorer = fileExplorer ?? new WindowsFileExplorer();
+        _recycleBin = recycleBin ?? new WindowsRecycleBin();
         _updater = updater;
         _hasFixedOptions = fixedOptions is not null;
         _startedUtc = timeProvider.GetUtcNow();
@@ -132,6 +141,7 @@ public sealed class WatcherService : IDisposable
         _paths = BetterSavesPaths.Resolve(homeDirectoryPath, _options);
         _repository = new BackupRepository(_paths, _options, log, timeProvider);
         _restorer = new SaveRestorer(_paths, _repository, log);
+        _goneSaveBackups = CreateGoneSaveBackups();
         _modChannel = new ModChannel(_paths.ModChannelDirectoryPath, _paths.ModStorageChannelDirectoryPath);
         _pictureStore = new BackupPictureStore(_paths.ModChannelDirectoryPath, log);
         _announcementWriter = new AnnouncementWriter(timings, timeProvider, log);
@@ -273,6 +283,7 @@ public sealed class WatcherService : IDisposable
             }
         }
 
+        LookAfterGoneSaves();
         PublishBackupList(game);
         WriteHeartbeatIfDue(game);
         PublishStatus(game, modReport);
@@ -437,6 +448,8 @@ public sealed class WatcherService : IDisposable
         _paths = changedPaths;
         _repository = new BackupRepository(_paths, _options, _log, _timeProvider);
         _restorer = new SaveRestorer(_paths, _repository, _log);
+        _goneSaveBackups = CreateGoneSaveBackups();
+        _lastDeletedGameCheckUtc = DateTimeOffset.MinValue;
         _isStatusDirty = true;
         _isBackupListStale = true;
 
@@ -455,6 +468,9 @@ public sealed class WatcherService : IDisposable
             WriteAnnouncement();
         }
     }
+
+    private GoneSaveBackups CreateGoneSaveBackups() =>
+        new(_paths, _options, _timings, _repository, _restorer, _recycleBin, _timeProvider, _log);
 
     private static string DescribeGameSaves(BetterSavesOptions options) => options.SaveGameBeforeBackup
         ? "the game saved before each backup without stopping it"
@@ -1107,15 +1123,52 @@ public sealed class WatcherService : IDisposable
             ModCommandKind.BackupNow => () => StartBackupCommand(command),
             ModCommandKind.Restore => () => StartRestoreCommand(command, cancellationToken),
             ModCommandKind.OpenFolder => () => ShowBackupFolder(command),
+            ModCommandKind.DeleteBackups => () => DeleteBackupsOfGoneSave(command.Identity),
             _ => throw new ArgumentOutOfRangeException(nameof(command), $"Not expected: {command.Kind}")
         };
 
         startCommand();
     }
 
+    /// <summary>
+    /// A save that is gone is in no session, and must not be taken for another one of the same name.
+    /// </summary>
+    private SaveIdentity ResolveBackedUpIdentity(SaveIdentity namedIdentity) =>
+        _repository.ListBackups(namedIdentity).Count > 0 ? namedIdentity : ResolveKnownIdentity(namedIdentity);
+
+    private void DeleteBackupsOfGoneSave(SaveIdentity identity)
+    {
+        // Answered first, since many files take a few seconds.
+        AnswerCommand(ModCommandState.Working, string.Empty);
+        _isBackupListStale = true;
+        string failureText;
+
+        try
+        {
+            failureText = DescribeFailure(_goneSaveBackups.MoveToRecycleBin(identity));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or TimeoutException)
+        {
+            _log.Error($"The backups of {identity} could not be deleted.", exception);
+            failureText = $"Not deleted: {exception.Message}";
+        }
+
+        AnswerCommand(failureText.Length == 0 ? ModCommandState.Done : ModCommandState.Failed, failureText);
+    }
+
+    private static string DescribeFailure(BackupRemoval removal) => removal switch
+    {
+        BackupRemoval.Done => string.Empty,
+        BackupRemoval.Partial => BACKUPS_PARTLY_DELETED_TEXT,
+        BackupRemoval.Refused => BACKUPS_NOT_RECYCLED_TEXT,
+        BackupRemoval.SaveExists => SAVE_STILL_THERE_TEXT,
+        BackupRemoval.NoBackups => BACKUPS_GONE_TEXT,
+        _ => throw new ArgumentOutOfRangeException(nameof(removal), $"Not expected: {removal}")
+    };
+
     private void ShowBackupFolder(ModCommand command)
     {
-        SaveIdentity identity = ResolveKnownIdentity(command.Identity);
+        SaveIdentity identity = ResolveBackedUpIdentity(command.Identity);
         BackupDescriptor? backup = command.BackupFileName.Length == 0
             ? null
             : _repository.ListBackups(identity).Find(candidate => string.Equals(candidate.FileName, command.BackupFileName, StringComparison.OrdinalIgnoreCase));
@@ -1163,7 +1216,7 @@ public sealed class WatcherService : IDisposable
 
     private void StartRestoreCommand(ModCommand command, CancellationToken cancellationToken)
     {
-        SaveIdentity identity = ResolveKnownIdentity(command.Identity);
+        SaveIdentity identity = ResolveBackedUpIdentity(command.Identity);
         BackupDescriptor? backup = _repository.ListBackups(identity)
             .Find(candidate => string.Equals(candidate.FileName, command.BackupFileName, StringComparison.OrdinalIgnoreCase));
 
@@ -1286,6 +1339,7 @@ public sealed class WatcherService : IDisposable
 
         // The restore's own writes reach the watcher a moment later and must not count as play.
         session.LastBackupUtc = _timeProvider.GetUtcNow() + _timings.RestoreSettleTime;
+        _lastDeletedGameCheckUtc = DateTimeOffset.MinValue;
         _isBackupListStale = true;
     }
 
@@ -1377,6 +1431,29 @@ public sealed class WatcherService : IDisposable
         AnswerCommand(failureText is null ? ModCommandState.Done : ModCommandState.Failed, failureText ?? string.Empty);
     }
 
+    private void LookAfterGoneSaves()
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+
+        foreach (SaveIdentity identity in _modChannel.TakeDeletedSaves())
+        {
+            try
+            {
+                _isBackupListStale |= _goneSaveBackups.NoteDeletedInGame(identity);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _log.Warning($"{identity} was deleted in the game, which could not be noted, so its backups stay: {exception.Message}");
+            }
+        }
+
+        if (now - _lastDeletedGameCheckUtc >= _timings.DeletedGameCheckInterval)
+        {
+            _lastDeletedGameCheckUtc = now;
+            _isBackupListStale |= _goneSaveBackups.LookAfter();
+        }
+    }
+
     private void PublishBackupList(GameProcessInfo? game)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
@@ -1396,6 +1473,7 @@ public sealed class WatcherService : IDisposable
         try
         {
             List<BackupListing> listings = _pictureStore.Synchronize(BackupListMessage.SelectListed(_backupCatalog.List(_repository, _timeProvider.LocalTimeZone)));
+            _goneSaveBackups.Describe(listings);
 
             if (listings.SequenceEqual(_publishedBackupListings) && _modChannel.HasBackupList())
             {

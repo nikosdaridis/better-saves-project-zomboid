@@ -149,6 +149,7 @@ public sealed class ModProtocolTests
                 DailyBackupCount = 5,
                 SaveGameBeforeBackup = false,
                 ShowInGameNotices = false,
+                DeleteBackupsOfDeletedGames = false,
                 ModSettingsRevision = 42
             }
         };
@@ -161,6 +162,7 @@ public sealed class ModProtocolTests
         Assert.Equal("5", valueMap["dailyBackupCount"]);
         Assert.Equal("0", valueMap["saveGameBeforeBackup"]);
         Assert.Equal("0", valueMap["showNotices"]);
+        Assert.Equal("0", valueMap["deleteBackupsOfDeletedGames"]);
 
         Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? echo));
         Assert.NotNull(echo);
@@ -360,6 +362,25 @@ public sealed class ModProtocolTests
 
         Assert.False(ModCommand.TryCreate(valueMap, out ModCommand? command));
         Assert.Null(command);
+    }
+
+    [Fact]
+    public void ACommandToDeleteTheBackupsNamesOnlyItsSave()
+    {
+        Dictionary<string, string> valueMap = new()
+        {
+            ["protocol"] = "1",
+            ["commandId"] = "1795000000123",
+            ["command"] = "delete-backups",
+            ["save"] = "Sandbox/TestSave",
+            ["backupFile"] = "2026-12-02_07-04-59_scheduled_full.zip"
+        };
+
+        Assert.True(ModCommand.TryCreate(valueMap, out ModCommand? command));
+        Assert.NotNull(command);
+        Assert.Equal(ModCommandKind.DeleteBackups, command.Kind);
+        Assert.Equal(new SaveIdentity("Sandbox", "TestSave"), command.Identity);
+        Assert.Equal(string.Empty, command.BackupFileName);
     }
 
     [Theory]
@@ -637,6 +658,43 @@ public sealed class ModProtocolTests
         Assert.Equal("Sandbox/Second", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + 1}.save"]);
         Assert.Equal("2026-12-02 12:00", valueMap[$"{BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE + 1}.timeText"]);
         Assert.False(valueMap.ContainsKey($"{lastEntryNumber + 1}.save"));
+    }
+
+    [Fact]
+    public void TheListSaysOfAGoneGameWhetherItWasDeletedInTheGameAndWhenItsBackupsGo()
+    {
+        DateTimeOffset deletionTime = new(2027, 1, 26, 12, 0, 0, TimeSpan.Zero);
+        BackupListing listing = new()
+        {
+            Backup = new BackupDescriptor
+            {
+                FilePath = @"C:\Backups\Sandbox\TestSave\2026-12-02_07-04-59_scheduled_full.zip",
+                Identity = new SaveIdentity("Sandbox", "TestSave"),
+                CreatedLocal = new DateTime(2026, 12, 2, 7, 4, 59),
+                Kind = BackupKind.Scheduled,
+                Completeness = SaveCompleteness.FullSave,
+                SizeBytes = 1_000
+            },
+            CreatedUtc = new DateTimeOffset(2026, 12, 2, 5, 4, 59, TimeSpan.Zero)
+        };
+        BackupListing[] listings =
+        [
+            listing,
+            listing with { Absence = new SaveAbsence(WasDeletedInGame: true, deletionTime) },
+            listing with { Absence = new SaveAbsence(WasDeletedInGame: true, BackupsDeletedUtc: null) },
+            listing with { Absence = new SaveAbsence(WasDeletedInGame: false, BackupsDeletedUtc: null) }
+        ];
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(BackupListMessage.ToEntryPairs(listings, TimeZoneInfo.Utc)), out Dictionary<string, string> valueMap));
+
+        Assert.False(valueMap.ContainsKey("1.saveState"));
+        Assert.False(valueMap.ContainsKey("1.backupsDeletedUnixMs"));
+        Assert.Equal("deleted", valueMap["2.saveState"]);
+        Assert.Equal(ModProtocol.ToText(deletionTime.ToUnixTimeMilliseconds()), valueMap["2.backupsDeletedUnixMs"]);
+        Assert.Equal("deleted", valueMap["3.saveState"]);
+        Assert.Equal("0", valueMap["3.backupsDeletedUnixMs"]);
+        Assert.Equal("gone", valueMap["4.saveState"]);
+        Assert.Equal("0", valueMap["4.backupsDeletedUnixMs"]);
     }
 
     private static Dictionary<string, string> CreateReleaseValueMap() => new()

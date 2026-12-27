@@ -29,6 +29,7 @@ public sealed class WatcherServiceTests
     private static readonly TimeSpan BACKUP_WAIT_TIMEOUT = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan NO_BACKUP_OBSERVATION_TIME = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan SHORT_BACKUP_INTERVAL = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan NEVER_IN_A_TEST = TimeSpan.FromHours(1);
     private static readonly TimeSpan SLOW_FULL_SAVE_TIME = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan FULL_SAVE_TIME = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan BACKGROUND_SAVE_DELAY = TimeSpan.FromMilliseconds(500);
@@ -660,6 +661,132 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void TheBackupsOfAGameDeletedInTheGameAreCountedDownInTheListAndThenDeleted()
+    {
+        TimeSpan shortLifetime = TimeSpan.FromSeconds(3);
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { DeletedGameBackupLifetime = shortLifetime, DeletedGameCheckInterval = SHORT_BACKUP_INTERVAL });
+        watcher.WaitForBackups(1);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        WriteDeletedSave(channel, workspace.Identity);
+
+        long deletionUnixMilliseconds = WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds > 0, watcher);
+
+        WaitUntil(
+            () => workspace.Repository.ListBackups(workspace.Identity).Count == 0,
+            $"The backups of the deleted game were never deleted. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        Assert.True(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= deletionUnixMilliseconds, "The backups were deleted before the moment that the list had named.");
+        WaitUntil(() => IsBackupListEmpty(channel), "The list still named the backups that were deleted.");
+        Assert.Empty(watcher.RecycleBin.TakenPaths);
+    }
+
+    [Fact]
+    public void DeleteNowInTheGameIsCarriedOutOnlyForAGameThatIsGone()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { BackupListRefreshInterval = NEVER_IN_A_TEST });
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        long refusedCommandId = WriteCommand(channel, ModProtocol.DELETE_BACKUPS_COMMAND, workspace.Identity);
+        AnnouncedCommand refusal = WaitForAnswer(channel, refusedCommandId, ModCommandState.Failed, watcher);
+
+        Assert.Equal("This save is still there. Its backups were not deleted.", refusal.Text);
+        Assert.True(File.Exists(backup.FilePath));
+
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        long commandId = WriteCommand(channel, ModProtocol.DELETE_BACKUPS_COMMAND, workspace.Identity);
+        WaitForAnswer(channel, commandId, ModCommandState.Done, watcher);
+
+        Assert.Equal([backup.FilePath], watcher.RecycleBin.TakenPaths);
+        Assert.False(Directory.Exists(workspace.Paths.GetBackupDirectoryPath(workspace.Identity)));
+        WaitUntil(() => IsBackupListEmpty(channel), "The list still named the backups that were deleted.");
+
+        long lateCommandId = WriteCommand(channel, ModProtocol.DELETE_BACKUPS_COMMAND, workspace.Identity);
+
+        Assert.Equal("These backups no longer exist.", WaitForAnswer(channel, lateCommandId, ModCommandState.Failed, watcher).Text);
+    }
+
+    [Theory]
+    [InlineData(0, "Windows cannot move these backups to the Recycle Bin. Use Open folder and delete them there.")]
+    [InlineData(1, "Some of the backups could not be deleted. Try again.")]
+    public void DeleteNowSaysWhatTheRecycleBinDidNotTake(int binCapacity, string expectedText)
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.RecycleBin.Capacity = binCapacity;
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        long commandId = WriteCommand(channel, ModProtocol.DELETE_BACKUPS_COMMAND, workspace.Identity);
+
+        Assert.Equal(expectedText, WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher).Text);
+        Assert.Equal(2 - binCapacity, workspace.Repository.ListBackups(workspace.Identity).Count);
+    }
+
+    [Fact]
+    public void TurningTheDeletionOffAndOnStopsTheCountdownAndStartsItAnewAtOnce()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { DeletedGameCheckInterval = NEVER_IN_A_TEST, BackupListRefreshInterval = NEVER_IN_A_TEST }, usesSettingsFile: true);
+        watcher.WaitForBackups(1);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+        WriteDeletedSave(channel, workspace.Identity);
+        long firstDeletionUnixMilliseconds = WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds > 0, watcher);
+
+        SaveSettingsFile(workspace, workspace.Options with { DeleteBackupsOfDeletedGames = false });
+        WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds == 0, watcher);
+
+        SaveSettingsFile(workspace, workspace.Options);
+        WaitForDeletionTime(channel, unixMilliseconds => unixMilliseconds > firstDeletionUnixMilliseconds, watcher);
+
+        Assert.Single(workspace.Repository.ListBackups(workspace.Identity));
+    }
+
+    [Fact]
+    public void AGoneGameIsBroughtBackThoughAnotherOneOfItsNameIsThere()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        CreateLuaDirectory(workspace);
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        SaveIdentity otherIdentity = new("Survivor", workspace.Identity.SaveName);
+        string otherSaveDirectoryPath = workspace.Paths.GetSaveDirectoryPath(otherIdentity);
+        Directory.CreateDirectory(Path.GetDirectoryName(otherSaveDirectoryPath) ?? otherSaveDirectoryPath);
+        Directory.Move(workspace.SaveDirectoryPath, otherSaveDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        WaitUntil(
+            () => workspace.Repository.ListBackups(otherIdentity).Count > 0,
+            $"The other game was never backed up. The watcher's log:{Environment.NewLine}{watcher.Log}");
+        WriteDeletedSave(channel, workspace.Identity);
+        WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds > 0, watcher);
+
+        long commandId = WriteCommand(channel, ModProtocol.RESTORE_COMMAND, workspace.Identity, backup.FileName);
+        WaitForAnswer(channel, commandId, ModCommandState.Done, watcher);
+
+        WaitUntil(
+            () => !File.Exists(Path.Combine(workspace.Paths.GetBackupDirectoryPath(workspace.Identity), GoneSaveBackups.MARK_FILE_NAME)),
+            $"The game that is back still counted as deleted. The watcher's log:{Environment.NewLine}{watcher.Log}");
+        Assert.Equal(TestWorkspace.ReadTree(otherSaveDirectoryPath).Keys.Order(StringComparer.Ordinal), TestWorkspace.ReadTree(workspace.SaveDirectoryPath).Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public void ARestoreTheGameGaveUpOnBeforeTheWatcherTookItIsNotCarriedOut()
     {
         const string CHANGED_FILE_NAME = "map_t.bin";
@@ -908,6 +1035,39 @@ public sealed class WatcherServiceTests
         File.WriteAllText(channel.CommandFilePath, ModProtocol.Format(pairs));
         return writtenCommandId;
     }
+
+    /// <summary>
+    /// The mod leaves this when the player deletes a game on the Load screen.
+    /// </summary>
+    private static void WriteDeletedSave(ModChannel channel, SaveIdentity identity)
+    {
+        List<KeyValuePair<string, string>> pairs =
+        [
+            new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION)),
+            new(ModProtocol.ToNumberedKey(1, ModProtocol.BACKUP_SAVE_KEY), identity.ToString())
+        ];
+
+        File.WriteAllText(channel.DeletedSavesFilePath, ModProtocol.Format(pairs));
+    }
+
+    /// <summary>
+    /// Only the newest backup of the first gone game in the list is looked at.
+    /// </summary>
+    private static long WaitForDeletionTime(ModChannel channel, Func<long, bool> isExpected, RunningWatcher watcher)
+    {
+        Dictionary<string, string> listValueMap = WaitFor(
+            () => TryReadChannelFile(channel.BackupListFilePath) is { } valueMap
+                && valueMap.GetValueOrDefault("1.saveState") == ModProtocol.DELETED_SAVE_STATE
+                && isExpected(ModProtocol.ReadLong(valueMap, "1.backupsDeletedUnixMs"))
+                    ? valueMap
+                    : null,
+            $"The list never named the expected moment for the backups of the deleted game. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+        return ModProtocol.ReadLong(listValueMap, "1.backupsDeletedUnixMs");
+    }
+
+    private static bool IsBackupListEmpty(ModChannel channel) =>
+        TryReadChannelFile(channel.BackupListFilePath)?.GetValueOrDefault(ModProtocol.BACKUP_COUNT_KEY) == "0";
 
     private static AnnouncedCommand WaitForAnswer(ModChannel channel, long commandId, ModCommandState expectedState, RunningWatcher watcher) => WaitFor(
         () => channel.TryReadAnnouncedCommand() is { } answer && answer.CommandId == commandId && answer.State == expectedState ? answer : null,

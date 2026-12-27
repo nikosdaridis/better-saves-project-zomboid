@@ -328,7 +328,9 @@ public enum ModCommandKind
 
     Restore,
 
-    OpenFolder
+    OpenFolder,
+
+    DeleteBackups
 }
 
 public enum ModCommandState
@@ -460,7 +462,7 @@ public sealed record ModCommand
     public required SaveIdentity Identity { get; init; }
 
     /// <summary>
-    /// Empty for a backup now, and for a folder opened with no backup picked.
+    /// Empty for a command that is about no single backup, and for a folder opened with none picked.
     /// </summary>
     public string BackupFileName { get; init; } = string.Empty;
 
@@ -492,6 +494,7 @@ public sealed record ModCommand
             // The backup is named by its file name alone, since a path could point anywhere.
             ModProtocol.RESTORE_COMMAND when IsBackupFileName(backupFileName) => ModCommandKind.Restore,
             ModProtocol.OPEN_FOLDER_COMMAND when backupFileName.Length == 0 || IsBackupFileName(backupFileName) => ModCommandKind.OpenFolder,
+            ModProtocol.DELETE_BACKUPS_COMMAND => ModCommandKind.DeleteBackups,
             _ => null
         };
 
@@ -505,7 +508,7 @@ public sealed record ModCommand
             CommandId = commandId,
             Kind = commandKind,
             Identity = identity,
-            BackupFileName = commandKind == ModCommandKind.BackupNow ? string.Empty : backupFileName,
+            BackupFileName = commandKind is ModCommandKind.BackupNow or ModCommandKind.DeleteBackups ? string.Empty : backupFileName,
             IsHandledByMod = ModProtocol.ReadOptionalFlag(valueMap, ModProtocol.COMMAND_HANDLED_KEY) == true
         };
 
@@ -552,6 +555,12 @@ internal static class BackupListMessage
 
             pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.BACKUP_PICTURE_KEY), pictureFileName));
             pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.BACKUP_PICTURE_TIME_KEY), ModProtocol.ToText(pictureUnixMilliseconds)));
+
+            if (listing.Absence is SaveAbsence absence)
+            {
+                pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.SAVE_STATE_KEY), absence.WasDeletedInGame ? ModProtocol.DELETED_SAVE_STATE : ModProtocol.GONE_SAVE_STATE));
+                pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.BACKUPS_DELETION_TIME_KEY), ModProtocol.ToText(absence.BackupsDeletedUtc?.ToUnixTimeMilliseconds() ?? 0)));
+            }
         }
 
         pairs[0] = new(ModProtocol.BACKUP_COUNT_KEY, ModProtocol.ToText(entryNumber));
@@ -580,6 +589,35 @@ internal static class BackupListMessage
                 yield return listing;
             }
         }
+    }
+}
+
+/// <summary>
+/// The mod adds a save as the player deletes it, and the watcher empties the file.
+/// </summary>
+internal static class DeletedSavesMessage
+{
+    public static readonly KeyValuePair<string, string>[] EMPTY = [new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION))];
+
+    public static List<SaveIdentity> Read(Dictionary<string, string> valueMap)
+    {
+        List<SaveIdentity> deletedSaves = [];
+
+        if (ModProtocol.ReadLong(valueMap, ModProtocol.PROTOCOL_KEY) != ModProtocol.PROTOCOL_VERSION)
+        {
+            return deletedSaves;
+        }
+
+        for (int entryNumber = 1; valueMap.TryGetValue(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.BACKUP_SAVE_KEY), out string? saveText); entryNumber++)
+        {
+            // The folder of the file is open to every mod.
+            if (SaveIdentity.TryParse(saveText, out SaveIdentity identity))
+            {
+                deletedSaves.Add(identity);
+            }
+        }
+
+        return deletedSaves;
     }
 }
 

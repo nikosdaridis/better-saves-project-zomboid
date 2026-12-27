@@ -168,6 +168,50 @@ internal sealed class RecordingFileExplorer : IFileExplorer
     }
 }
 
+/// <summary>
+/// It deletes what it takes, so that no test leaves anything in the Recycle Bin of whoever runs it.
+/// </summary>
+internal sealed class RecordingRecycleBin : IRecycleBin
+{
+    public const string FULL_TEXT = "The Recycle Bin is full.";
+
+    private readonly Lock _takenLock = new();
+    private readonly List<string> _takenPaths = [];
+
+    /// <summary>
+    /// Every file after this many is refused.
+    /// </summary>
+    public int Capacity { get; set; } = int.MaxValue;
+
+    public IReadOnlyList<string> TakenPaths
+    {
+        get
+        {
+            lock (_takenLock)
+            {
+                return [.. _takenPaths];
+            }
+        }
+    }
+
+    public void Move(IReadOnlyList<string> filePaths)
+    {
+        lock (_takenLock)
+        {
+            foreach (string filePath in filePaths)
+            {
+                if (_takenPaths.Count >= Capacity)
+                {
+                    throw new IOException(FULL_TEXT);
+                }
+
+                File.Delete(filePath);
+                _takenPaths.Add(filePath);
+            }
+        }
+    }
+}
+
 internal sealed class RunningWatcher : IDisposable
 {
     private readonly TestWorkspace _workspace;
@@ -186,9 +230,9 @@ internal sealed class RunningWatcher : IDisposable
             BetterSavesOptionsStore.Save(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath), workspace.Options);
         }
 
-        // A test must never open a window on the desktop.
+        // A test must never open a window on the desktop or reach the real Recycle Bin.
         RecentLog log = new(_log, TimeProvider.System, workspace.RootPath, Environment.UserName);
-        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, log, usesSettingsFile ? null : workspace.Options, FileExplorer, updater);
+        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, log, usesSettingsFile ? null : workspace.Options, FileExplorer, RecycleBin, updater);
         _thread = new Thread(() => _service.Run(_stopSource.Token)) { IsBackground = true };
         _thread.Start();
     }
@@ -196,6 +240,8 @@ internal sealed class RunningWatcher : IDisposable
     public string Log => _log.ToString();
 
     public RecordingFileExplorer FileExplorer { get; } = new();
+
+    public RecordingRecycleBin RecycleBin { get; } = new();
 
     public List<BackupDescriptor> WaitForBackups(int expectedCount) => Waiting.For(
         () => _workspace.Repository.ListBackups(_workspace.Identity) is { } backups && backups.Count >= expectedCount ? backups : null,

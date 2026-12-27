@@ -111,6 +111,16 @@ public sealed record WatcherTimings
     public TimeSpan BackupListRefreshInterval { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
+    /// How long the backups of a game are kept after the player deleted it in the game.
+    /// </summary>
+    public TimeSpan DeletedGameBackupLifetime { get; init; } = TimeSpan.FromDays(30);
+
+    /// <summary>
+    /// How often the watcher looks after the backups of deleted games.
+    /// </summary>
+    public TimeSpan DeletedGameCheckInterval { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// How long the installer of a newer helper may take to arrive.
     /// </summary>
     public TimeSpan InstallerFetchTimeout { get; init; } = TimeSpan.FromMinutes(10);

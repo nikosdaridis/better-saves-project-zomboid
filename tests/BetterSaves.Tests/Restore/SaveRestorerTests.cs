@@ -298,6 +298,32 @@ public sealed class SaveRestorerTests
     }
 
     [Fact]
+    public void ASaveCountsAsBeingRestoredAlsoWhileACutOffRestoreIsLeftBehind()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        SaveIdentity otherIdentity = new(TestWorkspace.GAME_MODE, "AnotherSave");
+        BackupDescriptor backup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None);
+        SaveRestorer restorer = new(workspace.Paths, workspace.Repository, NullLog.Instance);
+
+        Assert.False(restorer.IsBeingRestored(workspace.Identity));
+
+        StagedRestore stagedRestore = restorer.Stage(backup, CancellationToken.None);
+
+        Assert.True(restorer.IsBeingRestored(workspace.Identity));
+        Assert.False(restorer.IsBeingRestored(otherIdentity));
+
+        // As a program leaves it that ended before the restore did.
+        stagedRestore.Release();
+
+        Assert.True(restorer.IsBeingRestored(workspace.Identity));
+
+        restorer.RecoverInterruptedRestores();
+
+        Assert.False(restorer.IsBeingRestored(workspace.Identity));
+    }
+
+    [Fact]
     public void ARestoreThatWasCutOffBeforeItsSafetyBackupGetsItAfterwards()
     {
         using TestWorkspace workspace = new();

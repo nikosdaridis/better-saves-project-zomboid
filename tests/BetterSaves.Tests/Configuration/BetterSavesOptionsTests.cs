@@ -14,6 +14,7 @@ public sealed class BetterSavesOptionsTests
         Assert.Equal(50, options.MaxBackupCount);
         Assert.Equal(7, options.DailyBackupCount);
         Assert.True(options.SaveGameBeforeBackup);
+        Assert.True(options.DeleteBackupsOfDeletedGames);
         Assert.Equal(0, options.ModSettingsRevision);
         Assert.Equal(["Multiplayer"], options.ExcludedGameModes);
     }
@@ -54,6 +55,7 @@ public sealed class BetterSavesOptionsTests
         Assert.Contains("\"maxBackupCount\": 50", fileText, StringComparison.Ordinal);
         Assert.Contains("\"backupIntervalSeconds\": 60", fileText, StringComparison.Ordinal);
         Assert.Contains("\"saveGameBeforeBackup\": true", fileText, StringComparison.Ordinal);
+        Assert.Contains("\"deleteBackupsOfDeletedGames\": true", fileText, StringComparison.Ordinal);
     }
 
     [Fact]

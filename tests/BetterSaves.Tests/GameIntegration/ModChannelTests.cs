@@ -1,5 +1,6 @@
 using System.Globalization;
 using BetterSaves.Configuration;
+using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 
 namespace BetterSaves.Tests.GameIntegration;
@@ -101,6 +102,53 @@ public sealed class ModChannelTests : IDisposable
 
         Assert.True(_channel.TryWriteBackupList(BACKUP_LIST_REVISION, [], TimeZoneInfo.Utc));
         Assert.True(_channel.HasBackupList());
+    }
+
+    [Fact]
+    public void TheSavesDeletedInTheGameAreTakenOnceFromWhicheverFolderTheGameUses()
+    {
+        WriteDeletedSaves(StorageChannelDirectoryPath, $"{TestWorkspace.GAME_MODE}/{LUA_FOLDER_SAVE_NAME}", $"{TestWorkspace.GAME_MODE}/{STORAGE_SAVE_NAME}");
+
+        Assert.Equal(
+            [new SaveIdentity(TestWorkspace.GAME_MODE, LUA_FOLDER_SAVE_NAME), new SaveIdentity(TestWorkspace.GAME_MODE, STORAGE_SAVE_NAME)],
+            _channel.TakeDeletedSaves());
+        Assert.Empty(_channel.TakeDeletedSaves());
+    }
+
+    [Fact]
+    public void ASaveThatIsNoPlainFolderIsSkippedAndTheNextOneTaken()
+    {
+        WriteDeletedSaves(LuaChannelDirectoryPath, @"Sandbox/..\..", TestWorkspace.GAME_MODE, $"{TestWorkspace.GAME_MODE}/{LUA_FOLDER_SAVE_NAME}");
+
+        Assert.Equal([new SaveIdentity(TestWorkspace.GAME_MODE, LUA_FOLDER_SAVE_NAME)], _channel.TakeDeletedSaves());
+    }
+
+    [Fact]
+    public void NoDeletedSaveIsTakenWhileTheFileCannotBeEmptied()
+    {
+        string filePath = WriteDeletedSaves(LuaChannelDirectoryPath, $"{TestWorkspace.GAME_MODE}/{LUA_FOLDER_SAVE_NAME}");
+
+        using (new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Empty(_channel.TakeDeletedSaves());
+        }
+
+        Assert.Single(_channel.TakeDeletedSaves());
+    }
+
+    private static string WriteDeletedSaves(string directoryPath, params string[] saveTexts)
+    {
+        List<KeyValuePair<string, string>> pairs = [new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION))];
+
+        for (int saveIndex = 0; saveIndex < saveTexts.Length; saveIndex++)
+        {
+            pairs.Add(new(ModProtocol.ToNumberedKey(saveIndex + 1, ModProtocol.BACKUP_SAVE_KEY), saveTexts[saveIndex]));
+        }
+
+        string filePath = Path.Combine(directoryPath, ModProtocol.DELETED_SAVES_FILE_NAME);
+        Directory.CreateDirectory(directoryPath);
+        File.WriteAllText(filePath, ModProtocol.Format(pairs));
+        return filePath;
     }
 
     private static WatcherAnnouncement Announcement() => new()

@@ -25,6 +25,7 @@ internal sealed class SaveFileCatalog
     public const int MAXIMUM_UNIT_FILE_COUNT = 4;
 
     private const string DATABASE_FILE_EXTENSION = ".db";
+    private const string TEMPORARY_FILE_EXTENSION = ".tmp";
     private const char ARCHIVE_SEPARATOR = '/';
     private const int INITIAL_PATH_BUFFER_LENGTH = 260;
 
@@ -152,6 +153,12 @@ internal sealed class SaveFileCatalog
 
         return stamps;
     }
+
+    /// <summary>
+    /// The game writes some of its files under such a name first and then deletes it.
+    /// </summary>
+    public static bool IsTemporary(SaveFileEntry file) =>
+        file.RelativePath.EndsWith(TEMPORARY_FILE_EXTENSION, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsDatabase(SaveFileEntry file) =>
         file.RelativePath.EndsWith(DATABASE_FILE_EXTENSION, StringComparison.OrdinalIgnoreCase);

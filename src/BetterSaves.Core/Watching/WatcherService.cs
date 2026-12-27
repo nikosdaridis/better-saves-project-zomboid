@@ -27,6 +27,7 @@ public sealed class WatcherService : IDisposable
     private const string COMMAND_TOO_OLD_TEXT = "Better Saves was not running when you asked. Try again.";
     private const string WATCHER_RESTARTED_TEXT = "Better Saves was restarted before it had finished. Nothing was changed. Try again.";
     private const string UNKNOWN_SAVE_TEXT = "Better Saves does not know this save yet. Try again in a moment.";
+    private const string SAVE_GONE_TEXT = "This save is gone, so no backup was made.";
     private const string BACKUP_GONE_TEXT = "That backup no longer exists.";
     private const string BACKUP_DAMAGED_TEXT = "That backup is damaged and was not restored. Pick another one.";
     private const string SAVE_NOT_RELEASED_TEXT = "The game did not close the save in time. Nothing was changed.";
@@ -1068,6 +1069,12 @@ public sealed class WatcherService : IDisposable
                 return modReport.LastRequestReply;
             }
 
+            // A player who leaves makes the game save on its own, and nobody in the main menu answers the request.
+            if (modReport?.LastFullSaveUnixMilliseconds >= _requestUnixMilliseconds)
+            {
+                return SaveReply.SavedFull;
+            }
+
             if (Stopwatch.GetElapsedTime(lastGameCheckTimestamp) >= GAME_EXIT_CHECK_INTERVAL)
             {
                 lastGameCheckTimestamp = Stopwatch.GetTimestamp();
@@ -1596,6 +1603,12 @@ public sealed class WatcherService : IDisposable
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception) when (!Directory.Exists(_paths.GetSaveDirectoryPath(session.Identity)))
+        {
+            session.HasManualRequest = false;
+            _log.Info($"{session.Identity} is gone, so no backup of it was made.");
+            AnswerBackupCommand(session, SAVE_GONE_TEXT);
         }
         catch (Exception exception)
         {

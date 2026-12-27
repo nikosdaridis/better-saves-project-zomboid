@@ -83,6 +83,16 @@ public sealed class BackupPlannerTests
         Assert.Equal(BackupStep.Wait, Plan(situation).Step);
     }
 
+    [Theory]
+    [InlineData(29, BackupStep.Wait)]
+    [InlineData(30, BackupStep.CaptureAfterGameSave)]
+    public void EveryThirtySecondsAGameSaveIsCopiedAsSoonAsABackupIsDue(int secondsSinceBackup, BackupStep expectedStep)
+    {
+        SaveSituation situation = DUE_WITH_MOD with { HasUnbackedGameSave = true, TimeSinceLastBackup = TimeSpan.FromSeconds(secondsSinceBackup) };
+
+        Assert.Equal(expectedStep, BackupPlanner.Plan(situation, SHORTEST_BACKUP_INTERVAL, TIMINGS).Step);
+    }
+
     [Fact]
     public void CopiesASaveTheGameNoLongerHasLoadedOnceItIsQuiet()
     {

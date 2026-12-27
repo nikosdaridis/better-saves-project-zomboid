@@ -161,15 +161,14 @@ public static class BackupPlanner
             return new BackupPlan(canAskMod ? BackupStep.AskModToSave : BackupStep.CaptureHot, requestedKind);
         }
 
-        bool isSpacedFromLastBackup = situation.TimeSinceLastBackup is not TimeSpan sinceLastBackup
-            || sinceLastBackup >= timings.MinimumBackupSpacing;
+        bool isDue = situation.TimeSinceLastBackup is not TimeSpan sinceBackup || sinceBackup >= backupInterval;
+        bool isSpacedFromLastBackup = isDue || situation.TimeSinceLastBackup >= timings.MinimumBackupSpacing;
 
+        // The game also saves when the player leaves, and then nobody would answer a request to the mod.
         if (situation.HasUnbackedGameSave && isSpacedFromLastBackup)
         {
             return new BackupPlan(BackupStep.CaptureAfterGameSave, BackupKind.GameSave);
         }
-
-        bool isDue = situation.TimeSinceLastBackup is not TimeSpan sinceBackup || sinceBackup >= backupInterval;
 
         // The stop for a full save goes unnoticed in a pause or a sleep, so the backup is made then instead of at its time.
         bool isFullSaveMoment = situation.IsFullSaveWelcome && canAskMod && isSpacedFromLastBackup;

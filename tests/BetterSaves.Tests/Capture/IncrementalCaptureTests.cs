@@ -11,12 +11,13 @@ public sealed class IncrementalCaptureTests
     private const string CHUNK_PATH = "map/1200/800.bin";
     private const string TIME_FILE_PATH = "map_t.bin";
     private const string LARGE_FILE_PATH = "map_meta.bin";
+    private const string JOURNAL_PATH = "players.db-journal";
+    private const string TEMPORARY_FILE_PATH = "WorldDictionary.tmp";
 
     // A header asks for this zip version when it carries the zip64 field, as a file packed from disk does.
     private const ushort ZIP64_VERSION_NEEDED = 45;
 
     private static readonly TimeSpan HALF_AN_HOUR = TimeSpan.FromMinutes(30);
-    private static readonly TimeSpan WRITE_DELAY = TimeSpan.FromMilliseconds(300);
 
     private static readonly SaveCaptureSettings QUICK_SETTINGS = new()
     {
@@ -117,32 +118,49 @@ public sealed class IncrementalCaptureTests
         CapturedArchive first = CaptureInto(new SaveCapturer(QUICK_SETTINGS), workspace, "first.zip", source: null);
         string chunkFilePath = Path.Combine(workspace.SaveDirectoryPath, CHUNK_PATH);
         byte[] newContent = TestWorkspace.RandomBytes(new Random(53), (int)FindFile(first, CHUNK_PATH).Length);
-        Exception? writeFailure = null;
 
-        // The write lands between the two listings, after the file was chosen to be taken over and before that choice is checked.
-        Thread writer = new(() =>
-        {
-            try
-            {
-                Thread.Sleep(WRITE_DELAY);
-                File.WriteAllBytes(chunkFilePath, newContent);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                writeFailure = exception;
-            }
-        });
-        SaveCapturer slowCapturer = new(new SaveCaptureSettings { MinimumPassGap = TimeSpan.FromSeconds(1.5), SettleDelay = QUICK_SETTINGS.SettleDelay });
+        CapturedArchive second = CaptureWhile(() => File.WriteAllBytes(chunkFilePath, newContent), workspace, first.Source);
 
-        writer.Start();
-        CapturedArchive second = CaptureInto(slowCapturer, workspace, "second.zip", first.Source);
-        writer.Join();
-
-        Assert.Null(writeFailure);
         Assert.Equal(1, second.Result.ChangedDuringCaptureCount);
         Assert.Equal(DATABASE_FILE_COUNT + 1, second.Result.ReadFileCount);
         Assert.False(FindFile(second, CHUNK_PATH).IsReusable);
         ArchiveAssert.HoldsExactlyTheFolder(second.ArchivePath, workspace.SaveDirectoryPath);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASaveThatLosesAFileBeforeItWasCopiedIsRefused(bool isTakenOver)
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        workspace.MarkEverySaveFileWrittenLongAgo();
+        ReuseSource? source = isTakenOver ? CaptureInto(new SaveCapturer(QUICK_SETTINGS), workspace, "first.zip", source: null).Source : null;
+        string chunkFilePath = Path.Combine(workspace.SaveDirectoryPath, CHUNK_PATH);
+
+        // The newest file is copied first, so the chunk is still to be copied when it goes.
+        workspace.WriteSaveFile(TIME_FILE_PATH, [1, 2, 3]);
+
+        CaptureUnstableException refusal = Assert.Throws<CaptureUnstableException>(() => CaptureWhile(() => File.Delete(chunkFilePath), workspace, source));
+
+        Assert.Contains(CHUNK_PATH, refusal.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void FilesThatComeAndGoInASaveAreLeftOutOnceTheyAreGone()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        string[] filePaths = [Path.Combine(workspace.SaveDirectoryPath, JOURNAL_PATH), workspace.WriteSaveFile(TEMPORARY_FILE_PATH, [1, 2, 3])];
+        workspace.MarkEverySaveFileWrittenLongAgo();
+
+        // The newest file is copied first, so these two are still to be copied when they go.
+        workspace.WriteSaveFile(TIME_FILE_PATH, [1, 2, 3]);
+
+        CapturedArchive capture = CaptureWhile(() => Array.ForEach(filePaths, File.Delete), workspace, source: null);
+
+        Assert.Equal(filePaths.Length, capture.Result.ChangedDuringCaptureCount);
+        ArchiveAssert.HoldsExactlyTheFolder(capture.ArchivePath, workspace.SaveDirectoryPath);
     }
 
     [Fact]
@@ -219,12 +237,12 @@ public sealed class IncrementalCaptureTests
         Assert.Throws<ReuseSourceException>(() => CaptureInto(capturer, workspace, "second.zip", first.Source));
     }
 
-    private static CapturedArchive CaptureInto(SaveCapturer capturer, TestWorkspace workspace, string archiveName, ReuseSource? source)
+    private static CapturedArchive CaptureInto(SaveCapturer capturer, TestWorkspace workspace, string archiveName, ReuseSource? source, Action? atFirstByte = null)
     {
         string archivePath = Path.Combine(workspace.RootPath, archiveName);
         CaptureResult captureResult;
 
-        using (FileStream archiveFile = new(archivePath, FileMode.Create, FileAccess.ReadWrite))
+        using (ArchiveFile archiveFile = new(archivePath, atFirstByte))
         using (ArchiveWriter archiveWriter = new(archiveFile, CompressionLevel.Fastest))
         {
             captureResult = capturer.Capture(workspace.SaveDirectoryPath, archiveWriter, source, CancellationToken.None);
@@ -235,6 +253,12 @@ public sealed class IncrementalCaptureTests
         return new CapturedArchive(archivePath, captureResult, new ReuseSource(archivePath, archiveInfo.Length, archiveInfo.LastWriteTimeUtc, captureResult.Index));
     }
 
+    /// <summary>
+    /// The change lands at the first byte of the archive, when every file has been listed and read once.
+    /// </summary>
+    private static CapturedArchive CaptureWhile(Action changeSave, TestWorkspace workspace, ReuseSource? source) =>
+        CaptureInto(new SaveCapturer(QUICK_SETTINGS), workspace, "changed.zip", source, changeSave);
+
     private static ArchivedFile FindFile(CapturedArchive capturedArchive, string relativePath) =>
         capturedArchive.Result.Index.CreatePathMap()[relativePath].File;
 
@@ -242,4 +266,17 @@ public sealed class IncrementalCaptureTests
         Directory.EnumerateFiles(workspace.SaveDirectoryPath, "*", SearchOption.AllDirectories).Count();
 
     private sealed record CapturedArchive(string ArchivePath, CaptureResult Result, ReuseSource Source);
+
+    private sealed class ArchiveFile(string path, Action? atFirstByte) : FileStream(path, FileMode.Create, FileAccess.ReadWrite)
+    {
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (Position == 0)
+            {
+                atFirstByte?.Invoke();
+            }
+
+            base.Write(buffer);
+        }
+    }
 }

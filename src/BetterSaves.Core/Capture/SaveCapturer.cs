@@ -421,16 +421,21 @@ internal sealed class SaveCapturer(SaveCaptureSettings settings)
         {
             for (int memberIndex = 0; memberIndex < unit.FileCount; memberIndex++)
             {
+                int fileIndex = unit.FirstFileIndex + memberIndex;
+                SaveFileEntry file = catalog.Files[fileIndex];
                 long length = lengths[memberIndex];
 
                 if (length < 0)
                 {
-                    // The file was absent in both reads, so there is nothing to store.
+                    // The files beside a database come and go as well, but any other one goes only when the save is deleted.
+                    if (memberIndex == 0 && !SaveFileCatalog.IsTemporary(file))
+                    {
+                        throw new CaptureUnstableException($"{file.RelativePath} was deleted before it was copied, so the copy would not be whole.");
+                    }
+
                     continue;
                 }
 
-                int fileIndex = unit.FirstFileIndex + memberIndex;
-                SaveFileEntry file = catalog.Files[fileIndex];
                 ReadOnlySpan<byte> hash = hashes.Slice(memberIndex * HASH_SIZE_BYTES, HASH_SIZE_BYTES);
 
                 // The files of a database unit are written into in place while they stay open, so their stamps prove nothing.

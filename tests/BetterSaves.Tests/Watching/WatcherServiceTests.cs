@@ -309,6 +309,95 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void TheSaveOfAPlayerWhoLeftIsBackedUpWithoutAskingTheMod()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Start();
+        BackupDescriptor firstBackup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Scheduled, SaveCompleteness.Live, null, CancellationToken.None);
+
+        WriteFullSave(workspace);
+        game.Mod.RaisePostSave();
+        game.EnterMainMenu();
+
+        // With a backup every 30 seconds the next one is due before the spacing for the game's own saves has passed.
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { MinimumBackupSpacing = NEVER_IN_A_TEST, BackupIntervalOverride = SHORT_BACKUP_INTERVAL });
+        BackupDescriptor lastBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.Equal(BackupKind.GameSave, lastBackup.Kind);
+        Assert.Equal(SaveCompleteness.FullSave, lastBackup.Completeness);
+        Assert.DoesNotContain("did not answer", watcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheSaveOfAPlayerWhoLeavesEndsTheWaitForTheMod()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+
+        // No frame ever runs, as for a player who leaves before the mod has seen the request.
+        game.Mod.StartGame();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { SaveAnswerTimeout = NEVER_IN_A_TEST });
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        WaitUntil(
+            () => TryReadChannelFile(channel.AnnouncementFilePath) is { } valueMap && ModProtocol.ReadLong(valueMap, ModProtocol.REQUEST_ID_KEY) > 0,
+            "The watcher never asked the mod for a save.");
+
+        WriteFullSave(workspace);
+        game.Mod.RaisePostSave();
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(0, game.Mod.SaveGameCallCount);
+        Assert.Equal(SaveCompleteness.FullSave, backup.Completeness);
+    }
+
+    [Fact]
+    public void ASaveTheGameMadeBeforeTheRequestDoesNotAnswerIt()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Start();
+        WriteFullSave(workspace);
+        game.Mod.RaisePostSave();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { BackupIntervalOverride = SHORT_BACKUP_INTERVAL });
+        BackupDescriptor firstBackup = watcher.WaitForBackups(1)[0];
+
+        workspace.WriteSaveFile("map_meta.bin", [7, 7, 7]);
+        BackupDescriptor secondBackup = watcher.WaitForBackups(2).Single(backup => backup.FilePath != firstBackup.FilePath);
+
+        Assert.Equal(BackupKind.GameSave, firstBackup.Kind);
+        Assert.Equal(SaveCompleteness.Live, secondBackup.Completeness);
+    }
+
+    [Fact]
+    public void ASaveDeletedBeforeItWasCopiedCountsAsNoFailedBackup()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnLiveSavePart = partName =>
+        {
+            if (partName == ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+            {
+                Directory.Delete(workspace.SaveDirectoryPath, recursive: true);
+            }
+        };
+        game.Start();
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        long commandId = WriteCommand(channel, ModProtocol.BACKUP_NOW_COMMAND, workspace.Identity);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
+
+        Assert.Equal("This save is gone, so no backup was made.", answer.Text);
+        Assert.DoesNotContain("ERROR", watcher.Log, StringComparison.Ordinal);
+        Assert.NotEqual(ModProtocol.WARNING_NOTICE_KIND, ReadChannelFile(channel.AnnouncementFilePath).GetValueOrDefault(ModProtocol.NOTICE_KIND_KEY));
+    }
+
+    [Fact]
     public void ADeadCharacterGetsNoScheduledBackupButAManualOne()
     {
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });

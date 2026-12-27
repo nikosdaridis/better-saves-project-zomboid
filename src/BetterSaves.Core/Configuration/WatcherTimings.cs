@@ -36,7 +36,7 @@ public sealed record WatcherTimings
     public TimeSpan ModReportMaximumAge { get; init; } = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// The shortest time between two backups that follow full saves the game made on its own.
+    /// The shortest time between two backups that follow full saves the game made on its own, unless the backup interval is shorter.
     /// </summary>
     public TimeSpan MinimumBackupSpacing { get; init; } = TimeSpan.FromSeconds(60);
 

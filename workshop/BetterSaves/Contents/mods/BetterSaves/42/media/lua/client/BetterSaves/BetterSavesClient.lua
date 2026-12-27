@@ -2,7 +2,7 @@
 
 BetterSaves = BetterSaves or {}
 
-local MOD_VERSION = "0.9.3"
+local MOD_VERSION = "1.0.0"
 local PROTOCOL_VERSION = 1
 
 local REQUIRED_WATCHER_VERSION = "0.1.0"

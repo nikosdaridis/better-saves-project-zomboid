@@ -6,7 +6,7 @@ namespace BetterSaves.GameIntegration;
 public sealed record FileUserInfo(int ProcessId, string ApplicationName);
 
 /// <summary>
-/// Neither the files nor the processes asked about are touched.
+/// While Windows looks for the answer, other programs can fail to read, write or delete the files asked about.
 /// </summary>
 public static partial class FileUsageProbe
 {

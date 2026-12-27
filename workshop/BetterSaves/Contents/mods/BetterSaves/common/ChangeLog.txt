@@ -15,3 +15,7 @@ Back up now makes a full save.
 Backups no longer say "no full save" after a pause or while a save loads.
 When you leave a game, its last backup is made at once.
 [ ------ ]
+[ 0.9.3 ]
+A new game has a picture from its first backup on.
+The card in the pause menu no longer flashes.
+[ ------ ]

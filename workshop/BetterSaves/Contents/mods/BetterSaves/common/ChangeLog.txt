@@ -15,3 +15,6 @@ The game tells you when Better Saves is off.
 Better Saves has its logo in the game's mod list.
 The card that says Better Saves is off is smaller.
 [ ------ ]
+[ 1.0.3 ]
+Report a problem opens its thread on Steam directly.
+[ ------ ]

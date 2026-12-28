@@ -1,7 +1,7 @@
-Better Saves - Autoguardado, copias de seguridad y restauración [B42]
+Better Saves - Autoguardado, guardado rápido y copias de seguridad [B42]
 
 [h1]Copias de seguridad automáticas de tu partida, y restauración dentro del juego[/h1]
-Better Saves hace una copia de tu partida cada minuto mientras juegas. Una muerte, un cierre inesperado o un mod roto te cuestan un minuto, no tu superviviente: elige una copia, haz clic en un botón y sigue jugando.
+Better Saves hace una copia de tu partida cada minuto mientras juegas. Una muerte, un cierre inesperado, un mod roto o una partida corrupta te cuestan un minuto, no tu superviviente: elige una copia, haz clic en un botón y sigue jugando.
 
 [h2]Instalación (una sola vez, solo en Windows)[/h2]
 [olist]
@@ -15,8 +15,8 @@ Funciona con Build 42, probado en la 42.23. Solo para un jugador. Por ahora, los
 
 [h2]Qué incluye[/h2]
 [list]
-[*][b]Copias automáticas[/b] cada 60 segundos, sin tirones ni lag. Se conservan las 50 más recientes, y además una por día de los últimos 7 días. Tú eliges cada cuánto y cuántas.
-[*][b]Restauración dentro del juego:[/b] el menú principal, el menú de pausa y la pantalla Cargar muestran tus copias, con una imagen, la fecha en el juego y si tu personaje estaba vivo.
+[*][b]Autoguardado y copia[/b] cada 60 segundos, sin tirones ni lag. Se conservan las 50 copias más recientes, y además una por día de los últimos 7 días. Tú eliges cada cuánto y cuántas.
+[*][b]Un gestor de partidas guardadas dentro del juego:[/b] el menú principal, el menú de pausa y la pantalla Cargar muestran tus copias, con una imagen, la fecha en el juego y si tu personaje estaba vivo.
 [*][b]Después de morir,[/b] haz clic en [b]Go back to a backup[/b] (volver a una copia). Ya está elegida la más reciente en la que tu personaje está vivo.
 [*][b]Guardado rápido:[/b] haz clic en [b]Back up now[/b] (hacer una copia ahora) cuando quieras.
 [*][b]No se pierde nada:[/b] cada copia se comprueba, y la partida que reemplazas también se conserva como copia.

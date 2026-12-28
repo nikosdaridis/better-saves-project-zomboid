@@ -1,7 +1,7 @@
-Better Saves - Save automático, backups e restauração [B42]
+Better Saves - Save automático, save rápido e backup [B42]
 
 [h1]Backups automáticos do seu save, com restauração dentro do jogo[/h1]
-O Better Saves faz um backup do seu save a cada minuto enquanto você joga. Uma morte, um crash ou um mod quebrado custam um minuto, não o seu sobrevivente: escolha um backup, clique em um botão e continue jogando.
+O Better Saves faz um backup do seu save a cada minuto enquanto você joga. Uma morte, um crash, um mod quebrado ou um save corrompido custam um minuto, não o seu sobrevivente: escolha um backup, clique em um botão e continue jogando.
 
 [h2]Instalação (uma única vez, só no Windows)[/h2]
 [olist]
@@ -15,8 +15,8 @@ Funciona com a Build 42, testado na 42.23. Só para um jogador (singleplayer). P
 
 [h2]Recursos[/h2]
 [list]
-[*][b]Backups automáticos[/b] a cada 60 segundos, sem travamentos nem lag. Os 50 mais recentes são mantidos, e mais um por dia dos últimos 7 dias. Você escolhe o intervalo e a quantidade.
-[*][b]Restauração dentro do jogo:[/b] o menu principal, o menu de pausa e a tela Carregar mostram seus backups, com uma imagem, a data no jogo e se o seu personagem estava vivo.
+[*][b]Save automático e backup[/b] a cada 60 segundos, sem travamentos nem lag. Os 50 backups mais recentes são mantidos, e mais um por dia dos últimos 7 dias. Você escolhe o intervalo e a quantidade.
+[*][b]Um gerenciador de saves dentro do jogo:[/b] o menu principal, o menu de pausa e a tela Carregar mostram seus backups, com uma imagem, a data no jogo e se o seu personagem estava vivo.
 [*][b]Depois de morrer,[/b] clique em [b]Go back to a backup[/b] (voltar a um backup). O mais recente em que seu personagem está vivo já vem selecionado.
 [*][b]Save rápido:[/b] clique em [b]Back up now[/b] (fazer backup agora) quando quiser.
 [*][b]Nada se perde:[/b] cada backup é verificado, e o save que você substitui também fica guardado como backup.

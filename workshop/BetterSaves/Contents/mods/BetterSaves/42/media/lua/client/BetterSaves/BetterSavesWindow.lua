@@ -11,6 +11,8 @@ local MOD_ID = "BetterSaves"
 -- The game opens only a few sites, and refuses any other such as github.com without a word.
 local WORKSHOP_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/?id="
 local DISCUSSIONS_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/discussions/"
+local PUBLIC_WORKSHOP_ID = "3865082558"
+local REPORT_THREAD_PAGE = "https://steamcommunity.com/workshop/filedetails/discussion/" .. PUBLIC_WORKSHOP_ID .. "/581691869211214090/"
 local PROJECT_ADDRESS = "github.com/nikosdaridis/better-saves-project-zomboid"
 local RELEASES_PAGE = "https://" .. PROJECT_ADDRESS .. "/releases"
 local INSTALLER_LINK = RELEASES_PAGE .. "/download/v%s/BetterSavesSetup.msi"
@@ -253,6 +255,12 @@ local function openPage(page)
     end
     openUrl(page)
     return false
+end
+
+-- Only the public item has the thread, so a copy of the mod under another item opens its own list of threads.
+local function findReportPage(workshopPage)
+    local workshopId = string.match(workshopPage, "%d+$")
+    return workshopId == PUBLIC_WORKSHOP_ID and REPORT_THREAD_PAGE or DISCUSSIONS_PAGE_START .. workshopId
 end
 
 local function findSavesWithoutMod()
@@ -989,9 +997,7 @@ function BetterSavesWindow:onReportProblem()
 
     self.reportLine = { text = self.workshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB, color = COLOR.GOOD }
     if self.workshopPage then
-        runGuarded("opening the mod's discussions", function()
-            openPage(DISCUSSIONS_PAGE_START .. string.match(self.workshopPage, "%d+$"))
-        end)
+        runGuarded("opening the page for reports", function() openPage(findReportPage(self.workshopPage)) end)
     end
 end
 

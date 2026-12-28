@@ -22,6 +22,10 @@ public sealed class ModWindowTests : IDisposable
     // The id is the one in UserInterfaceStandIn.lua.
     private const string WORKSHOP_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/?id=1234567890";
     private const string DISCUSSIONS_PAGE = "https://steamcommunity.com/sharedfiles/filedetails/discussions/1234567890";
+    private const string REPORT_THREAD_PAGE = "https://steamcommunity.com/workshop/filedetails/discussion/3865082558/581691869211214090/";
+    private const string PLAYER_TEXT_DIRECTORY_NAME = "PlayerTexts";
+    private const string WORKSHOP_TEXT_FILE_NAME = "workshop.txt";
+    private const string WORKSHOP_ID_KEY = "id=";
     private const string REPORT_COPIED = "Report copied. Paste it into the thread Report a problem.";
     private const string REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it on GitHub.";
     private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
@@ -320,6 +324,27 @@ public sealed class ModWindowTests : IDisposable
         Assert.Equal([DISCUSSIONS_PAGE], ReadPages("overlayPages"));
         Assert.Single(ReadOpenedPages());
         Assert.Equal("Copies a report for you to paste.", _mod.Evaluate($"return {WINDOW}.{REPORT_BUTTON}.tooltip").String);
+    }
+
+    [Fact]
+    public void ReportAProblemOpensTheThreadForReportsOfThePublicMod()
+    {
+        _mod.Evaluate($"TestUi.workshopId = '{ReadPublicWorkshopId()}'");
+        StartGameWithBackups();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Contains(REPORT_COPIED, DrawFrame(), StringComparison.Ordinal);
+        Assert.Equal([REPORT_THREAD_PAGE], ReadOpenedPages());
+        Assert.Empty(ReadPages("overlayPages"));
+
+        _mod.Evaluate("TestUi.isSteamOverlayEnabled = true");
+        ClickWindowButton(REPORT_BUTTON);
+
+        Assert.Equal([REPORT_THREAD_PAGE], ReadPages("overlayPages"));
+        Assert.Single(ReadOpenedPages());
     }
 
     [Theory]
@@ -1899,6 +1924,13 @@ public sealed class ModWindowTests : IDisposable
 
     private bool IsWindowButtonUsable(string buttonName) =>
         _mod.Evaluate($"local button = BetterSavesWindow.instance.{buttonName} return button:isVisible() and button:isEnabled()").Boolean;
+
+    private static string ReadPublicWorkshopId()
+    {
+        string textFilePath = Path.Combine(AppContext.BaseDirectory, PLAYER_TEXT_DIRECTORY_NAME, WORKSHOP_TEXT_FILE_NAME);
+
+        return File.ReadLines(textFilePath).Single(static line => line.StartsWith(WORKSHOP_ID_KEY, StringComparison.Ordinal))[WORKSHOP_ID_KEY.Length..];
+    }
 
     private List<string> ReadOpenedPages() => ReadPages("openedPages");
 

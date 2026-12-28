@@ -16,6 +16,7 @@ public sealed class ModReleaseTests : IDisposable
     private const string SHIPPED_MOD_FILES_DIRECTORY_NAME = "ModFiles";
     private const string MOD_INFO_FILE_NAME = "mod.info";
     private const string MOD_VERSION_KEY = "modversion";
+    private const string VERSIONED_MOD_DIRECTORY_NAME = "42";
     private const string CLIENT_SCRIPT_FILE_NAME = "BetterSavesClient.lua";
 
     // As the mod Mod Update and Alert System reads a change log, with the newest entry at its end.
@@ -242,6 +243,16 @@ public sealed class ModReleaseTests : IDisposable
 
         Assert.Contains($"local MOD_VERSION = \"{modVersion}\"", clientScript, StringComparison.Ordinal);
         Assert.True(Version.Parse(modVersion) >= ToolVersion.Current, $"The mod is at {modVersion} and the programs are at {ToolVersion.Text}.");
+    }
+
+    [Theory]
+    [InlineData("poster")]
+    [InlineData("icon")]
+    public void ThePictureThatTheGameShowsWithTheModIsThere(string key)
+    {
+        string pictureFileName = ReadPairs(Path.Combine(AppContext.BaseDirectory, MOD_INFO_FILE_NAME))[key];
+
+        Assert.True(File.Exists(Path.Combine(ShippedModDirectoryPath, VERSIONED_MOD_DIRECTORY_NAME, pictureFileName)), $"The {key} {pictureFileName} is missing.");
     }
 
     [Fact]

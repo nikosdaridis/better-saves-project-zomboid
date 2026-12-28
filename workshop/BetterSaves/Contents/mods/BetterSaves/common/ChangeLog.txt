@@ -11,3 +11,7 @@ Two new switches in the options: start with Windows, and update automatically.
 Start and Stop are in the Windows Start menu.
 The game tells you when Better Saves is off.
 [ ------ ]
+[ 1.0.2 ]
+Better Saves has its logo in the game's mod list.
+The card that says Better Saves is off is smaller.
+[ ------ ]

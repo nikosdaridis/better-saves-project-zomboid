@@ -196,7 +196,11 @@ public sealed class ModReleaseTests : IDisposable
         AnnounceHelper(RUNNING_HELPER_VERSION);
         ShowMainMenu();
 
-        AdvanceAndTickInMenu(HEARTBEAT_LIFETIME_MILLISECONDS);
+        // Step by step, since a jump of the clock looks like a computer that slept.
+        for (int silentMilliseconds = 0; silentMilliseconds < HEARTBEAT_LIFETIME_MILLISECONDS; silentMilliseconds += POLL_STEP_MILLISECONDS)
+        {
+            AdvanceAndTickInMenu();
+        }
 
         Assert.Equal(STOPPED_HEALTH, _mod.GetHealth());
         Assert.Null(_mod.GetReadyHelperVersion());

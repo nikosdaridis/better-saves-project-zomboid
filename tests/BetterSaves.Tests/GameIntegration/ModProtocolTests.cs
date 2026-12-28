@@ -150,8 +150,10 @@ public sealed class ModProtocolTests
                 SaveGameBeforeBackup = false,
                 ShowInGameNotices = false,
                 DeleteBackupsOfDeletedGames = false,
+                UpdateAutomatically = false,
                 ModSettingsRevision = 42
-            }
+            },
+            StartsWithWindows = false
         };
 
         Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
@@ -163,10 +165,51 @@ public sealed class ModProtocolTests
         Assert.Equal("0", valueMap["saveGameBeforeBackup"]);
         Assert.Equal("0", valueMap["showNotices"]);
         Assert.Equal("0", valueMap["deleteBackupsOfDeletedGames"]);
+        Assert.Equal("0", valueMap["updateAutomatically"]);
+        Assert.Equal("0", valueMap["startWithWindows"]);
 
         Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? echo));
         Assert.NotNull(echo);
         Assert.Equal(string.Empty, InGameSettings.DescribeChanges(announcement.Settings, echo.ApplyTo(new BetterSavesOptions())));
+        Assert.False(echo.StartsWithWindows);
+    }
+
+    [Fact]
+    public void TheWatcherSaysNothingAboutTheStartWithWindowsWhenItDoesNotKnow()
+    {
+        WatcherAnnouncement announcement = new() { HeartbeatUnixMilliseconds = 1_795_000_000_000, Settings = new BetterSavesOptions() };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.False(valueMap.ContainsKey("startWithWindows"));
+    }
+
+    [Theory]
+    [InlineData("1", true)]
+    [InlineData("0", false)]
+    [InlineData("maybe", null)]
+    public void AChangeMayBeOnlyAboutTheStartWithWindows(string text, bool? expectedStart)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["settingsRevision"] = "9", ["startWithWindows"] = text };
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.NotNull(change);
+
+        Assert.Equal(expectedStart, change.StartsWithWindows);
+        Assert.Equal(expectedStart is not null, change.HasSettings);
+        Assert.Equal(string.Empty, InGameSettings.DescribeChanges(new BetterSavesOptions(), change.ApplyTo(new BetterSavesOptions())));
+    }
+
+    [Theory]
+    [InlineData(true, "1")]
+    [InlineData(false, "0")]
+    public void OnlyTheLastAnnouncementSaysThatTheWatcherHasStopped(bool isStopped, string expectedText)
+    {
+        WatcherAnnouncement announcement = new() { HeartbeatUnixMilliseconds = 1_795_000_000_000, IsStopped = isStopped, Settings = new BetterSavesOptions() };
+
+        Assert.True(ModProtocol.TryParse(ModProtocol.Format(announcement.ToPairs()), out Dictionary<string, string> valueMap));
+
+        Assert.Equal(expectedText, valueMap["stopped"]);
     }
 
     [Fact]

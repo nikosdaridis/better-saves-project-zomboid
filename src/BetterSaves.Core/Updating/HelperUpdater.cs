@@ -26,9 +26,10 @@ public sealed class HelperUpdater(
     private readonly string _installerFilePath = Path.Combine(updateDirectoryPath, INSTALLER_FILE_NAME);
     private readonly string _attemptFilePath = Path.Combine(updateDirectoryPath, ATTEMPT_FILE_NAME);
     private readonly CancellationTokenSource _disposalSource = new();
+    private CancellationTokenSource _fetchSource = new();
     private UpdateAttempt? _lastAttempt;
     private byte[] _installer = [];
-    private Task<HelperUpdateState>? _step;
+    private Task<UpdateStepResult>? _step;
     private bool _hasLeftovers;
 
     public HelperUpdateState State { get; private set; }
@@ -59,14 +60,23 @@ public sealed class HelperUpdater(
         State = HelperUpdateState.NotInstalled;
     }
 
-    public void Look(HelperRelease? release, GameProcessInfo? game)
+    /// <summary>
+    /// Without <paramref name="isWanted"/> it never goes online, and drops what it has fetched.
+    /// </summary>
+    public void Look(HelperRelease? release, GameProcessInfo? game, bool isWanted)
     {
         DeleteLeftovers();
 
         if (_step is { IsCompleted: true } finishedStep)
         {
             _step = null;
-            State = finishedStep.Result;
+            (State, _installer) = finishedStep.Result;
+        }
+
+        if (!isWanted)
+        {
+            CallOff();
+            return;
         }
 
         if (IsUnderWay || release is null)
@@ -82,14 +92,16 @@ public sealed class HelperUpdater(
         {
             _lastAttempt = new UpdateAttempt(release.Version, game);
             State = HelperUpdateState.Fetching;
-            _step = Task.Run(() => FetchAsync(release));
+            CancellationToken fetchToken = _fetchSource.Token;
+            _step = Task.Run(() => FetchAsync(release, fetchToken));
         }
     }
 
     public void Install()
     {
         State = HelperUpdateState.Installing;
-        _step = Task.Run(InstallAsync);
+        byte[] installer = _installer;
+        _step = Task.Run(() => InstallAsync(installer));
     }
 
     /// <summary>
@@ -97,11 +109,33 @@ public sealed class HelperUpdater(
     /// </summary>
     public void Dispose()
     {
+        _fetchSource.Cancel();
+        _fetchSource.Dispose();
         _disposalSource.Cancel();
         _disposalSource.Dispose();
     }
 
-    private async Task<HelperUpdateState> FetchAsync(HelperRelease release)
+    private void CallOff()
+    {
+        // An installation that runs ends this program at any moment, so it is left to finish.
+        if (State is HelperUpdateState.None or HelperUpdateState.Installing)
+        {
+            return;
+        }
+
+        _fetchSource.Cancel();
+        _fetchSource.Dispose();
+        _fetchSource = new CancellationTokenSource();
+        _step = null;
+        _installer = [];
+
+        // Whoever wants updates again gets the newest at once.
+        _lastAttempt = null;
+        State = HelperUpdateState.None;
+        log.Info("Updates are switched off, so the newer version is not installed.");
+    }
+
+    private async Task<UpdateStepResult> FetchAsync(HelperRelease release, CancellationToken cancellationToken)
     {
         string address = $"{RELEASES_ADDRESS}/v{release.Version}/{INSTALLER_FILE_NAME}";
 
@@ -110,31 +144,30 @@ public sealed class HelperUpdater(
             log.Info($"Better Saves {release.Version} is out and is fetched from {address}.");
 
             using HttpClient client = new(messageHandler, disposeHandler: false) { Timeout = timings.InstallerFetchTimeout, MaxResponseContentBufferSize = MAXIMUM_INSTALLER_BYTES };
-            byte[] installer = await client.GetByteArrayAsync(address, _disposalSource.Token);
+            byte[] installer = await client.GetByteArrayAsync(address, cancellationToken);
 
             if (!Convert.ToHexString(SHA256.HashData(installer)).Equals(release.InstallerFingerprint, StringComparison.OrdinalIgnoreCase))
             {
                 log.Warning($"The file at {address} is not the one that the mod names, so it was thrown away.");
-                return HelperUpdateState.WrongFile;
+                return new UpdateStepResult(HelperUpdateState.WrongFile, []);
             }
 
             log.Info($"Better Saves {release.Version} is here. It goes in once no save is loaded.");
-            _installer = installer;
-            return HelperUpdateState.Waiting;
+            return new UpdateStepResult(HelperUpdateState.Waiting, installer);
         }
-        catch (Exception exception) when (!_disposalSource.IsCancellationRequested)
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
             log.Warning($"Better Saves {release.Version} could not be fetched: {exception.Message}");
-            return HelperUpdateState.Unreachable;
+            return new UpdateStepResult(HelperUpdateState.Unreachable, []);
         }
     }
 
-    private async Task<HelperUpdateState> InstallAsync()
+    private async Task<UpdateStepResult> InstallAsync(byte[] installer)
     {
         try
         {
             Directory.CreateDirectory(updateDirectoryPath);
-            await File.WriteAllBytesAsync(_installerFilePath, _installer);
+            await File.WriteAllBytesAsync(_installerFilePath, installer);
             await File.WriteAllBytesAsync(_attemptFilePath, JsonSerializer.SerializeToUtf8Bytes(_lastAttempt, BetterSavesJsonContext.Default.UpdateAttempt));
 
             log.Info("The update is being installed.");
@@ -144,7 +177,7 @@ public sealed class HelperUpdater(
             {
                 log.Info("Windows is busy with another installation, so this one is tried again in a moment.");
                 await Task.Delay(timings.OtherInstallationPause, _disposalSource.Token);
-                return HelperUpdateState.Waiting;
+                return new UpdateStepResult(HelperUpdateState.Waiting, installer);
             }
 
             // An installation that works ends this program first, so only a failed one gets here.
@@ -155,8 +188,7 @@ public sealed class HelperUpdater(
             log.Warning($"The update was not installed: {exception.Message}");
         }
 
-        _installer = [];
-        return HelperUpdateState.NotInstalled;
+        return new UpdateStepResult(HelperUpdateState.NotInstalled, []);
     }
 
     private UpdateAttempt? TryReadAttempt()
@@ -188,6 +220,11 @@ public sealed class HelperUpdater(
             // Windows Installer still has the installer open, so the next look tries again.
         }
     }
+
+    /// <summary>
+    /// The installer is empty unless it waits to be installed.
+    /// </summary>
+    private sealed record UpdateStepResult(HelperUpdateState State, byte[] Installer);
 }
 
 internal sealed record UpdateAttempt(Version Version, GameProcessInfo? Game);

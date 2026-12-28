@@ -35,6 +35,7 @@ internal sealed class ModScriptHost
     public const int FONT_HEIGHT = 19;
 
     public const string SPIFFO_PICTURE_PATH = "media/ui/survival_guide_spiffo/spiffo_inventory.png";
+    public const string RESTING_SPIFFO_PICTURE_PATH = "media/ui/survival_guide_spiffo/spiffo_food.png";
     public const int SPIFFO_PICTURE_WIDTH = 246;
     public const int SPIFFO_PICTURE_HEIGHT = 350;
 
@@ -654,7 +655,7 @@ internal sealed class ModScriptHost
 
     private DynValue LoadTexture(string picturePath)
     {
-        if (picturePath == SPIFFO_PICTURE_PATH)
+        if (picturePath is SPIFFO_PICTURE_PATH or RESTING_SPIFFO_PICTURE_PATH)
         {
             return HasSpiffoPicture ? CreatePicture(picturePath, SPIFFO_PICTURE_WIDTH, SPIFFO_PICTURE_HEIGHT) : DynValue.Nil;
         }

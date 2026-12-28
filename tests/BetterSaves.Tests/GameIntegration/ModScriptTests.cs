@@ -52,7 +52,6 @@ public sealed class ModScriptTests : IDisposable
     private const int POLL_STEP_MILLISECONDS = 600;
     private const int REPORT_STEP_MILLISECONDS = 5_100;
     private const int NOTICE_LIFETIME_MILLISECONDS = 6_100;
-    private const int STARTUP_GRACE_MILLISECONDS = 31_000;
     private const int GIVEN_UP_REQUEST_AGE_MILLISECONDS = 61_000;
     private const int FRAME_WATCH_MILLISECONDS = 2_600;
     private const int STEADY_SECONDS_MILLISECONDS = 3_100;
@@ -1121,36 +1120,6 @@ public sealed class ModScriptTests : IDisposable
         Assert.Equal(VERSION_TEXT_END, line.Place.X);
         Assert.Equal(VERSION_LINE_TOP - ModScriptHost.FONT_HEIGHT, line.Place.Y);
         Assert.Empty(_mod.ReportedProblems);
-    }
-
-    [Fact]
-    public void AWatcherThatIsNotRunningIsWarnedAboutAfterAGracePeriod()
-    {
-        _mod.StartGame();
-
-        AdvanceAndTick();
-
-        Assert.Null(_mod.Draw());
-
-        AdvanceAndTick(STARTUP_GRACE_MILLISECONDS);
-        string? warning = _mod.Draw();
-
-        Assert.NotNull(warning);
-        Assert.Contains("NOT running", warning, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AWatcherThatIsAliveIsNotWarnedAbout()
-    {
-        _mod.StartGame();
-
-        for (int elapsedMilliseconds = 0; elapsedMilliseconds < STARTUP_GRACE_MILLISECONDS * 2; elapsedMilliseconds += REPORT_STEP_MILLISECONDS)
-        {
-            Announce();
-            AdvanceAndTick(REPORT_STEP_MILLISECONDS);
-
-            Assert.Null(_mod.Draw());
-        }
     }
 
     [Fact]

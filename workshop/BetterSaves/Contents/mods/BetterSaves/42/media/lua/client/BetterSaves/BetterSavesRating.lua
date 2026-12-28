@@ -1,8 +1,8 @@
 -- A game update that changes what the card needs must cost the card here, never the backups or the game's menus.
 
-require "BetterSaves/BetterSavesWindow"
+require "BetterSaves/BetterSavesCard"
 
-if not BetterSavesWindow then
+if not BetterSavesCard then
     return
 end
 
@@ -45,20 +45,13 @@ local TEXT = {
     OPEN_IN_BROWSER = "The mod's page is open in your browser.",
 }
 
-local COLOR = {
-    TITLE = { r = 0.9, g = 0.9, b = 0.9 },
-    DETAIL = { r = 0.7, g = 0.7, b = 0.7 },
+local PICTURE = {
+    PATH = "media/ui/BetterSaves/logo-with-thumb.png", WIDTH = 123, HEIGHT = 139,
+    VISIBLE_LEFT = 0, VISIBLE_TOP = 0, VISIBLE_RIGHT = 123, VISIBLE_BOTTOM = 139,
 }
 
--- The size of the file itself, which the game may not have read yet when the card is laid out.
-local PICTURE = { PATH = "media/ui/BetterSaves/logo-with-thumb.png", WIDTH = 123, HEIGHT = 139 }
-
-local FONT_HEIGHT_SMALL = getTextManager():getFontHeight(UIFont.Small)
-local FONT_HEIGHT_MEDIUM = getTextManager():getFontHeight(UIFont.Medium)
-local BUTTON_HEIGHT = BetterSavesWindow.BUTTON_HEIGHT
 local BORDER_SPACING = BetterSavesWindow.BORDER_SPACING
-local PADDING = math.floor(FONT_HEIGHT_SMALL / 2)
-local ROW_GAP = math.floor(FONT_HEIGHT_SMALL / 3)
+local PADDING = BetterSavesCard.PADDING
 local LONGEST_TITLE_SHARE_OF_SCREEN = 0.4
 
 local HEALTH = BetterSaves.HEALTH
@@ -223,7 +216,7 @@ local function findWorkshopPage()
     return workshopPage
 end
 
-BetterSavesRatingCard = ISPanel:derive("BetterSavesRatingCard")
+BetterSavesRatingCard = BetterSavesCard:derive("BetterSavesRatingCard")
 BetterSavesRatingCard.instance = nil
 
 local thanks = nil
@@ -233,31 +226,17 @@ function BetterSavesRatingCard:createChildren()
         return
     end
 
-    local buttonY = self.height - PADDING - BUTTON_HEIGHT
-    self.rateButton = addButton(self, self.textX, buttonY, TEXT.RATE, BetterSavesRatingCard.onRate)
+    self.rateButton = addButton(self, self.textX, self.buttonY, TEXT.RATE, BetterSavesRatingCard.onRate)
     self.rateButton:enableAcceptColor()
     self.rateButton:setTooltip(TEXT.RATE_HOVER)
-    self.neverButton = addButton(self, 0, buttonY, TEXT.NEVER, BetterSavesRatingCard.onNever)
+    self.neverButton = addButton(self, 0, self.buttonY, TEXT.NEVER, BetterSavesRatingCard.onNever)
     self.neverButton:setX(self.width - PADDING - self.neverButton.width)
     self.neverButton:setTooltip(TEXT.NEVER_HOVER)
     if rating.laterCount < RULE.LATER_LIMIT then
-        self.laterButton = addButton(self, 0, buttonY, TEXT.LATER, BetterSavesRatingCard.onLater)
+        self.laterButton = addButton(self, 0, self.buttonY, TEXT.LATER, BetterSavesRatingCard.onLater)
         self.laterButton:setX(self.neverButton.x - BORDER_SPACING - self.laterButton.width)
         self.laterButton:setTooltip(TEXT.LATER_HOVER)
     end
-end
-
-function BetterSavesRatingCard:prerender()
-    ISPanel.prerender(self)
-    runGuarded("drawing the card that asks for a rating", BetterSavesRatingCard.drawContent, self)
-end
-
-function BetterSavesRatingCard:drawContent()
-    if self.picture then
-        self:drawTextureScaledAspect(self.picture, PADDING, PADDING, self.pictureWidth, self.pictureHeight, 1, 1, 1, 1)
-    end
-    self:drawText(self.content.title, self.textX, PADDING, COLOR.TITLE.r, COLOR.TITLE.g, COLOR.TITLE.b, 1, UIFont.Medium)
-    self:drawText(self.content.detail, self.textX, PADDING + FONT_HEIGHT_MEDIUM, COLOR.DETAIL.r, COLOR.DETAIL.g, COLOR.DETAIL.b, 1, UIFont.Small)
 end
 
 function BetterSavesRatingCard:onRate()
@@ -280,40 +259,8 @@ function BetterSavesRatingCard:onNever()
     noteAnswer(ANSWER.NEVER)
 end
 
-local function loadPicture()
-    local picture = nil
-    runGuarded("loading the picture of the card", function()
-        -- The game smooths a picture at another size than its own only when it was loaded between these two.
-        useTextureFiltering(true)
-        picture = getTexture(PICTURE.PATH)
-        useTextureFiltering(false)
-    end)
-    return picture
-end
-
 function BetterSavesRatingCard:new(content)
-    local contentHeight = FONT_HEIGHT_MEDIUM + FONT_HEIGHT_SMALL
-    local buttonsWidth = 0
-    if content.isQuestion then
-        contentHeight = contentHeight + ROW_GAP + BUTTON_HEIGHT
-        buttonsWidth = BetterSavesWindow.measureButtonRow({ TEXT.RATE, TEXT.LATER, TEXT.NEVER })
-    end
-    local pictureWidth = math.floor(contentHeight * PICTURE.WIDTH / PICTURE.HEIGHT + 0.5)
-    local textX = PADDING + pictureWidth + PADDING
-    local textWidth = math.max(measureText(content.title, UIFont.Medium), measureText(content.detail), buttonsWidth)
-
-    local card = ISPanel:new(0, 0, textX + textWidth + PADDING, PADDING + contentHeight + PADDING)
-    setmetatable(card, self)
-    self.__index = self
-
-    card.backgroundColor = { r = 0, g = 0, b = 0, a = 0.92 }
-    card.borderColor = { r = 0.4, g = 0.4, b = 0.4, a = 1 }
-    card.content = content
-    card.textX = textX
-    card.picture = loadPicture()
-    card.pictureWidth = pictureWidth
-    card.pictureHeight = contentHeight
-    return card
+    return BetterSavesCard.new(self, content, { content.detail }, PICTURE, content.isQuestion and { TEXT.RATE, TEXT.LATER, TEXT.NEVER } or {})
 end
 
 local function describeRescue()
@@ -356,8 +303,7 @@ local function mayAsk()
 end
 
 local function findContent(mainScreen, card)
-    local menuButton = mainScreen.betterSavesButton
-    if not menuButton or not menuButton:isVisible() or not mainScreen:isVisible() then
+    if not BetterSavesCard.hasPlace(BetterSavesRatingCard, mainScreen) then
         return nil
     end
     if thanks then
@@ -367,46 +313,6 @@ local function findContent(mainScreen, card)
         return nil
     end
     return card and card.content.isQuestion and card.content or describeQuestion()
-end
-
--- Returns where the open panel of the mod Mod Update and Alert System begins, or nil.
-local function findNewsPanelTop(mainScreen)
-    local panel = mainScreen.alertSystem
-    if not panel or panel.collapsed or not panel:isVisible() then
-        return nil
-    end
-    -- Its picture can be higher than the panel.
-    local pictureHeight = panel.spiffoTexture and panel.spiffoTexture:getHeight() or 0
-    return panel.y + math.min(0, panel.height - pictureHeight)
-end
-
-local function placeCard(card, mainScreen)
-    local menuButton = mainScreen.betterSavesButton
-    local floorY = menuButton.y
-    local wasRead, newsPanelTop = pcall(findNewsPanelTop, mainScreen)
-    if wasRead and newsPanelTop then
-        floorY = math.min(floorY, newsPanelTop)
-    end
-    card:setX(menuButton.x + menuButton.width - card.width)
-    card:setY(math.max(BORDER_SPACING, math.floor(floorY) - BORDER_SPACING - card.height))
-end
-
-local function addCard(content, mainScreen)
-    local card = BetterSavesRatingCard:new(content)
-    card:initialise()
-    mainScreen:addChild(card)
-    BetterSavesRatingCard.instance = card
-    return card
-end
-
-local function removeCard()
-    local card = BetterSavesRatingCard.instance
-    BetterSavesRatingCard.instance = nil
-    if card then
-        -- A hover text goes when its button is hidden, but not when the button is only taken away.
-        card:setVisible(false)
-        card.parent:removeChild(card)
-    end
 end
 
 local function followMenu()
@@ -420,16 +326,7 @@ local function followMenu()
         thanks = nil
     end
 
-    local card = BetterSavesRatingCard.instance
-    local content = findContent(mainScreen, card)
-    -- The game builds its menu screen anew, and a card on the old one is gone with it.
-    if card and (card.content ~= content or card.parent ~= mainScreen) then
-        removeCard()
-        card = nil
-    end
-    if content then
-        placeCard(card or addCard(content, mainScreen), mainScreen)
-    end
+    BetterSavesCard.show(BetterSavesRatingCard, findContent(mainScreen, BetterSavesRatingCard.instance), mainScreen)
 end
 
 local hasGivenUp = false
@@ -441,7 +338,7 @@ local function onMenuFrame()
     if not runGuarded("showing the card that asks for a rating", followMenu) then
         -- What failed once would fail in every frame.
         hasGivenUp = true
-        pcall(removeCard)
+        pcall(BetterSavesCard.remove, BetterSavesRatingCard)
     end
 end
 

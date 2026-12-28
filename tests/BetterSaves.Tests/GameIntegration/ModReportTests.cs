@@ -97,8 +97,13 @@ public sealed class ModReportTests : IDisposable
     {
         LoadSaveWithBackups();
         WriteLog([PROBLEM_LINE], [LOG_LINE]);
-        _now += HEARTBEAT_LIFETIME;
-        _mod.Tick();
+
+        // Step by step, since a jump of the clock looks like a computer that slept.
+        for (TimeSpan silentFor = TimeSpan.Zero; silentFor < HEARTBEAT_LIFETIME; silentFor += POLL_STEP)
+        {
+            _now += POLL_STEP;
+            _mod.Tick();
+        }
 
         string report = ReadReport(SAVE_KEY);
 
@@ -145,6 +150,19 @@ public sealed class ModReportTests : IDisposable
         });
 
         Assert.Contains($"\nSettings: {expectedText}\n", ReadReport(SAVE_KEY), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(null, true, "")]
+    [InlineData(true, true, "")]
+    [InlineData(false, true, ", not started with Windows")]
+    [InlineData(true, false, ", not updated by itself")]
+    [InlineData(false, false, ", not started with Windows, not updated by itself")]
+    public void TheReportSaysWhatOfTheHelperIsSwitchedOff(bool? startsWithWindows, bool updatesAutomatically, string expectedEnd)
+    {
+        Announce(settings: new BetterSavesOptions { UpdateAutomatically = updatesAutomatically }, startsWithWindows: startsWithWindows);
+
+        Assert.Contains($", one a day for 7 days{expectedEnd}\n", ReadReport(SAVE_KEY), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -241,12 +259,17 @@ public sealed class ModReportTests : IDisposable
 
     private void WriteLog(string[] problems, string[] lines) => Assert.True(_channel.TryWriteRecentLines(new RecentLines(problems, lines)));
 
-    private void Announce(long backupListRevision = 0, string watcherVersion = REQUIRED_WATCHER_VERSION, BetterSavesOptions? settings = null) =>
+    private void Announce(
+        long backupListRevision = 0,
+        string watcherVersion = REQUIRED_WATCHER_VERSION,
+        BetterSavesOptions? settings = null,
+        bool? startsWithWindows = null) =>
         Assert.True(_channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
             WatcherVersion = watcherVersion,
             HeartbeatUnixMilliseconds = _now.ToUnixTimeMilliseconds(),
             Settings = settings ?? new BetterSavesOptions(),
+            StartsWithWindows = startsWithWindows,
             BackupListRevision = backupListRevision
         }));
 

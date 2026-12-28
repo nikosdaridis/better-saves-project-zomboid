@@ -27,8 +27,15 @@ public sealed class WatcherServiceTests
 
     private const string LIVE_SAVE_FRAMES_LOG_TEXT = "Frames around the live save";
 
+    // The mod's own words for how the watcher is.
+    private const string PROTECTED_HEALTH = "protected";
+    private const string STOPPED_HEALTH = "stopped";
+
     private static readonly TimeSpan BACKUP_WAIT_TIMEOUT = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan NO_BACKUP_OBSERVATION_TIME = TimeSpan.FromSeconds(2);
+
+    // Longer than the watcher takes to ask.
+    private static readonly TimeSpan HELD_FILE_TIME = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan SHORT_BACKUP_INTERVAL = TimeSpan.FromMilliseconds(300);
     private static readonly TimeSpan LONG_QUIET = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan NEVER_IN_A_TEST = TimeSpan.FromHours(1);
@@ -153,7 +160,7 @@ public sealed class WatcherServiceTests
             });
         };
         game.Start();
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { LiveSaveProofTimeout = BACKUP_WAIT_TIMEOUT });
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
 
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
 
@@ -171,7 +178,7 @@ public sealed class WatcherServiceTests
 
         game.Mod.OnLiveSavePart = null;
         game.Start();
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { LiveSaveProofTimeout = WatcherTestTimings.SHORT_MOD_WAIT });
 
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
 
@@ -298,6 +305,19 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void ARequestIsWrittenAgainWhenAnotherProgramHeldTheFile()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        GameStandIn.AgeTheClockFile(workspace);
+        using SimulatedGame game = new(workspace);
+        game.Start();
+        using RunningWatcher watcher = StartWatcherWhileItsFileIsHeld(workspace);
+
+        Assert.Equal(SaveCompleteness.Live, watcher.WaitForBackups(1)[0].Completeness);
+    }
+
+    [Fact]
     public void ALiveSaveThatAPauseCutsShortBecomesTheFullSaveOfThatPause()
     {
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
@@ -418,7 +438,7 @@ public sealed class WatcherServiceTests
 
         // The mod reports once as the save loads, and no frame ever runs after it.
         game.Mod.StartGame();
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { SaveAnswerTimeout = WatcherTestTimings.SHORT_MOD_WAIT });
 
         BackupDescriptor backup = watcher.WaitForBackups(1)[0];
 
@@ -507,7 +527,7 @@ public sealed class WatcherServiceTests
         game.Start();
         ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
         long commandId = WriteCommand(channel, ModProtocol.BACKUP_NOW_COMMAND, workspace.Identity);
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { LiveSaveProofTimeout = WatcherTestTimings.SHORT_MOD_WAIT });
 
         AnnouncedCommand answer = WaitForAnswer(channel, commandId, ModCommandState.Failed, watcher);
 
@@ -595,6 +615,50 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void TheStartWithWindowsIsSwitchedInTheGameAndTheGameShowsHowItIs()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        StartupSwitchStandIn startupSwitch = new();
+        using SimulatedGame game = StartGameWithOptionsPage(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true, startupSwitch: startupSwitch);
+        watcher.WaitForBackups(1);
+
+        game.Mod.SetTickBox(ModProtocol.START_WITH_WINDOWS_KEY, false);
+        game.Mod.PressApply();
+
+        WaitUntil(() => startupSwitch.IsOn == false, $"The start with Windows was never switched off. The watcher's log:{Environment.NewLine}{watcher.Log}");
+        game.WaitForDrawnText("settings saved");
+        Assert.Equal(new TickBoxReading(false, false), game.Mod.ReadTickBox(ModProtocol.START_WITH_WINDOWS_KEY));
+
+        // As Task Manager does it.
+        startupSwitch.Turn(isOn: true);
+
+        WaitUntil(
+            () => game.Mod.ReadTickBox(ModProtocol.START_WITH_WINDOWS_KEY) == new TickBoxReading(true, true),
+            $"The options page never showed what was switched outside the game. The watcher's log:{Environment.NewLine}{watcher.Log}");
+    }
+
+    [Fact]
+    public void AStartWithWindowsThatCannotBeChangedIsSaidInTheGameAndTheOptionsPageGoesBackToHowItIs()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        StartupSwitchStandIn startupSwitch = new() { IsBroken = true };
+        using SimulatedGame game = StartGameWithOptionsPage(workspace);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true, startupSwitch: startupSwitch);
+        watcher.WaitForBackups(1);
+
+        game.Mod.SetTickBox(ModProtocol.START_WITH_WINDOWS_KEY, false);
+        game.Mod.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
+        game.Mod.PressApply();
+
+        game.WaitForDrawnText("could not change its start with Windows");
+        Assert.Equal(new TickBoxReading(true, true), game.Mod.ReadTickBox(ModProtocol.START_WITH_WINDOWS_KEY));
+        Assert.Equal(40, TryReadSettingsFile(workspace)?.MaxBackupCount);
+    }
+
+    [Fact]
     public void AnEditOfTheSettingsFileShowsUpOnTheOptionsPageOfTheGame()
     {
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
@@ -606,7 +670,7 @@ public sealed class WatcherServiceTests
         using RunningWatcher watcher = new(workspace, FAST_TIMINGS, usesSettingsFile: true);
         watcher.WaitForBackups(1);
 
-        SaveSettingsFile(workspace, workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
+        SettingsFile.Save(workspace, workspace.Options with { BackupIntervalSeconds = 70, ShowInGameNotices = false });
 
         WaitUntil(
             () => game.Mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY) is { OptionValue: 70, LabelText: "70" },
@@ -640,7 +704,7 @@ public sealed class WatcherServiceTests
 
         Assert.Equal(BROKEN_SETTINGS_TEXT, File.ReadAllText(configurationFilePath));
 
-        SaveSettingsFile(workspace, workspace.Options with { DailyBackupCount = 4 });
+        SettingsFile.Save(workspace, workspace.Options with { DailyBackupCount = 4 });
         BetterSavesOptions savedOptions = WaitFor(
             () => TryReadSettingsFile(workspace) is { MaxBackupCount: 40 } changedOptions ? changedOptions : null,
             $"The change made in the game was not taken after the settings file was repaired. The watcher's log:{Environment.NewLine}{watcher.Log}");
@@ -980,10 +1044,10 @@ public sealed class WatcherServiceTests
         WriteDeletedSave(channel, workspace.Identity);
         long firstDeletionUnixMilliseconds = WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds > 0, watcher);
 
-        SaveSettingsFile(workspace, workspace.Options with { DeleteBackupsOfDeletedGames = false });
+        SettingsFile.Save(workspace, workspace.Options with { DeleteBackupsOfDeletedGames = false });
         WaitForDeletionTime(channel, static unixMilliseconds => unixMilliseconds == 0, watcher);
 
-        SaveSettingsFile(workspace, workspace.Options);
+        SettingsFile.Save(workspace, workspace.Options);
         WaitForDeletionTime(channel, unixMilliseconds => unixMilliseconds > firstDeletionUnixMilliseconds, watcher);
 
         Assert.Single(workspace.Repository.ListBackups(workspace.Identity));
@@ -1122,7 +1186,7 @@ public sealed class WatcherServiceTests
             WriteFullSave(workspace);
         };
         game.Start();
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { SaveAnswerTimeout = BACKUP_WAIT_TIMEOUT });
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
         ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
 
         Dictionary<string, string> firstBusyValueMap = WaitFor(
@@ -1197,6 +1261,73 @@ public sealed class WatcherServiceTests
         WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
 
         Assert.True(watcher.WaitForExit(BACKUP_WAIT_TIMEOUT), "The watcher did not end after a stop request.");
+    }
+
+    [Fact]
+    public void AStopRequestThatAnEarlierRunNeverTookDoesNotEndTheNextOne()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        workspace.WriteSampleSave();
+
+        // As when the computer is switched off while the watcher is too busy to look.
+        WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        Assert.Single(watcher.WaitForBackups(1));
+        Assert.DoesNotContain("Stop requested", watcher.Log, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TheGameHearsAtOnceThatTheWatcherHasStoppedAndThatItIsBack()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.EnterMainMenu();
+
+        using (RunningWatcher firstWatcher = new(workspace, FAST_TIMINGS))
+        {
+            WaitUntil(() => game.Mod.GetHealth() == PROTECTED_HEALTH, $"The game never heard of the watcher. Its log:{Environment.NewLine}{firstWatcher.Log}");
+            WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
+            Assert.True(firstWatcher.WaitForExit(BACKUP_WAIT_TIMEOUT), "The watcher did not end after a stop request.");
+        }
+
+        // The heartbeat itself counts as old only after longer than this waits.
+        WaitUntil(() => game.Mod.GetHealth() == STOPPED_HEALTH, "The game never heard that the watcher has stopped.");
+
+        using RunningWatcher nextWatcher = new(workspace, FAST_TIMINGS);
+        WaitUntil(() => game.Mod.GetHealth() == PROTECTED_HEALTH, $"The game never heard that the watcher is back. Its log:{Environment.NewLine}{nextWatcher.Log}");
+    }
+
+    [Fact]
+    public void AWatcherThatStartsWithoutTheGameTakesBackThatItHasStopped()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        CreateLuaDirectory(workspace);
+
+        using (RunningWatcher firstWatcher = new(workspace, FAST_TIMINGS))
+        {
+            WaitUntil(() => Directory.Exists(channel.DirectoryPath), $"The watcher never made its folder. Its log:{Environment.NewLine}{firstWatcher.Log}");
+        }
+
+        Assert.True(HasStopped(channel));
+
+        using RunningWatcher nextWatcher = new(workspace, FAST_TIMINGS);
+        WaitUntil(() => !HasStopped(channel), $"The watcher runs and still says that it has stopped. Its log:{Environment.NewLine}{nextWatcher.Log}");
+    }
+
+    [Fact]
+    public void AWatcherThatStopsMakesNoFolderInAGameThatWasNeverStarted()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME });
+
+        using (RunningWatcher watcher = new(workspace, FAST_TIMINGS))
+        {
+            WaitUntil(() => File.Exists(workspace.Paths.StatusFilePath), $"The watcher never wrote its status. Its log:{Environment.NewLine}{watcher.Log}");
+        }
+
+        Assert.False(Directory.Exists(Path.GetDirectoryName(workspace.Paths.ModChannelDirectoryPath)));
     }
 
     [Fact]
@@ -1325,6 +1456,18 @@ public sealed class WatcherServiceTests
     private static bool IsBusy(Dictionary<string, string> watcherValueMap) =>
         watcherValueMap.GetValueOrDefault(ModProtocol.BUSY_KEY) == ModProtocol.TRUE_VALUE;
 
+    private static bool HasStopped(ModChannel channel) =>
+        ReadChannelFile(channel.AnnouncementFilePath).GetValueOrDefault(ModProtocol.STOPPED_KEY) == ModProtocol.TRUE_VALUE;
+
+    private static SimulatedGame StartGameWithOptionsPage(TestWorkspace workspace)
+    {
+        SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Mod.BuildOptionsScreen();
+        game.Start();
+        return game;
+    }
+
     private static BetterSavesOptions? TryReadSettingsFile(TestWorkspace workspace)
     {
         try
@@ -1340,20 +1483,14 @@ public sealed class WatcherServiceTests
     /// <summary>
     /// Tries again while the running watcher reads the file, since it cannot be replaced then.
     /// </summary>
-    private static void SaveSettingsFile(TestWorkspace workspace, BetterSavesOptions options) =>
-        WaitUntil(() => TrySaveSettingsFile(workspace, options), "The settings file could not be replaced.");
-
-    private static bool TrySaveSettingsFile(TestWorkspace workspace, BetterSavesOptions options)
+    private static RunningWatcher StartWatcherWhileItsFileIsHeld(TestWorkspace workspace)
     {
-        try
-        {
-            BetterSavesOptionsStore.Save(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath), options);
-            return true;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        string announcementFilePath = new ModChannel(workspace.Paths.ModChannelDirectoryPath).AnnouncementFilePath;
+
+        using FileStream heldFile = new(announcementFilePath, FileMode.Create, FileAccess.Write, FileShare.Read);
+        RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        Thread.Sleep(HELD_FILE_TIME);
+        return watcher;
     }
 
     private static void WaitUntil(Func<bool> isReached, string failureMessage) => Waiting.Until(isReached, failureMessage);

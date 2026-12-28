@@ -6,6 +6,7 @@ using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Infrastructure;
+using BetterSaves.Installation;
 using BetterSaves.Restore;
 using BetterSaves.Storage;
 using BetterSaves.Updating;
@@ -37,6 +38,7 @@ public sealed class WatcherService : IDisposable
     private const string BACKUPS_GONE_TEXT = "These backups no longer exist.";
     private const string BACKUPS_PARTLY_DELETED_TEXT = "Some of the backups could not be deleted. Try again.";
     private const string BACKUPS_NOT_RECYCLED_TEXT = "Windows cannot move these backups to the Recycle Bin. Use Open folder and delete them there.";
+    private const string START_NOT_CHANGED_TEXT = "Better Saves could not change its start with Windows. Install the helper again.";
 
     private static readonly TimeSpan MOD_REPLY_POLL_INTERVAL = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan GAME_EXIT_CHECK_INTERVAL = TimeSpan.FromSeconds(2);
@@ -66,6 +68,7 @@ public sealed class WatcherService : IDisposable
     private readonly IFileExplorer _fileExplorer;
     private readonly IRecycleBin _recycleBin;
     private readonly HelperUpdater? _updater;
+    private readonly IStartupSwitch? _startupSwitch;
     private readonly bool _hasFixedOptions;
     private readonly AutoResetEvent _wakeSignal = new(initialState: false);
     private readonly AutoResetEvent _modSignal = new(initialState: false);
@@ -116,6 +119,7 @@ public sealed class WatcherService : IDisposable
     private PendingRestore? _pendingRestore;
     private bool _isStatusDirty = true;
     private bool _isStopRequested;
+    private bool _hasStopped;
 
     /// <summary>
     /// With <paramref name="fixedOptions"/> the settings file is never read, so only tests pass them.
@@ -128,7 +132,8 @@ public sealed class WatcherService : IDisposable
         BetterSavesOptions? fixedOptions = null,
         IFileExplorer? fileExplorer = null,
         IRecycleBin? recycleBin = null,
-        HelperUpdater? updater = null)
+        HelperUpdater? updater = null,
+        IStartupSwitch? startupSwitch = null)
     {
         _homeDirectoryPath = homeDirectoryPath;
         _timings = timings;
@@ -137,6 +142,7 @@ public sealed class WatcherService : IDisposable
         _fileExplorer = fileExplorer ?? new WindowsFileExplorer();
         _recycleBin = recycleBin ?? new WindowsRecycleBin();
         _updater = updater;
+        _startupSwitch = startupSwitch;
         _hasFixedOptions = fixedOptions is not null;
         _startedUtc = timeProvider.GetUtcNow();
         _options = fixedOptions ?? LoadOptionsOrDefaults();
@@ -166,6 +172,9 @@ public sealed class WatcherService : IDisposable
     {
         _log.Info($"Watcher started. Home {_homeDirectoryPath}, saves {_paths.SavesRootPath}, backups {_paths.BackupRootPath}, {SettingsSummary}.");
         Initialize();
+
+        // The run before may have told the game that it ended.
+        AnnounceToGame();
 
         // The first pass can take seconds over a backup, and the status must not wait for it.
         PublishStatus(GameProcessProbe.Find(_options.GameProcessName), ReadModReport());
@@ -207,6 +216,7 @@ public sealed class WatcherService : IDisposable
         }
 
         GiveUpPendingRestore();
+        SayGoodbye();
         _log.Info("Watcher stopped.");
     }
 
@@ -302,6 +312,9 @@ public sealed class WatcherService : IDisposable
     private void Initialize()
     {
         Directory.CreateDirectory(_paths.CommandDirectoryPath);
+
+        // A request that an earlier run never took must not end this one.
+        _ = WatcherCommands.TryTakeStop(_paths.CommandDirectoryPath);
 
         try
         {
@@ -418,12 +431,27 @@ public sealed class WatcherService : IDisposable
 
             BetterSavesOptionsStore.Save(configurationFilePath, changedOptions);
             _configurationWriteTimeUtc = File.GetLastWriteTimeUtc(configurationFilePath);
+
+            // Before the answer to the game, which says how it starts now.
+            bool isStartAsWanted = TryChangeStart(change.StartsWithWindows);
             ApplyOptions(changedOptions);
 
+            if (!isStartAsWanted)
+            {
+                // After the answer, or the game's own line about the settings would take its place.
+                ShowNotice(START_NOT_CHANGED_TEXT, ModNoticeKind.Warning);
+            }
+
             string changeDescription = InGameSettings.DescribeChanges(fileOptions, changedOptions);
-            _log.Info(changeDescription.Length > 0
-                ? $"Settings changed in the game: {changeDescription}. Now {SettingsSummary}."
-                : "The settings sent from the game are the ones already in force.");
+
+            if (changeDescription.Length > 0)
+            {
+                _log.Info($"Settings changed in the game: {changeDescription}. Now {SettingsSummary}.");
+            }
+            else if (change.StartsWithWindows is null)
+            {
+                _log.Info("The settings sent from the game are the ones already in force.");
+            }
         }
         catch (Exception exception) when (exception is InvalidDataException or IOException or UnauthorizedAccessException)
         {
@@ -433,6 +461,26 @@ public sealed class WatcherService : IDisposable
                 _log.Error("A settings change made in the game could not be written into the settings file. It is tried again until it works.", exception);
                 RememberError($"A settings change made in the game could not be saved: {exception.Message}");
             }
+        }
+    }
+
+    private bool TryChangeStart(bool? isWanted)
+    {
+        if (_startupSwitch is null || isWanted is not bool startsWithWindows || startsWithWindows == _startupSwitch.IsOn)
+        {
+            return true;
+        }
+
+        try
+        {
+            _startupSwitch.Turn(startsWithWindows);
+            _log.Info(startsWithWindows ? "Better Saves starts with Windows again." : "Better Saves no longer starts with Windows.");
+            return true;
+        }
+        catch (IOException exception)
+        {
+            _log.Warning($"The start with Windows could not be changed: {exception.Message}");
+            return false;
         }
     }
 
@@ -466,10 +514,7 @@ public sealed class WatcherService : IDisposable
             RescanSaves();
         }
 
-        if (Directory.Exists(_modChannel.DirectoryPath))
-        {
-            WriteAnnouncement();
-        }
+        AnnounceToGame();
     }
 
     private GoneSaveBackups CreateGoneSaveBackups() =>
@@ -862,7 +907,7 @@ public sealed class WatcherService : IDisposable
         }
 
         HelperUpdateState previousState = _updater.State;
-        _updater.Look(_modChannel.TryReadHelperRelease(), game);
+        _updater.Look(_modChannel.TryReadHelperRelease(), game, _options.UpdateAutomatically);
 
         if (_updater.IsReadyToInstall && !_isBackupDue && _pendingRestore is null && !IsAnySaveLoaded(game, modReport))
         {
@@ -1687,6 +1732,25 @@ public sealed class WatcherService : IDisposable
         WriteAnnouncement();
     }
 
+    private void SayGoodbye()
+    {
+        // The game goes on to say that the update is being installed, which starts the helper again.
+        if (_updater is not { State: HelperUpdateState.Installing })
+        {
+            _hasStopped = true;
+            AnnounceToGame();
+        }
+    }
+
+    private void AnnounceToGame()
+    {
+        // Only the game makes its Lua folder.
+        if (Directory.Exists(_modChannel.DirectoryPath))
+        {
+            WriteAnnouncement();
+        }
+    }
+
     private void WriteHeartbeatIfDue(GameProcessInfo? game)
     {
         if (_hasUnwrittenAnnouncement || (game is not null && _timeProvider.GetUtcNow() - _lastHeartbeatUtc >= _timings.HeartbeatInterval))
@@ -1703,7 +1767,9 @@ public sealed class WatcherService : IDisposable
         {
             WatcherVersion = ToolVersion.Text,
             HeartbeatUnixMilliseconds = now.ToUnixTimeMilliseconds(),
+            IsStopped = _hasStopped,
             Settings = _options,
+            StartsWithWindows = _startupSwitch?.IsOn,
             RequestId = _requestId,
             RequestUnixMilliseconds = _requestUnixMilliseconds,
             NoticeId = _noticeId,

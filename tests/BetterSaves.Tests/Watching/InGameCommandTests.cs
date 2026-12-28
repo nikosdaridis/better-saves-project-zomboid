@@ -30,8 +30,7 @@ public sealed class InGameCommandTests
     private static readonly WatcherTimings PATIENT_WITH_THE_MOD = WatcherTestTimings.FAST with
     {
         ClosedSaveQuiet = LONG_ANSWER_WAIT,
-        ModStartTimeout = LONG_ANSWER_WAIT,
-        SaveAnswerTimeout = LONG_ANSWER_WAIT
+        ModStartTimeout = LONG_ANSWER_WAIT
     };
 
     // Long enough that the tests always end the wait for a quiet moment themselves.
@@ -123,7 +122,7 @@ public sealed class InGameCommandTests
         using SimulatedGame game = new(workspace);
         game.Mod.OnSaveGame = () => WriteFullSave(workspace);
         game.Start();
-        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST with { SaveAnswerTimeout = LONG_ANSWER_WAIT });
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST);
         watcher.WaitForBackups(1);
         game.Mod.IsPauseMenuOpen = true;
         watcher.WaitForBackups(2);

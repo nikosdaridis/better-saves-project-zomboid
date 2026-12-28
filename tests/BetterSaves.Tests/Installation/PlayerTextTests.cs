@@ -12,7 +12,7 @@ public sealed partial class PlayerTextTests
     private const string TITLE_KEY = "title=";
     private const string DESCRIPTION_KEY = "description=";
     private const string END_OF_TRANSLATED_TITLE = "\n\n";
-    private const string FIRST_PUBLIC_VERSION = "1.0.0";
+    private const string LINKED_VERSION = "1.0.1";
 
     // Steam cuts or refuses what is longer.
     private const int MAXIMUM_TITLE_BYTES = 128;
@@ -35,11 +35,11 @@ public sealed partial class PlayerTextTests
     [Theory]
     [InlineData(WORKSHOP_FILE_NAME)]
     [InlineData(README_FILE_NAME)]
-    public void TheDownloadLeadsStraightToTheInstallerOfTheFirstPublicRelease(string fileName)
+    public void TheDownloadLeadsStraightToTheInstaller(string fileName)
     {
         string text = File.ReadAllText(GetTextFilePath(fileName));
 
-        Assert.Contains($"{HelperUpdater.RELEASES_ADDRESS}/v{FIRST_PUBLIC_VERSION}/{HelperUpdater.INSTALLER_FILE_NAME}", text, StringComparison.Ordinal);
+        Assert.Contains($"{HelperUpdater.RELEASES_ADDRESS}/v{LINKED_VERSION}/{HelperUpdater.INSTALLER_FILE_NAME}", text, StringComparison.Ordinal);
     }
 
     [Theory]

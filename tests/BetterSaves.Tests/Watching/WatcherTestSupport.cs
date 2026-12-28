@@ -3,6 +3,7 @@ using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
 using BetterSaves.Infrastructure;
+using BetterSaves.Installation;
 using BetterSaves.Tests.GameIntegration;
 using BetterSaves.Updating;
 using BetterSaves.Watching;
@@ -12,6 +13,14 @@ namespace BetterSaves.Tests.Watching;
 internal static class WatcherTestTimings
 {
     /// <summary>
+    /// For a test in which the mod never does what the watcher waits for.
+    /// </summary>
+    public static readonly TimeSpan SHORT_MOD_WAIT = TimeSpan.FromSeconds(1);
+
+    // A slow computer can take seconds over an answer, and giving up on it makes another kind of backup.
+    private static readonly TimeSpan PATIENT_MOD_WAIT = TimeSpan.FromSeconds(30);
+
+    /// <summary>
     /// The interval is an hour, so only the first backup of a test falls due by itself.
     /// </summary>
     public static readonly WatcherTimings FAST = new()
@@ -19,8 +28,8 @@ internal static class WatcherTestTimings
         QuietBeforeCapture = TimeSpan.FromMilliseconds(150),
         QuietWaitTimeout = TimeSpan.FromSeconds(3),
         ClosedSaveQuiet = TimeSpan.FromMilliseconds(150),
-        SaveAnswerTimeout = TimeSpan.FromSeconds(2),
-        LiveSaveProofTimeout = TimeSpan.FromSeconds(1),
+        SaveAnswerTimeout = PATIENT_MOD_WAIT,
+        LiveSaveProofTimeout = PATIENT_MOD_WAIT,
         ModStartTimeout = TimeSpan.Zero,
         MinimumBackupSpacing = TimeSpan.Zero,
         ActiveTick = TimeSpan.FromMilliseconds(50),
@@ -102,6 +111,28 @@ internal static class Waiting
         }
 
         throw new Xunit.Sdk.XunitException(failureMessage);
+    }
+}
+
+internal static class SettingsFile
+{
+    /// <summary>
+    /// A try fails while the watcher has the file open.
+    /// </summary>
+    public static void Save(TestWorkspace workspace, BetterSavesOptions options) =>
+        Waiting.Until(() => TrySave(workspace, options), "The settings file could not be replaced.");
+
+    private static bool TrySave(TestWorkspace workspace, BetterSavesOptions options)
+    {
+        try
+        {
+            BetterSavesOptionsStore.Save(BetterSavesPaths.GetConfigurationFilePath(workspace.HomePath), options);
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 }
 
@@ -217,6 +248,28 @@ internal sealed class RecordingRecycleBin : IRecycleBin
     }
 }
 
+/// <summary>
+/// Stands for the start with Windows, so that no test changes how the PC of whoever runs it starts.
+/// </summary>
+internal sealed class StartupSwitchStandIn : IStartupSwitch
+{
+    private volatile bool _isOn = true;
+
+    public bool IsBroken { get; set; }
+
+    public bool? IsOn => _isOn;
+
+    public void Turn(bool isOn)
+    {
+        if (IsBroken)
+        {
+            throw new IOException("Access is denied.");
+        }
+
+        _isOn = isOn;
+    }
+}
+
 internal sealed class RunningWatcher : IDisposable
 {
     private readonly TestWorkspace _workspace;
@@ -225,7 +278,7 @@ internal sealed class RunningWatcher : IDisposable
     private readonly WatcherService _service;
     private readonly Thread _thread;
 
-    public RunningWatcher(TestWorkspace workspace, WatcherTimings timings, bool usesSettingsFile = false, HelperUpdater? updater = null)
+    public RunningWatcher(TestWorkspace workspace, WatcherTimings timings, bool usesSettingsFile = false, HelperUpdater? updater = null, IStartupSwitch? startupSwitch = null)
     {
         _workspace = workspace;
 
@@ -237,7 +290,7 @@ internal sealed class RunningWatcher : IDisposable
 
         // A test must never open a window on the desktop or reach the real Recycle Bin.
         RecentLog log = new(_log, TimeProvider.System, workspace.RootPath, Environment.UserName);
-        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, log, usesSettingsFile ? null : workspace.Options, FileExplorer, RecycleBin, updater);
+        _service = new WatcherService(workspace.HomePath, timings, TimeProvider.System, log, usesSettingsFile ? null : workspace.Options, FileExplorer, RecycleBin, updater, startupSwitch);
         _thread = new Thread(() => _service.Run(_stopSource.Token)) { IsBackground = true };
         _thread.Start();
     }

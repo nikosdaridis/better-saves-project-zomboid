@@ -86,6 +86,7 @@ local TEXT = {
     REPORT_NOT_COPIED = "The report could not be copied.",
     CLOSE = "Close",
     FINISH_SETUP = "Finish setup",
+    INSTALL_AGAIN = "Install again",
     COPY_LINK = "Copy link",
     LINK_COPIED = "Link copied. Paste it into your browser.",
     LINK_NOT_COPIED = "Get the helper at " .. PROJECT_ADDRESS,
@@ -119,18 +120,18 @@ local TEXT = {
     SAVES_WITHOUT_MOD = "Better Saves is switched off in %s of your saves.",
     SAVES_SWITCHED_ON = "Better Saves is switched on in %s more of your saves.",
     WINDOWS_ONLY = "Better Saves needs Windows.",
+    OFF = BetterSaves.OFF_TITLE .. ". ",
     PERCENT = "%s%%  ",
     SECONDS = "  (%s s)",
 }
 
 local function describeHealth(hasWorkshopPage)
-    local setupSteps = hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper."
     -- The keys are the words of BetterSaves.HEALTH.
     return {
         protected = "Active",
         checking = "Looking for the Better Saves helper...",
-        missing = "One step left. " .. setupSteps,
-        stopped = "Better Saves is NOT running. " .. setupSteps,
+        missing = "One step left. " .. (hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper."),
+        stopped = TEXT.OFF .. (hasWorkshopPage and "Press Install again." or "Get the helper again."),
         outdated = "Better Saves needs an update.",
     }
 end
@@ -431,9 +432,16 @@ local function measureRowWidth()
     return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
 end
 
+local function findWiderText(firstText, secondText)
+    return measureText(firstText) > measureText(secondText) and firstText or secondText
+end
+
 local function measureStatusWidth(healthLineMap, updateLineMap, hasWorkshopPage)
-    local setupTitle = hasWorkshopPage and TEXT.FINISH_SETUP or TEXT.COPY_LINK
-    local linesWithSetup = { healthLineMap.missing, healthLineMap.stopped, hasWorkshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB }
+    local setupTitle = hasWorkshopPage and findWiderText(TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN) or TEXT.COPY_LINK
+    local linesWithSetup = {
+        healthLineMap.missing, healthLineMap.stopped, TEXT.OFF .. BetterSaves.HOW_TO_START,
+        hasWorkshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB,
+    }
     -- The last one can be nil, and a line after it would not be measured.
     local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, TEXT.LINK_NOT_COPIED, updateLineMap[HEALTH.PROTECTED].byHand }
     local linesWithoutButton = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
@@ -514,7 +522,7 @@ local function addButton(window, x, y, title, onClick)
     return button
 end
 
--- BetterSavesRating.lua uses these too.
+-- The cards use these too.
 BetterSavesWindow.BUTTON_HEIGHT = BUTTON_HEIGHT
 BetterSavesWindow.BORDER_SPACING = BORDER_SPACING
 BetterSavesWindow.measureText = measureText
@@ -527,7 +535,8 @@ BetterSavesWindow.openPage = openPage
 function BetterSavesWindow:createChildren()
     local layout = self.layout
 
-    self.setupButton = addButton(self, 0, layout.statusY, TEXT.FINISH_SETUP, BetterSavesWindow.onFinishSetup)
+    -- It keeps the width it is made with, whichever of its two titles it shows.
+    self.setupButton = addButton(self, 0, layout.statusY, findWiderText(TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN), BetterSavesWindow.onFinishSetup)
     self.setupButton:setX(self.width - BORDER_SPACING - self.setupButton.width)
     self.linkButton = addButton(self, 0, layout.statusY, TEXT.COPY_LINK, BetterSavesWindow.onCopyLink)
     self.linkButton:setX(self.width - BORDER_SPACING - self.linkButton.width)
@@ -720,6 +729,7 @@ function BetterSavesWindow:refresh()
     local isUpdateByHand
     self.updateLine, isUpdateByHand = self:findUpdateLine(health, loadedSaveKey ~= nil)
     self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
+    self.setupButton:setTitle(health == HEALTH.STOPPED and TEXT.INSTALL_AGAIN or TEXT.FINISH_SETUP)
     self.setupButton:setVisible(self.workshopPage ~= nil and needsSetup(health) and isWindows())
     self.linkButton:setVisible((isUpdateByHand or (self.workshopPage == nil and needsSetup(health))) and isWindows())
     if not self.linkButton:isVisible() then
@@ -777,6 +787,12 @@ function BetterSavesWindow:render()
     runGuarded("drawing the text of an empty list", BetterSavesWindow.drawEmptyText, self)
 end
 
+-- The helper can be another one than when the window was opened.
+function BetterSavesWindow:findHealthLine()
+    local howToStart = self.health == HEALTH.STOPPED and BetterSaves.describeStart() or nil
+    return howToStart and TEXT.OFF .. howToStart or self.healthLineMap[self.health]
+end
+
 -- Only the first that holds is shown, so the order is by what matters most.
 function BetterSavesWindow:findStatus()
     if self.reportLine then
@@ -789,7 +805,7 @@ function BetterSavesWindow:findStatus()
         return TEXT.WINDOWS_ONLY, COLOR.WARNING, nil
     end
     if needsSetup(self.health) or self.health == HEALTH.OUTDATED then
-        return self.updateLine or self.healthLineMap[self.health], COLOR.WARNING, nil
+        return self.updateLine or self:findHealthLine(), COLOR.WARNING, nil
     end
     if self.problemText then
         return self.problemText, COLOR.WARNING, nil
@@ -1173,6 +1189,29 @@ local function addCornerButton(mainScreen, anchorButton, title, onClick)
     return button
 end
 
+local function setButtonLook(button, title, color, opacity)
+    button:setTitle(title)
+    -- Each gets a table of its own, since the game changes the border colour in place.
+    button.textColor = { r = color.r, g = color.g, b = color.b, a = opacity }
+    button.borderColor = { r = color.r, g = color.g, b = color.b, a = opacity }
+end
+
+-- The button keeps the width it is made with, so none of the other titles may be longer than the one it was made for.
+local function followHealth(button, usualTitle, warningTitleMap)
+    local drawButton = button.prerender
+    button.prerender = function(self)
+        pcall(function()
+            local warningTitle = isWindows() and warningTitleMap[BetterSaves.getHealth()] or nil
+            local title = warningTitle or usualTitle
+            if title ~= self.shownBetterSavesTitle then
+                self.shownBetterSavesTitle = title
+                setButtonLook(self, title, warningTitle and COLOR.WARNING or COLOR.TEXT, warningTitle and 1 or QUIET_BUTTON_OPACITY)
+            end
+        end)
+        drawButton(self)
+    end
+end
+
 local function addPauseMenuButton()
     local mainScreen = MainScreen and MainScreen.instance
     if not mainScreen or mainScreen.inGame ~= true or mainScreen.betterSavesButton or isClient() then
@@ -1183,9 +1222,11 @@ local function addPauseMenuButton()
         return
     end
 
-    mainScreen.betterSavesButton = addCornerButton(mainScreen, anchorButton, TEXT.PAUSE_MENU_BUTTON, function()
+    local button = addCornerButton(mainScreen, anchorButton, TEXT.PAUSE_MENU_BUTTON, function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, BetterSaves.getLoadedSave())
     end)
+    followHealth(button, TEXT.PAUSE_MENU_BUTTON, { [HEALTH.MISSING] = BetterSaves.OFF_TITLE, [HEALTH.STOPPED] = BetterSaves.OFF_TITLE })
+    mainScreen.betterSavesButton = button
 end
 
 local function addMainMenuButton()
@@ -1198,30 +1239,10 @@ local function addMainMenuButton()
         return
     end
 
-    -- The button keeps the width it is made with, so it is made for its longest title.
     local button = addCornerButton(mainScreen, anchorButton, TEXT.MAIN_MENU_BUTTON_SETUP, function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, nil)
     end)
-
-    local drawButton = button.prerender
-    button.prerender = function(self)
-        pcall(function()
-            local isSetupNeeded = needsSetup(BetterSaves.getHealth()) and isWindows()
-            local title = isSetupNeeded and TEXT.MAIN_MENU_BUTTON_SETUP or TEXT.MAIN_MENU_BUTTON
-            if title == self.shownBetterSavesTitle then
-                return
-            end
-            self.shownBetterSavesTitle = title
-
-            local color = isSetupNeeded and COLOR.WARNING or COLOR.TEXT
-            local opacity = isSetupNeeded and 1 or QUIET_BUTTON_OPACITY
-            self:setTitle(title)
-            -- Each gets a table of its own, since the game changes the border colour in place.
-            self.textColor = { r = color.r, g = color.g, b = color.b, a = opacity }
-            self.borderColor = { r = color.r, g = color.g, b = color.b, a = opacity }
-        end)
-        drawButton(self)
-    end
+    followHealth(button, TEXT.MAIN_MENU_BUTTON, { [HEALTH.MISSING] = TEXT.MAIN_MENU_BUTTON_SETUP, [HEALTH.STOPPED] = BetterSaves.OFF_TITLE })
     mainScreen.betterSavesButton = button
 end
 

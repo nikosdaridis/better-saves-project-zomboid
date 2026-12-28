@@ -72,6 +72,32 @@
         <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
         <RemoveFolder Id="RemoveLocalProgramsFolder" Directory="LocalProgramsFolder" On="uninstall" />
       </Component>
+
+      <!-- A component of their own, or an older installer that replaces this version would leave them behind. -->
+      <!-- Windows Installer lets it name no file of another component, so the targets are plain paths. -->
+      <Component Id="StartMenuSwitches" Guid="4D63698E-32D9-4CA2-BC1C-CB782C10E226" Directory="INSTALLFOLDER">
+        <Shortcut Id="StartFromStartMenu"
+                  Directory="ProgramMenuFolder"
+                  Name="Better Saves - Start"
+                  Description="Starts the backups of Project Zomboid saves."
+                  Target="[INSTALLFOLDER]BetterSavesWatcher.exe"
+                  Arguments="--start --show-result"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <Shortcut Id="StopFromStartMenu"
+                  Directory="ProgramMenuFolder"
+                  Name="Better Saves - Stop"
+                  Description="Stops the backups of Project Zomboid saves."
+                  Target="[INSTALLFOLDER]BetterSavesWatcher.exe"
+                  Arguments="--stop --show-result"
+                  WorkingDirectory="INSTALLFOLDER" />
+
+        <RegistryValue Root="HKCU"
+                       Key="Software\BetterSaves"
+                       Name="StartMenuSwitches"
+                       Type="integer"
+                       Value="1"
+                       KeyPath="yes" />
+      </Component>
     </Feature>
 
     <!-- None of these may name a file of the package, or a half registered version could never be removed. -->

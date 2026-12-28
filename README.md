@@ -20,7 +20,7 @@ One time, Windows only:
 
 1. Press **Subscribe** on the **[Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3865082558)**,
    and switch the mod on in the game's **Mods** screen.
-2. **[Download the Better Saves helper](https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.0/BetterSavesSetup.msi)**
+2. **[Download the Better Saves helper](https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.1/BetterSavesSetup.msi)**
    and open the file.
 3. Play. The Better Saves window says **Active**.
 
@@ -39,7 +39,9 @@ are signed or widely known.
 | Pause menu                  | **Better Saves: backups**: the backups of this save, and **Back up now**                     |
 | Load screen                 | **Backups** of the save you picked                                                           |
 | After a death               | **Go back to a backup**, with the newest one in which your character is alive already picked |
-| Options, Mods, Better Saves | How often to back up, and how many backups to keep                                           |
+| Options, Mods, Better Saves | How often to back up, how many backups to keep, and how the helper starts and updates        |
+
+<p align="center"><img src="assets/screenshots/settings.jpg" alt="The settings of Better Saves in the game's options" width="800"></p>
 
 **Game doesn't start?** Open **Better Saves - Go back to a backup** in the Start menu.
 
@@ -48,11 +50,16 @@ are signed or widely known.
 **Why does it need a helper?** A mod cannot copy files, so a small program does it in the background.
 
 **What does the helper do on my PC?** It watches your saves, makes the backups, and puts one back when you ask. It has
-no window, starts with Windows and needs no administrator rights.
+no window and needs no administrator rights.
+
+**Does it start with Windows?** Yes. To start it yourself, switch off **Start the helper with Windows** in the options,
+and open **Better Saves - Start** in the Windows Start menu before you play. **Better Saves - Stop** ends it. The game
+tells you when Better Saves is off.
 
 **Does it go online?** Only to update itself, from the
 [releases](https://github.com/nikosdaridis/better-saves-project-zomboid/releases) of this project. It takes only the
-file whose fingerprint (SHA-256) the mod names.
+file whose fingerprint (SHA-256) the mod names. To update it yourself, switch off **Update the helper automatically** in
+the options.
 
 **Does it slow the game down?** The game does not stop while you play: the mod saves in small parts, and the helper
 copies in the background. The game's own full save, which does stop it for a moment, waits until you sleep or pause. A

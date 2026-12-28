@@ -45,7 +45,12 @@ internal static class InGameSettings
             ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY,
             nameof(BetterSavesOptions.DeleteBackupsOfDeletedGames),
             static options => options.DeleteBackupsOfDeletedGames,
-            static (options, areDeleted) => options with { DeleteBackupsOfDeletedGames = areDeleted })
+            static (options, areDeleted) => options with { DeleteBackupsOfDeletedGames = areDeleted }),
+        ForFlag(
+            ModProtocol.UPDATE_AUTOMATICALLY_KEY,
+            nameof(BetterSavesOptions.UpdateAutomatically),
+            static options => options.UpdateAutomatically,
+            static (options, isUpdated) => options with { UpdateAutomatically = isUpdated })
     ];
 
     public static void AppendTo(List<KeyValuePair<string, string>> pairs, BetterSavesOptions options)

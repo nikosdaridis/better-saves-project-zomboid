@@ -27,7 +27,14 @@ public sealed class ModWindowTests : IDisposable
     private const string STEPS_WITH_A_WORKSHOP_PAGE = "Press Finish setup, then download the helper.";
     private const string STEPS_WITHOUT_A_WORKSHOP_PAGE = "Get the helper.";
     private const string MISSING_START = "One step left.";
-    private const string STOPPED_START = "Better Saves is NOT running.";
+    // The first helper with the entry in the Start menu.
+    private const string WATCHER_VERSION_WITH_START_ENTRY = "1.0.1";
+    private const string OFF_TITLE = "Better Saves is off";
+    private const string START_AGAIN_LINE = $"{OFF_TITLE}. Open Better Saves - Start in the Windows Start menu.";
+    private const string INSTALL_AGAIN_LINE = $"{OFF_TITLE}. Press Install again.";
+    private const string GET_AGAIN_LINE = $"{OFF_TITLE}. Get the helper again.";
+    private const string FINISH_SETUP = "Finish setup";
+    private const string INSTALL_AGAIN = "Install again";
     private const string OUTDATED_LINE = "Better Saves needs an update.";
     private const string UPDATE_BY_HAND_LINE = "Active. Version 0.2.0 is out.";
     private const string LINK_COPIED = "Link copied. Paste it into your browser.";
@@ -40,6 +47,7 @@ public sealed class ModWindowTests : IDisposable
     private const string UPDATE_START = "Updat";
     private const string MENU_BUTTON_TITLE = "Better Saves";
     private const string MENU_BUTTON_SETUP_TITLE = "Better Saves: finish setup";
+    private const string PAUSE_MENU_BUTTON_TITLE = "Better Saves: backups";
 
     // Twice the BORDER_SPACING of BetterSavesWindow.lua.
     private const int MENU_BUTTON_TITLE_PADDING = 20;
@@ -82,6 +90,7 @@ public sealed class ModWindowTests : IDisposable
     private const int ACTIVITY_VISIBLE_MILLISECONDS = 20_000;
 
     private const string WINDOW = "BetterSavesWindow.instance";
+    private const string MENU_BUTTON = "MainScreen.instance.betterSavesButton";
     private const string LOAD_SCREEN = "MainScreen.instance.loadScreen";
     private const string MOD_QUESTION = "ISModalRichText";
     private const string GAME_QUESTION = "ISModalDialog";
@@ -664,14 +673,14 @@ public sealed class ModWindowTests : IDisposable
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
         UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
 
-        (string? workshopId, string? releasedHelperVersion, string steps)[] copies =
+        (string? workshopId, string? releasedHelperVersion, string oldHelperIsOffLine)[] copies =
         [
-            (null, NEWER_WATCHER_VERSION, STEPS_WITH_A_WORKSHOP_PAGE),
-            (string.Empty, NEWER_WATCHER_VERSION, STEPS_WITHOUT_A_WORKSHOP_PAGE),
-            (string.Empty, null, STEPS_WITHOUT_A_WORKSHOP_PAGE)
+            (null, NEWER_WATCHER_VERSION, INSTALL_AGAIN_LINE),
+            (string.Empty, NEWER_WATCHER_VERSION, GET_AGAIN_LINE),
+            (string.Empty, null, GET_AGAIN_LINE)
         ];
 
-        foreach ((string? workshopId, string? releasedHelperVersion, string steps) in copies)
+        foreach ((string? workshopId, string? releasedHelperVersion, string oldHelperIsOffLine) in copies)
         {
             ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: releasedHelperVersion);
 
@@ -684,8 +693,10 @@ public sealed class ModWindowTests : IDisposable
                 }
             }
 
-            _nowUnixMilliseconds += HEARTBEAT_LIFETIME_MILLISECONDS;
-            AssertStatusLineIsWhole(mod, $"{STOPPED_START} {steps}");
+            Announce(backupListRevision: 5, isStopped: true);
+            AssertStatusLineIsWhole(mod, oldHelperIsOffLine);
+            Announce(backupListRevision: 5, watcherVersion: WATCHER_VERSION_WITH_START_ENTRY, isStopped: true);
+            AssertStatusLineIsWhole(mod, START_AGAIN_LINE);
 
             mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
             AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
@@ -999,6 +1010,114 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal(gameButtonRightEdge, buttonRightEdge);
         Assert.Equal(MENU_BUTTON_SETUP_TITLE, ReadMenuScreenButtonTitle());
+    }
+
+    [Theory]
+    [InlineData(REQUIRED_WATCHER_VERSION, INSTALL_AGAIN_LINE)]
+    [InlineData(WATCHER_VERSION_WITH_START_ENTRY, START_AGAIN_LINE)]
+    public void WhileTheHelperIsOffTheMainMenuSaysSoAndTheWindowSaysHowToStartIt(string watcherVersion, string expectedLine)
+    {
+        _mod.EnterMainMenu();
+        Announce(watcherVersion: watcherVersion);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+        ButtonLook usualLook = ReadMenuScreenButtonLook();
+
+        Assert.Equal(MENU_BUTTON_TITLE, usualLook.Title);
+        Assert.False(usualLook.IsWarning);
+
+        Announce(watcherVersion: watcherVersion, isStopped: true);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal(new ButtonLook(OFF_TITLE, IsWarning: true), ReadMenuScreenButtonLook());
+        Assert.False(IsWindowOpen());
+
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal(expectedLine, ReadStatusLine(_mod));
+        Assert.Equal(INSTALL_AGAIN, ReadSetupButtonTitle());
+        Assert.True(IsWindowButtonUsable(SETUP_BUTTON));
+
+        ClickWindowButton(SETUP_BUTTON);
+
+        Assert.Equal([WORKSHOP_PAGE], ReadOpenedPages());
+
+        Announce(watcherVersion: watcherVersion);
+        AdvanceAndTickInMenu();
+        DrawFrame();
+
+        Assert.Equal(usualLook, ReadMenuScreenButtonLook());
+        Assert.Equal(ACTIVE, ReadStatusLine(_mod));
+        Assert.False(IsWindowControlVisible(SETUP_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(false, FINISH_SETUP)]
+    [InlineData(true, INSTALL_AGAIN)]
+    public void ThePauseMenuSaysWhenTheSaveGetsNoBackups(bool wasTheHelperThere, string expectedSetupTitle)
+    {
+        StartGameWithBackups();
+        DrawFrame();
+        ButtonLook usualLook = ReadMenuScreenButtonLook();
+        double usualWidth = ReadBox(_mod, MENU_BUTTON).Width;
+
+        Assert.Equal(new ButtonLook(PAUSE_MENU_BUTTON_TITLE, IsWarning: false), usualLook);
+
+        if (wasTheHelperThere)
+        {
+            Announce(backupListRevision: 5, isStopped: true);
+        }
+        else
+        {
+            File.Delete(_channel.AnnouncementFilePath);
+        }
+        AdvanceAndTick();
+        DrawFrame();
+
+        Assert.Equal(new ButtonLook(OFF_TITLE, IsWarning: true), ReadMenuScreenButtonLook());
+        Assert.Equal(usualWidth, ReadBox(_mod, MENU_BUTTON).Width);
+
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal(expectedSetupTitle, ReadSetupButtonTitle());
+
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        DrawFrame();
+
+        Assert.Equal(usualLook, ReadMenuScreenButtonLook());
+    }
+
+    [InstalledGameTheory]
+    [InlineData("1x")]
+    [InlineData("2x")]
+    [InlineData("3x")]
+    [InlineData("4x")]
+    public void WithTheGamesOwnFontsEveryTitleFitsItsButton(string textSize)
+    {
+        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
+        UserInterfaceScreen screen = new(FOUR_K_WIDTH, FOUR_K_HEIGHT, fonts);
+
+        foreach (bool isInSave in new[] { false, true })
+        {
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave);
+            foreach ((string button, string title) in new[]
+            {
+                (MENU_BUTTON, OFF_TITLE),
+                (MENU_BUTTON, isInSave ? PAUSE_MENU_BUTTON_TITLE : MENU_BUTTON_SETUP_TITLE),
+                ($"{WINDOW}.{SETUP_BUTTON}", FINISH_SETUP),
+                ($"{WINDOW}.{SETUP_BUTTON}", INSTALL_AGAIN)
+            })
+            {
+                double titleWidth = mod.Evaluate($"return getTextManager():MeasureStringX(UIFont.Small, '{title}')").Number;
+
+                Assert.InRange(titleWidth, 1, ReadBox(mod, button).Width - MENU_BUTTON_TITLE_PADDING);
+            }
+            Assert.Empty(mod.ReportedProblems);
+        }
     }
 
     [Fact]
@@ -1738,6 +1857,19 @@ public sealed class ModWindowTests : IDisposable
 
     private string ReadMenuScreenButtonTitle() => _mod.Evaluate("return MainScreen.instance.betterSavesButton.title").String;
 
+    private ButtonLook ReadMenuScreenButtonLook()
+    {
+        bool isWarning = _mod.Evaluate(
+            $$"""
+            local text, border = {{MENU_BUTTON}}.textColor, {{MENU_BUTTON}}.borderColor
+            assert(text.r == border.r and text.g == border.g and text.b == border.b and text.a == border.a, "the text and the border differ")
+            return text.r == 1 and text.g == 0.6 and text.b == 0.3 and text.a == 1
+            """).Boolean;
+        return new ButtonLook(ReadMenuScreenButtonTitle(), isWarning);
+    }
+
+    private string ReadSetupButtonTitle() => _mod.Evaluate($"return {WINDOW}.{SETUP_BUTTON}.title").String;
+
     private List<string> ReadWindowRows()
     {
         string rows = _mod.Evaluate(
@@ -1805,12 +1937,14 @@ public sealed class ModWindowTests : IDisposable
         string watcherVersion = REQUIRED_WATCHER_VERSION,
         int? commandProgressPercent = null,
         HelperUpdateState updateState = HelperUpdateState.None,
-        string commandText = "")
+        string commandText = "",
+        bool isStopped = false)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
             WatcherVersion = watcherVersion,
             HeartbeatUnixMilliseconds = _nowUnixMilliseconds,
+            IsStopped = isStopped,
             Settings = new BetterSavesOptions(),
             BackupListRevision = backupListRevision,
             CommandId = commandId,
@@ -1881,6 +2015,8 @@ public sealed class ModWindowTests : IDisposable
     ];
 
     private sealed record DrawnRect(double X, double Y, double Width, double Height);
+
+    private sealed record ButtonLook(string Title, bool IsWarning);
 
     private void AssertStatusLineIsWhole(ModScriptHost mod, string expectedStart)
     {

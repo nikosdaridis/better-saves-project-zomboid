@@ -20,7 +20,7 @@ public sealed class ModCommandTests : IDisposable
 
     // Each is a little longer than the wait it has to outlast in the mod script.
     private const int POLL_STEP_MILLISECONDS = 600;
-    private const int STARTUP_GRACE_MILLISECONDS = 31_000;
+    private const int FIRST_ANSWER_WAIT_MILLISECONDS = 8_000;
     private const int ANSWER_TIMEOUT_MILLISECONDS = 16_000;
     private const int SILENCE_LIMIT_MILLISECONDS = 46_000;
     private const int BUSY_LIMIT_MILLISECONDS = 181_000;
@@ -162,9 +162,38 @@ public sealed class ModCommandTests : IDisposable
 
         Assert.Equal("checking", _mod.GetHealth());
 
-        AdvanceAndTickInMenu(STARTUP_GRACE_MILLISECONDS);
+        AdvanceAndTickInMenu(FIRST_ANSWER_WAIT_MILLISECONDS - 1);
+
+        Assert.Equal("checking", _mod.GetHealth());
+
+        AdvanceAndTickInMenu(1);
 
         Assert.Equal("stopped", _mod.GetHealth());
+
+        Announce();
+        AdvanceAndTickInMenu();
+
+        Assert.Equal("protected", _mod.GetHealth());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AWatcherThatSaysThatItHasStoppedIsBelievedAtOnce(bool isGameStartedAnew)
+    {
+        Announce();
+        AdvanceAndTickInMenu();
+        Assert.Equal("protected", _mod.GetHealth());
+
+        Announce(isStopped: true);
+        if (isGameStartedAnew)
+        {
+            _mod = LoadScripts();
+        }
+        AdvanceAndTickInMenu();
+
+        Assert.Equal("stopped", _mod.GetHealth());
+        Assert.False(_mod.CanOpenBackupFolder());
 
         Announce();
         AdvanceAndTickInMenu();
@@ -242,7 +271,11 @@ public sealed class ModCommandTests : IDisposable
 
         Assert.True(_mod.CanOpenBackupFolder());
 
-        AdvanceAndTickInMenu(HEARTBEAT_LIFETIME_MILLISECONDS);
+        // Step by step, since a jump of the clock looks like a computer that slept.
+        for (int silentMilliseconds = 0; silentMilliseconds < HEARTBEAT_LIFETIME_MILLISECONDS; silentMilliseconds += POLL_STEP_MILLISECONDS)
+        {
+            AdvanceAndTickInMenu();
+        }
 
         Assert.Equal("stopped", _mod.GetHealth());
         Assert.False(_mod.CanOpenBackupFolder());
@@ -748,12 +781,14 @@ public sealed class ModCommandTests : IDisposable
         string commandText = "",
         long commandDeadlineUnixMilliseconds = 0,
         bool isBusy = false,
-        int? commandProgressPercent = null)
+        int? commandProgressPercent = null,
+        bool isStopped = false)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
             WatcherVersion = watcherVersion,
             HeartbeatUnixMilliseconds = _nowUnixMilliseconds,
+            IsStopped = isStopped,
             Settings = new BetterSavesOptions(),
             BackupListRevision = backupListRevision,
             CommandId = commandId,

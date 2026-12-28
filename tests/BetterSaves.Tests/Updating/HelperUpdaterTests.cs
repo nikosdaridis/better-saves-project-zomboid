@@ -51,7 +51,7 @@ public sealed class HelperUpdaterTests : IDisposable
     [Fact]
     public void ANewerHelperIsFetchedCheckedAndHandedToWindowsInstaller()
     {
-        _updater.Look(_releases.NewerRelease, GAME);
+        Look(_releases.NewerRelease, GAME);
 
         Assert.Equal(HelperUpdateState.Fetching, _updater.State);
 
@@ -74,7 +74,7 @@ public sealed class HelperUpdaterTests : IDisposable
 
         foreach (Version releasedVersion in releasedVersions)
         {
-            _updater.Look(_releases.NewerRelease with { Version = releasedVersion }, GAME);
+            Look(_releases.NewerRelease with { Version = releasedVersion }, GAME);
 
             Assert.Equal(HelperUpdateState.None, _updater.State);
         }
@@ -101,11 +101,11 @@ public sealed class HelperUpdaterTests : IDisposable
         _releases.StatusCode = statusCode;
 
         LookUntil(HelperUpdateState.Unreachable, GAME);
-        _updater.Look(_releases.NewerRelease, GAME);
-        _updater.Look(_releases.NewerRelease, game: null);
+        Look(_releases.NewerRelease, GAME);
+        Look(_releases.NewerRelease, game: null);
 
         // The mod may be writing its file at this very moment.
-        _updater.Look(release: null, NEXT_GAME);
+        Look(release: null, NEXT_GAME);
 
         Assert.Equal(HelperUpdateState.Unreachable, _updater.State);
         Assert.Single(_releases.RequestedAddresses);
@@ -138,7 +138,7 @@ public sealed class HelperUpdaterTests : IDisposable
         InstallAndWait(expectedCount: 1);
 
         LookUntil(HelperUpdateState.NotInstalled, GAME);
-        _updater.Look(_releases.NewerRelease, GAME);
+        Look(_releases.NewerRelease, GAME);
 
         Assert.Equal(HelperUpdateState.NotInstalled, _updater.State);
         Assert.Single(_releases.RequestedAddresses);
@@ -154,11 +154,11 @@ public sealed class HelperUpdaterTests : IDisposable
 
         using HelperUpdater updaterAfterwards = CreateUpdater();
         updaterAfterwards.Resume();
-        updaterAfterwards.Look(_releases.NewerRelease, GAME);
+        updaterAfterwards.Look(_releases.NewerRelease, GAME, isWanted: true);
 
         Assert.Equal(HelperUpdateState.NotInstalled, updaterAfterwards.State);
 
-        updaterAfterwards.Look(_releases.NewerRelease, NEXT_GAME);
+        updaterAfterwards.Look(_releases.NewerRelease, NEXT_GAME, isWanted: true);
 
         Assert.Equal(HelperUpdateState.Fetching, updaterAfterwards.State);
     }
@@ -171,12 +171,12 @@ public sealed class HelperUpdaterTests : IDisposable
         using (FileStream installer = new(Path.Combine(UpdateDirectoryPath, HelperUpdater.INSTALLER_FILE_NAME), FileMode.Create, FileAccess.Write, FileShare.Read))
         {
             _updater.Resume();
-            _updater.Look(release: null, GAME);
+            Look(release: null, GAME);
 
             Assert.True(File.Exists(installer.Name));
         }
 
-        _updater.Look(release: null, GAME);
+        Look(release: null, GAME);
 
         Assert.False(Directory.Exists(UpdateDirectoryPath));
         Assert.Equal(HelperUpdateState.None, _updater.State);
@@ -195,6 +195,84 @@ public sealed class HelperUpdaterTests : IDisposable
         Assert.Equal(HelperUpdateState.None, _updater.State);
 
         LookUntil(HelperUpdateState.Waiting, GAME);
+    }
+
+    [Fact]
+    public void WithUpdatesSwitchedOffTheHelperNeverGoesOnline()
+    {
+        LookWithUpdatesSwitchedOff();
+        LookWithUpdatesSwitchedOff();
+
+        Assert.Equal(HelperUpdateState.None, _updater.State);
+        Assert.Empty(_releases.RequestedAddresses);
+    }
+
+    [Fact]
+    public void SwitchingUpdatesOffCallsOffAFetchThatIsUnderWay()
+    {
+        _releases.IsSilent = true;
+        Look(_releases.NewerRelease, GAME);
+        Waiting.Until(() => _releases.RequestedAddresses.Count == 1, $"The fetch never began. The log:{Environment.NewLine}{_log}");
+
+        LookWithUpdatesSwitchedOff();
+
+        Assert.Equal(HelperUpdateState.None, _updater.State);
+        Waiting.Until(() => _releases.CalledOffCount == 1, "The fetch went on after updates were switched off.");
+    }
+
+    [Fact]
+    public void SwitchingUpdatesOffDropsWhatWasFetchedAndSwitchingThemOnFetchesItAtOnce()
+    {
+        LookUntil(HelperUpdateState.Waiting, GAME);
+
+        LookWithUpdatesSwitchedOff();
+
+        Assert.Equal(HelperUpdateState.None, _updater.State);
+        Assert.False(_updater.IsReadyToInstall);
+
+        LookUntil(HelperUpdateState.Waiting, GAME);
+
+        Assert.Equal(2, _releases.RequestedAddresses.Count);
+    }
+
+    [Fact]
+    public void SwitchingUpdatesOffForgetsAnUpdateThatFailed()
+    {
+        _releases.IsOffline = true;
+        LookUntil(HelperUpdateState.Unreachable, GAME);
+
+        LookWithUpdatesSwitchedOff();
+
+        Assert.Equal(HelperUpdateState.None, _updater.State);
+    }
+
+    [Fact]
+    public void SwitchingUpdatesOffLeavesAnInstallationThatRunsAlone()
+    {
+        LookUntil(HelperUpdateState.Waiting, GAME);
+        InstallAndWait(expectedCount: 1);
+
+        LookWithUpdatesSwitchedOff();
+
+        Assert.Equal(HelperUpdateState.Installing, _updater.State);
+    }
+
+    [Fact]
+    public void AnUpdateThatWaitsForAnotherInstallationIsDroppedOnceUpdatesAreSwitchedOff()
+    {
+        _windowsInstaller.ExitCode = OTHER_INSTALLATION_RUNS_EXIT_CODE;
+        LookUntil(HelperUpdateState.Waiting, GAME);
+        InstallAndWait(expectedCount: 1);
+
+        Waiting.Until(
+            () =>
+            {
+                LookWithUpdatesSwitchedOff();
+                return _updater.State == HelperUpdateState.None;
+            },
+            $"The update still waits. The log:{Environment.NewLine}{_log}");
+
+        Assert.False(_updater.IsReadyToInstall);
     }
 
     [Fact]
@@ -237,10 +315,14 @@ public sealed class HelperUpdaterTests : IDisposable
 
     private HelperUpdater CreateUpdater() => new(UpdateDirectoryPath, TIMINGS, _releases, _windowsInstaller, _log);
 
+    private void Look(HelperRelease? release, GameProcessInfo? game) => _updater.Look(release, game, isWanted: true);
+
+    private void LookWithUpdatesSwitchedOff() => _updater.Look(_releases.NewerRelease, GAME, isWanted: false);
+
     private void LookUntil(HelperUpdateState expectedState, GameProcessInfo game, HelperRelease? release = null) => Waiting.Until(
         () =>
         {
-            _updater.Look(release ?? _releases.NewerRelease, game);
+            Look(release ?? _releases.NewerRelease, game);
             return _updater.State == expectedState;
         },
         $"The update never got to {expectedState}. Its log:{Environment.NewLine}{_log}");

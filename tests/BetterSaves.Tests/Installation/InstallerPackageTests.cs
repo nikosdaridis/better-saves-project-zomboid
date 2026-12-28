@@ -66,12 +66,16 @@ public sealed class InstallerPackageTests
     private const string START_MENU_DIRECTORY_ID = "ProgramMenuFolder";
     private const string SHORTCUT_ELEMENT = "Shortcut";
     private const string TARGET_ATTRIBUTE = "Target";
+    private const string FILE_REFERENCE_START = "[#";
     private const string REMOVAL_AFTER_THE_INSTALL = "afterInstallFinalize";
     private const string ALLOWED = "yes";
     private const string INSTALLED_APPS_ICON_PROPERTY = "ARPPRODUCTICON";
     private const string RELEASED_UPGRADE_CODE = "F8E0CC73-C533-46F8-AB36-6AB27D390E85";
-    private const string RELEASED_COMPONENT_GUID = "A76553AE-C381-4AF6-954D-6EEC4BF31303";
+    private const string RELEASED_PROGRAMS_GUID = "A76553AE-C381-4AF6-954D-6EEC4BF31303";
+    private const string RELEASED_SWITCHES_GUID = "4D63698E-32D9-4CA2-BC1C-CB782C10E226";
     private const string LICENCE_SOURCE = @"..\LICENSE";
+    private const string SHORTCUT_FILE_EXTENSION = ".lnk";
+    private const string CLIENT_SCRIPT_FILE_NAME = "BetterSavesClient.lua";
 
     private static readonly string[] ELEMENTS_THAT_ASK_OR_REFUSE = ["UI", "UIRef", "Dialog", "DialogRef", "WixUI", "Launch"];
 
@@ -99,12 +103,24 @@ public sealed class InstallerPackageTests
     }
 
     [Fact]
-    public void TheTwoIdsThatEveryLaterInstallerReliesOnStayTheSame()
+    public void TheIdsThatEveryLaterInstallerReliesOnStayTheSame()
     {
-        XElement component = Assert.Single(_package.Descendants(InstallerSources.WIX_NAMESPACE + COMPONENT_ELEMENT));
-
         Assert.Equal(RELEASED_UPGRADE_CODE, InstallerSources.ReadAttribute(FindPackage(), UPGRADE_CODE_ATTRIBUTE));
-        Assert.Equal(RELEASED_COMPONENT_GUID, InstallerSources.ReadAttribute(component, GUID_ATTRIBUTE));
+        Assert.Equal(
+            [RELEASED_PROGRAMS_GUID, RELEASED_SWITCHES_GUID],
+            _package.Descendants(InstallerSources.WIX_NAMESPACE + COMPONENT_ELEMENT).Select(static component => InstallerSources.ReadAttribute(component, GUID_ATTRIBUTE)));
+    }
+
+    [Fact]
+    public void WhatTheFirstVersionDidNotHaveIsInAComponentOfItsOwnSoThatItsInstallerTakesItAway()
+    {
+        XElement switches = _package.Descendants(InstallerSources.WIX_NAMESPACE + COMPONENT_ELEMENT)
+            .Single(static component => InstallerSources.ReadAttribute(component, GUID_ATTRIBUTE) == RELEASED_SWITCHES_GUID);
+
+        Assert.Equal(
+            [FindSwitch(ProgramRoles.START_OPTION), FindSwitch(ProgramRoles.STOP_OPTION)],
+            switches.Elements(InstallerSources.WIX_NAMESPACE + SHORTCUT_ELEMENT));
+        Assert.Empty(switches.Elements(InstallerSources.WIX_NAMESPACE + FILE_ELEMENT));
     }
 
     [Fact]
@@ -114,22 +130,67 @@ public sealed class InstallerPackageTests
 
         Assert.Equal($"[#{FindFileId(_watcherFileName)}]", InstallerSources.ReadAttribute(startShortcut, TARGET_ATTRIBUTE));
 
-        XElement registryValue = Assert.Single(_package.Descendants(InstallerSources.WIX_NAMESPACE + REGISTRY_VALUE_ELEMENT));
-
-        Assert.Equal(CURRENT_USER_ROOT, InstallerSources.ReadAttribute(registryValue, ROOT_ATTRIBUTE));
-        Assert.NotEqual(RUN_KEY_PATH, InstallerSources.ReadAttribute(registryValue, KEY_ATTRIBUTE), StringComparer.OrdinalIgnoreCase);
+        Assert.All(_package.Descendants(InstallerSources.WIX_NAMESPACE + REGISTRY_VALUE_ELEMENT), static registryValue =>
+        {
+            Assert.Equal(CURRENT_USER_ROOT, InstallerSources.ReadAttribute(registryValue, ROOT_ATTRIBUTE));
+            Assert.NotEqual(RUN_KEY_PATH, InstallerSources.ReadAttribute(registryValue, KEY_ATTRIBUTE), StringComparer.OrdinalIgnoreCase);
+        });
     }
+
+    [Fact]
+    public void TheSwitchForTheStartWithWindowsLooksForTheShortcutThatTheInstallerMakes() =>
+        Assert.Equal(WindowsStartupSwitch.SHORTCUT_FILE_NAME, InstallerSources.ReadAttribute(FindShortcut(STARTUP_DIRECTORY_ID), NAME_ATTRIBUTE) + SHORTCUT_FILE_EXTENSION);
 
     [Fact]
     public void TheStartMenuHasAnEntryThatGoesBackToABackupWithoutTheGame()
     {
-        XElement startMenuEntry = FindShortcut(START_MENU_DIRECTORY_ID);
+        XElement startMenuEntry = Assert.Single(FindStartMenuEntries(), static entry => entry.Attribute(ARGUMENTS_ATTRIBUTE) is null);
 
         Assert.Equal($"[#{FindFileId(InstallerSources.CommandLineFileName)}]", InstallerSources.ReadAttribute(startMenuEntry, TARGET_ATTRIBUTE));
-        Assert.Null(startMenuEntry.Attribute(ARGUMENTS_ATTRIBUTE));
+    }
 
-        // Typing the mod's name into the Start menu must find it.
-        Assert.StartsWith(InstallerSources.ReadAttribute(FindPackage(), NAME_ATTRIBUTE), InstallerSources.ReadAttribute(startMenuEntry, NAME_ATTRIBUTE), StringComparison.Ordinal);
+    [Fact]
+    public void TypingTheModsNameIntoTheStartMenuFindsEveryEntry()
+    {
+        string productName = InstallerSources.ReadAttribute(FindPackage(), NAME_ATTRIBUTE);
+
+        Assert.All(FindStartMenuEntries(), entry => Assert.StartsWith(productName, InstallerSources.ReadAttribute(entry, NAME_ATTRIBUTE), StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ProgramRoles.START_OPTION)]
+    [InlineData(ProgramRoles.STOP_OPTION)]
+    public void TheStartMenuSwitchesTheWatcherAndSaysHowItWent(string option)
+    {
+        XElement entry = FindSwitch(option);
+
+        Assert.Equal($"[{INSTALL_DIRECTORY_ID}]{_watcherFileName}", InstallerSources.ReadAttribute(entry, TARGET_ATTRIBUTE));
+        Assert.Equal($"{option} {ProgramRoles.SHOW_RESULT_OPTION}", InstallerSources.ReadAttribute(entry, ARGUMENTS_ATTRIBUTE));
+    }
+
+    /// <summary>
+    /// The build of the installer refuses such a shortcut, and that build runs only once a release is made.
+    /// </summary>
+    [Fact]
+    public void AShortcutNamesNoFileOfAnotherComponent()
+    {
+        Assert.All(_package.Descendants(InstallerSources.WIX_NAMESPACE + SHORTCUT_ELEMENT), static shortcut =>
+        {
+            string target = InstallerSources.ReadAttribute(shortcut, TARGET_ATTRIBUTE);
+            IEnumerable<string> ownFiles = shortcut.Ancestors(InstallerSources.WIX_NAMESPACE + COMPONENT_ELEMENT)
+                .Elements(InstallerSources.WIX_NAMESPACE + FILE_ELEMENT)
+                .Select(static file => $"{FILE_REFERENCE_START}{InstallerSources.ReadAttribute(file, ID_ATTRIBUTE)}]");
+
+            Assert.True(!target.StartsWith(FILE_REFERENCE_START, StringComparison.Ordinal) || ownFiles.Contains(target), $"{target} is a file of another component.");
+        });
+    }
+
+    [Fact]
+    public void TheGameNamesTheEntryThatStartsTheWatcherAsTheStartMenuDoes()
+    {
+        string clientScript = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, CLIENT_SCRIPT_FILE_NAME));
+
+        Assert.Contains($"\"Open {InstallerSources.ReadAttribute(FindSwitch(ProgramRoles.START_OPTION), NAME_ATTRIBUTE)} in the Windows Start menu.\"", clientScript, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -259,8 +320,15 @@ public sealed class InstallerPackageTests
         _package.Descendants(InstallerSources.WIX_NAMESPACE + FILE_ELEMENT).Single(file => InstallerSources.ReadAttribute(file, SOURCE_ATTRIBUTE) == fileName),
         ID_ATTRIBUTE);
 
-    private XElement FindShortcut(string directoryId) =>
-        _package.Descendants(InstallerSources.WIX_NAMESPACE + SHORTCUT_ELEMENT).Single(shortcut => InstallerSources.ReadAttribute(shortcut, DIRECTORY_ATTRIBUTE) == directoryId);
+    private XElement FindShortcut(string directoryId) => Assert.Single(FindShortcuts(directoryId));
+
+    private IEnumerable<XElement> FindShortcuts(string directoryId) =>
+        _package.Descendants(InstallerSources.WIX_NAMESPACE + SHORTCUT_ELEMENT).Where(shortcut => InstallerSources.ReadAttribute(shortcut, DIRECTORY_ATTRIBUTE) == directoryId);
+
+    private IEnumerable<XElement> FindStartMenuEntries() => FindShortcuts(START_MENU_DIRECTORY_ID);
+
+    private XElement FindSwitch(string option) =>
+        Assert.Single(FindStartMenuEntries(), entry => entry.Attribute(ARGUMENTS_ATTRIBUTE)?.Value.StartsWith(option, StringComparison.Ordinal) == true);
 
     private XElement FindCustomAction(string actionId) =>
         _package.Descendants(InstallerSources.WIX_NAMESPACE + CUSTOM_ACTION_ELEMENT).Single(action => InstallerSources.ReadAttribute(action, ID_ATTRIBUTE) == actionId);

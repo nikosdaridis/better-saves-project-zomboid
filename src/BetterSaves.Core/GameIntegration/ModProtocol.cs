@@ -34,8 +34,11 @@ internal static class ModProtocol
     public const string SAVE_GAME_BEFORE_BACKUP_KEY = "saveGameBeforeBackup";
     public const string SHOW_NOTICES_KEY = "showNotices";
     public const string DELETE_BACKUPS_OF_DELETED_GAMES_KEY = "deleteBackupsOfDeletedGames";
+    public const string UPDATE_AUTOMATICALLY_KEY = "updateAutomatically";
+    public const string START_WITH_WINDOWS_KEY = "startWithWindows";
 
     public const string HEARTBEAT_KEY = "heartbeatUnixMs";
+    public const string STOPPED_KEY = "stopped";
     public const string REQUEST_ID_KEY = "requestId";
     public const string REQUEST_TIME_KEY = "requestUnixMs";
     public const string NOTICE_ID_KEY = "noticeId";

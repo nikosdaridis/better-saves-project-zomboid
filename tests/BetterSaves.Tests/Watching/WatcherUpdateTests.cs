@@ -8,6 +8,7 @@ using BetterSaves.Infrastructure;
 using BetterSaves.Scripts;
 using BetterSaves.Tests.Updating;
 using BetterSaves.Updating;
+using BetterSaves.Watching;
 using Microsoft.Win32.SafeHandles;
 
 namespace BetterSaves.Tests.Watching;
@@ -27,6 +28,7 @@ public sealed class WatcherUpdateTests : IDisposable
     private const long UNREADABLE_FILE_TIME = 3_000_000_000_000_000_000;
 
     private static readonly TimeSpan NO_INSTALLATION_OBSERVATION_TIME = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan EXIT_TIMEOUT = TimeSpan.FromSeconds(30);
 
     // The mod reports every 5 seconds, and the save counts as left once the last report is older than 6.
     // With so rare a heartbeat the game hears of the update only when the watcher tells it at once.
@@ -66,6 +68,47 @@ public sealed class WatcherUpdateTests : IDisposable
         WaitForInstallation(watcher);
         WaitForUpdateState(game, ModProtocol.INSTALLING_UPDATE_STATE, watcher);
         Assert.Equal(_releases.Installer, Assert.Single(_windowsInstaller.InstalledFiles));
+    }
+
+    [Fact]
+    public void AWatcherThatEndsForItsUpdateDoesNotSayThatItHasStopped()
+    {
+        using TestWorkspace workspace = CreateWorkspace(NO_SUCH_PROCESS_NAME);
+        using HelperUpdater updater = CreateUpdater(workspace);
+        PassOnRelease(workspace);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        using (RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST, updater: updater))
+        {
+            WaitForInstallation(watcher);
+
+            // As the new installer does it.
+            WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
+            Assert.True(watcher.WaitForExit(EXIT_TIMEOUT), "The watcher did not end after a stop request.");
+        }
+
+        Assert.True(ModProtocol.TryParse(File.ReadAllText(channel.AnnouncementFilePath), out Dictionary<string, string> valueMap));
+        Assert.Equal(ModProtocol.INSTALLING_UPDATE_STATE, valueMap[ModProtocol.UPDATE_STATE_KEY]);
+        Assert.Equal(ModProtocol.FALSE_VALUE, valueMap[ModProtocol.STOPPED_KEY]);
+    }
+
+    [Fact]
+    public void TheSettingsSayWhetherTheHelperGoesOnline()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = NO_SUCH_PROCESS_NAME, UpdateAutomatically = false });
+        workspace.WriteSampleSave();
+        using HelperUpdater updater = CreateUpdater(workspace);
+        PassOnRelease(workspace);
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST, usesSettingsFile: true, updater: updater);
+        watcher.WaitForBackups(1);
+        Thread.Sleep(NO_INSTALLATION_OBSERVATION_TIME);
+
+        Assert.Empty(_releases.RequestedAddresses);
+
+        SettingsFile.Save(workspace, workspace.Options with { UpdateAutomatically = true });
+
+        WaitForInstallation(watcher);
+        Assert.Single(_releases.RequestedAddresses);
     }
 
     [Fact]

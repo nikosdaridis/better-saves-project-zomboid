@@ -15,6 +15,7 @@ internal sealed class ReleasesStandIn : HttpMessageHandler
     private const int INSTALLER_SIZE = 4_096;
 
     private readonly ConcurrentQueue<string> _requestedAddresses = [];
+    private int _calledOffCount;
 
     public static Version NewerVersion { get; } = new(ToolVersion.Current.Major + 1, 0, 0);
 
@@ -26,15 +27,28 @@ internal sealed class ReleasesStandIn : HttpMessageHandler
 
     public bool IsOffline { get; set; }
 
+    /// <summary>
+    /// A request then never gets an answer, and only whoever sent it can call it off.
+    /// </summary>
+    public bool IsSilent { get; set; }
+
+    public int CalledOffCount => Volatile.Read(ref _calledOffCount);
+
     public IReadOnlyCollection<string> RequestedAddresses => _requestedAddresses;
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         _requestedAddresses.Enqueue(request.RequestUri?.AbsoluteUri ?? string.Empty);
 
+        if (IsSilent)
+        {
+            using CancellationTokenRegistration callOff = cancellationToken.Register(() => Interlocked.Increment(ref _calledOffCount));
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+        }
+
         return IsOffline
             ? throw new HttpRequestException("No such host is known.")
-            : Task.FromResult(new HttpResponseMessage(StatusCode) { Content = new ByteArrayContent(Installer) });
+            : new HttpResponseMessage(StatusCode) { Content = new ByteArrayContent(Installer) };
     }
 }
 

@@ -27,9 +27,17 @@ public static class WatcherProcess
         }
 
         WatcherCommands.RequestStop(paths.CommandDirectoryPath);
+        return WaitUntil(isRunning: false, paths.HomeDirectoryPath, timeout);
+    }
+
+    public static bool WaitUntilRunning(string homeDirectoryPath, TimeSpan timeout) =>
+        WaitUntil(isRunning: true, homeDirectoryPath, timeout);
+
+    private static bool WaitUntil(bool isRunning, string homeDirectoryPath, TimeSpan timeout)
+    {
         long waitStartedTimestamp = Stopwatch.GetTimestamp();
 
-        while (WatcherService.IsRunningFor(paths.HomeDirectoryPath))
+        while (WatcherService.IsRunningFor(homeDirectoryPath) != isRunning)
         {
             if (Stopwatch.GetElapsedTime(waitStartedTimestamp) >= timeout)
             {

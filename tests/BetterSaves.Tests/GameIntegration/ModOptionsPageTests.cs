@@ -81,7 +81,7 @@ public sealed class ModOptionsPageTests : IDisposable
             """).String;
         string[][] items = [.. page.Split('\n').Select(static item => item.Split('|'))];
 
-        Assert.Equal(["slider", "slider", "slider", "tickbox", "tickbox", "tickbox"], items.Select(static item => item[0]));
+        Assert.Equal(["slider", "slider", "slider", "tickbox", "tickbox", "tickbox", "tickbox", "tickbox"], items.Select(static item => item[0]));
         Assert.All(items, static item => Assert.InRange(item[1].Length, 0, LONGEST_TOOLTIP_LENGTH));
     }
 
@@ -132,6 +132,43 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY));
+
+        _mod.PressApply();
+
+        Assert.False(File.Exists(_channel.SettingsFilePath));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ThePageShowsHowWindowsStartsTheHelperAndWhetherItUpdatesItself(bool startsWithWindows, bool updatesAutomatically)
+    {
+        StartSaveWithOptionsScreen(new BetterSavesOptions { UpdateAutomatically = updatesAutomatically }, startsWithWindows);
+
+        Assert.Equal(new TickBoxReading(startsWithWindows, startsWithWindows), _mod.ReadTickBox(ModProtocol.START_WITH_WINDOWS_KEY));
+        Assert.Equal(new TickBoxReading(updatesAutomatically, updatesAutomatically), _mod.ReadTickBox(ModProtocol.UPDATE_AUTOMATICALLY_KEY));
+
+        _mod.SetTickBox(ModProtocol.START_WITH_WINDOWS_KEY, !startsWithWindows);
+        _mod.SetTickBox(ModProtocol.UPDATE_AUTOMATICALLY_KEY, !updatesAutomatically);
+        _mod.PressApply();
+        ModSettingsChange change = ReadChange();
+
+        Assert.Equal(!startsWithWindows, change.StartsWithWindows);
+        Assert.Equal(!updatesAutomatically, change.ApplyTo(new BetterSavesOptions { UpdateAutomatically = updatesAutomatically }).UpdateAutomatically);
+    }
+
+    [Fact]
+    public void AHelperThatDoesNotSayHowItStartsShowsBothSwitchesOn()
+    {
+        StartSaveWithOptionsScreen(new BetterSavesOptions());
+        string announcement = File.ReadAllText(_channel.AnnouncementFilePath);
+        File.WriteAllText(_channel.AnnouncementFilePath, announcement.Replace($"{ModProtocol.UPDATE_AUTOMATICALLY_KEY}=1\n", string.Empty, StringComparison.Ordinal));
+        AdvanceAndTick();
+
+        Assert.DoesNotContain(ModProtocol.UPDATE_AUTOMATICALLY_KEY, File.ReadAllText(_channel.AnnouncementFilePath), StringComparison.Ordinal);
+        Assert.Equal(new TickBoxReading(true, true), _mod.ReadTickBox(ModProtocol.START_WITH_WINDOWS_KEY));
+        Assert.Equal(new TickBoxReading(true, true), _mod.ReadTickBox(ModProtocol.UPDATE_AUTOMATICALLY_KEY));
 
         _mod.PressApply();
 
@@ -499,9 +536,9 @@ public sealed class ModOptionsPageTests : IDisposable
     /// <summary>
     /// Loads a save in the game's own order, the options screen first, then the mod, then the frames.
     /// </summary>
-    private void StartSaveWithOptionsScreen(BetterSavesOptions watcherSettings)
+    private void StartSaveWithOptionsScreen(BetterSavesOptions watcherSettings, bool? startsWithWindows = null)
     {
-        Announce(watcherSettings);
+        Announce(watcherSettings, startsWithWindows: startsWithWindows);
         _mod.BuildOptionsScreen();
         _mod.StartGame();
         AdvanceAndTick();
@@ -512,12 +549,14 @@ public sealed class ModOptionsPageTests : IDisposable
         long requestId = 0,
         long noticeId = 0,
         string noticeText = "",
-        ModNoticeKind noticeKind = ModNoticeKind.Info)
+        ModNoticeKind noticeKind = ModNoticeKind.Info,
+        bool? startsWithWindows = null)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
             HeartbeatUnixMilliseconds = _nowUnixMilliseconds,
             Settings = settings,
+            StartsWithWindows = startsWithWindows,
             RequestId = requestId,
             RequestUnixMilliseconds = _nowUnixMilliseconds,
             NoticeId = noticeId,

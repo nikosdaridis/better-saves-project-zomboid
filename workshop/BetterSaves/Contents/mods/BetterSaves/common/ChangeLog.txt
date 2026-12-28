@@ -6,3 +6,8 @@ link2 = GitHub = https://steamcommunity.com/linkfilter/?u=https://github.com/nik
 [ 1.0.0 ]
 The first version. It backs up your save while you play, and goes back to any backup from inside the game.
 [ ------ ]
+[ 1.0.1 ]
+Two new switches in the options: start with Windows, and update automatically.
+Start and Stop are in the Windows Start menu.
+The game tells you when Better Saves is off.
+[ ------ ]

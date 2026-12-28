@@ -66,6 +66,11 @@ public sealed record BetterSavesOptions
     /// </summary>
     public bool DeleteBackupsOfDeletedGames { get; init; } = true;
 
+    /// <summary>
+    /// When this is off, the helper never goes online.
+    /// </summary>
+    public bool UpdateAutomatically { get; init; } = true;
+
     [JsonIgnore]
     public TimeSpan BackupInterval => TimeSpan.FromSeconds(BackupIntervalSeconds);
 

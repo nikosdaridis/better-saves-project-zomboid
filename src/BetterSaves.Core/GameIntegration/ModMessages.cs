@@ -184,7 +184,17 @@ public sealed record WatcherAnnouncement
 {
     public required long HeartbeatUnixMilliseconds { get; init; }
 
+    /// <summary>
+    /// Set in the last announcement of a watcher that ends, so the game need not wait for the heartbeat to grow old.
+    /// </summary>
+    public bool IsStopped { get; init; }
+
     public required BetterSavesOptions Settings { get; init; }
+
+    /// <summary>
+    /// Null when only Windows knows, and the mod then leaves its tick box alone.
+    /// </summary>
+    public bool? StartsWithWindows { get; init; }
 
     public long RequestId { get; init; }
 
@@ -230,11 +240,17 @@ public sealed record WatcherAnnouncement
             new(ModProtocol.PROTOCOL_KEY, ModProtocol.ToText(ModProtocol.PROTOCOL_VERSION)),
             new(ModProtocol.WATCHER_VERSION_KEY, WatcherVersion),
             new(ModProtocol.HEARTBEAT_KEY, ModProtocol.ToText(HeartbeatUnixMilliseconds)),
+            new(ModProtocol.STOPPED_KEY, ModProtocol.ToText(IsStopped)),
             new(ModProtocol.BUSY_KEY, ModProtocol.ToText(IsBusy)),
             new(ModProtocol.SETTINGS_REVISION_KEY, ModProtocol.ToText(Settings.ModSettingsRevision))
         ];
 
         InGameSettings.AppendTo(pairs, Settings);
+
+        if (StartsWithWindows is bool startsWithWindows)
+        {
+            pairs.Add(new(ModProtocol.START_WITH_WINDOWS_KEY, ModProtocol.ToText(startsWithWindows)));
+        }
 
         pairs.Add(new(ModProtocol.REQUEST_ID_KEY, ModProtocol.ToText(RequestId)));
         pairs.Add(new(ModProtocol.REQUEST_TIME_KEY, ModProtocol.ToText(RequestUnixMilliseconds)));
@@ -636,7 +652,12 @@ public sealed record ModSettingsChange
 
     public long Revision { get; }
 
-    public bool HasSettings => InGameSettings.HasAny(_valueMap);
+    public bool HasSettings => InGameSettings.HasAny(_valueMap) || StartsWithWindows is not null;
+
+    /// <summary>
+    /// Null when the change says nothing about it.
+    /// </summary>
+    public bool? StartsWithWindows => ModProtocol.ReadOptionalFlag(_valueMap, ModProtocol.START_WITH_WINDOWS_KEY);
 
     public BetterSavesOptions ApplyTo(BetterSavesOptions options) =>
         (InGameSettings.Take(options, _valueMap) with { ModSettingsRevision = Revision }).Normalize();

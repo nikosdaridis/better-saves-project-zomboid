@@ -2,7 +2,7 @@
 
 BetterSaves = BetterSaves or {}
 
-local MOD_VERSION = "1.0.0"
+local MOD_VERSION = "1.0.1"
 local PROTOCOL_VERSION = 1
 
 local REQUIRED_WATCHER_VERSION = "0.1.0"
@@ -37,8 +37,7 @@ local WATCHER_POLL_INTERVAL_MS = 500
 local REPORT_INTERVAL_MS = 5000
 local REQUEST_MAXIMUM_AGE_MS = 60000
 local HEARTBEAT_MAXIMUM_AGE_MS = 90000
-local STARTUP_GRACE_MS = 30000
-local MISSING_WATCHER_REMINDER_MS = 600000
+local FIRST_ANSWER_WAIT_MS = 8000
 local SETTINGS_ANSWER_TIMEOUT_MS = 20000
 local COMMAND_WAIT = {
     ANSWER_MS = 15000,
@@ -139,7 +138,6 @@ local RESULT_SKIPPED_NO_PLAYER = "skipped:noplayer"
 local RESULT_FAILED_NO_SAVE_FUNCTION = "failed:nosavefunction"
 local RESULT_FAILED_PREFIX = "failed:"
 
-local MISSING_WATCHER_TEXT = "Better Saves is NOT running. Open Better Saves in the pause menu."
 local SETTINGS_SENT_TEXT = "Better Saves: sending the new settings..."
 local SETTINGS_NOT_TAKEN_TEXT = "Better Saves has NOT taken the new settings. They apply once it runs."
 
@@ -195,13 +193,16 @@ local COMMAND_LINE_MAP = {
     [COMMAND.DELETE_BACKUPS] = { sent = TEXT.DELETE_SENT, working = TEXT.DELETE_SENT, done = TEXT.DELETE_DONE, cutOff = TEXT.DELETE_CUT_OFF },
 }
 
+-- Package.wxs puts the entry into the Start menu.
+local START_ENTRY = { HOW_TO_START = "Open Better Saves - Start in the Windows Start menu.", FIRST_WATCHER_VERSION = "1.0.1" }
+
 local MOD_OPTIONS_ID = "BetterSaves"
 local MOD_OPTIONS_TITLE = "Better Saves"
 local SETTING_KIND_NUMBER = "number"
 local SETTING_KIND_FLAG = "flag"
 local SLIDER_SHIFT_STEP_COUNT = 10
 
--- Every setting here is also in InGameSettings.cs.
+-- Every key here is also in ModProtocol.cs.
 local BACKUP_INTERVAL_KEY = "backupIntervalSeconds"
 local SETTING_DEFINITIONS = {
     {
@@ -231,12 +232,21 @@ local SETTING_DEFINITIONS = {
         label = "Delete backups of deleted games",
         tooltip = "30 days after you delete the game on the Load screen.",
     },
+    {
+        key = "startWithWindows", kind = SETTING_KIND_FLAG, fallback = true,
+        label = "Start the helper with Windows",
+        tooltip = "Off, open Better Saves - Start in the Windows Start menu before you play.",
+    },
+    {
+        key = "updateAutomatically", kind = SETTING_KIND_FLAG, fallback = true,
+        label = "Update the helper automatically",
+        tooltip = "Off, Better Saves only tells you when a new version is out.",
+    },
 }
 
 local state = {
     isActive = false,
     sessionId = "",
-    sessionStartedMs = 0,
     lastPollMs = 0,
     lastReportMs = 0,
     lastSeenRequestId = 0,
@@ -259,7 +269,7 @@ local state = {
     toldNoticeId = 0,
     showNotices = true,
     lastHeartbeatMs = 0,
-    lastMissingWatcherWarningMs = 0,
+    hasWatcherStopped = false,
     notice = nil,
     indicator = nil,
     unsentSettingMap = {},
@@ -270,7 +280,7 @@ local state = {
     isSettingsAnswerAwaited = false,
     wasSettingsDelayWarned = false,
     loadedAtMs = 0,
-    hasLookedForWatcher = false,
+    firstLookMs = nil,
     hasWatcherFile = false,
     watcherVersion = "",
     judgedWatcherVersion = nil,
@@ -1086,20 +1096,6 @@ local function handleNotice(valueMap, nowMs)
     showNotice(noticeText, isWarning)
 end
 
-local function warnWhenWatcherIsMissing(nowMs)
-    if nowMs - state.sessionStartedMs < STARTUP_GRACE_MS then
-        return
-    end
-    if nowMs - state.lastHeartbeatMs <= HEARTBEAT_MAXIMUM_AGE_MS then
-        return
-    end
-    if state.lastMissingWatcherWarningMs ~= 0 and nowMs - state.lastMissingWatcherWarningMs < MISSING_WATCHER_REMINDER_MS then
-        return
-    end
-    state.lastMissingWatcherWarningMs = nowMs
-    showNotice(MISSING_WATCHER_TEXT, true)
-end
-
 local function readLoadedSaveKey()
     if not state.isActive then
         return nil
@@ -1274,18 +1270,25 @@ local function rememberWatcherVersion(versionText)
     state.isReleaseNewer = state.releasedHelperVersion ~= nil and isOlderVersion(versionText, state.releasedHelperVersion)
 end
 
+local function isWatcherSilent(nowMs)
+    return state.hasWatcherStopped or nowMs - state.lastHeartbeatMs > HEARTBEAT_MAXIMUM_AGE_MS
+end
+
+-- Without a game the watcher writes nothing, and the mod's first file wakes it up.
+local function isFirstAnswerAwaited(nowMs)
+    local waitedMs = nowMs - state.firstLookMs
+    return not state.hasWatcherStopped and waitedMs >= 0 and waitedMs < FIRST_ANSWER_WAIT_MS
+end
+
 local function readHealth(nowMs)
-    if not state.hasLookedForWatcher then
+    if not state.firstLookMs then
         return HEALTH.CHECKING
     end
     if not state.hasWatcherFile then
         return HEALTH.MISSING
     end
-    if nowMs - state.lastHeartbeatMs > HEARTBEAT_MAXIMUM_AGE_MS then
-        if nowMs - state.loadedAtMs < STARTUP_GRACE_MS then
-            return HEALTH.CHECKING
-        end
-        return HEALTH.STOPPED
+    if isWatcherSilent(nowMs) then
+        return isFirstAnswerAwaited(nowMs) and HEALTH.CHECKING or HEALTH.STOPPED
     end
     if state.isWatcherOutdated then
         return HEALTH.OUTDATED
@@ -1465,6 +1468,9 @@ local function rememberWatcherAnswer(valueMap, nowMs)
 end
 
 local function readWatcherSilenceMs(nowMs)
+    if state.hasWatcherStopped then
+        return math.huge
+    end
     if state.lastHeartbeatMs > 0 then
         return nowMs - state.lastHeartbeatMs
     end
@@ -1564,7 +1570,7 @@ end
 
 local function pollWatcher(nowMs)
     local valueMap, isWatcherFileThere = readValues(WATCHER_FILE_NAME)
-    state.hasLookedForWatcher = true
+    state.firstLookMs = state.firstLookMs or nowMs
     state.hasWatcherFile = isWatcherFileThere
 
     if not state.hasReadRelease then
@@ -1576,12 +1582,8 @@ local function pollWatcher(nowMs)
         rememberWatcherVersion(valueMap.watcherVersion or "")
         state.helperUpdateState = valueMap.updateState or ""
         rememberWatcherAnswer(valueMap, nowMs)
-
-        local heartbeatMs = readNumber(valueMap, "heartbeatUnixMs") or 0
-        if heartbeatMs > state.lastHeartbeatMs then
-            state.lastHeartbeatMs = heartbeatMs
-            state.lastMissingWatcherWarningMs = 0
-        end
+        state.hasWatcherStopped = valueMap.stopped == TRUE_VALUE
+        state.lastHeartbeatMs = math.max(state.lastHeartbeatMs, readNumber(valueMap, "heartbeatUnixMs") or 0)
 
         -- These two run outside a loaded save too, since a window can show the settings and the backups anywhere.
         runGuarded("keeping the settings in step", syncSettings, valueMap)
@@ -1596,10 +1598,6 @@ local function pollWatcher(nowMs)
 
     runGuarded("following the last command", followCommand, nowMs)
     warnWhenSettingsAreNotTaken(nowMs)
-
-    if state.isActive then
-        warnWhenWatcherIsMissing(nowMs)
-    end
 end
 
 -- Runs before every look at the watcher's file, so a request is answered by what holds right now.
@@ -1643,7 +1641,7 @@ local function advanceFirstPicture(nowMs)
     end
     state.firstPicture = nil
     -- Not asked as the game starts, when the watcher may be writing its file and nothing can be read.
-    if nowMs - state.lastHeartbeatMs <= HEARTBEAT_MAXIMUM_AGE_MS then
+    if not isWatcherSilent(nowMs) then
         performFullSave()
         writeReport()
     end
@@ -1664,6 +1662,10 @@ local function onTick()
     end
 
     if nowMs - state.lastPollMs >= WATCHER_POLL_INTERVAL_MS then
+        -- After a sleep of the computer the watcher needs time for an answer, as at the start.
+        if nowMs - state.lastPollMs > FIRST_ANSWER_WAIT_MS then
+            state.firstLookMs = nil
+        end
         state.lastPollMs = nowMs
         if state.isActive then
             followFullSaveMoment(nowMs)
@@ -1691,7 +1693,6 @@ local function onGameStart()
     local nowMs = getTimestampMs()
     state.isActive = true
     state.sessionId = "session-" .. toWholeNumberText(nowMs)
-    state.sessionStartedMs = nowMs
     state.lastPollMs = nowMs
     state.lastRequestId = 0
     state.lastRequestResult = ""
@@ -1702,7 +1703,6 @@ local function onGameStart()
     state.liveSave = nil
     state.lastLiveSave = nil
     state.frames.watch = nil
-    state.lastMissingWatcherWarningMs = 0
     state.notice = nil
     state.indicator = nil
     state.diedAtMs = 0
@@ -1710,6 +1710,7 @@ local function onGameStart()
     -- The watcher's file was written for an earlier session, so its notice is not shown again.
     local valueMap = readValues(WATCHER_FILE_NAME)
     state.lastHeartbeatMs = valueMap and (readNumber(valueMap, "heartbeatUnixMs") or 0) or 0
+    state.hasWatcherStopped = valueMap ~= nil and valueMap.stopped == TRUE_VALUE
     state.shownNoticeId = valueMap and (readNumber(valueMap, "noticeId") or 0) or 0
     state.lastSeenRequestId = 0
     planFirstPicture()
@@ -1998,6 +1999,9 @@ BetterSaves.HEALTH = HEALTH
 BetterSaves.STAGE = STAGE
 BetterSaves.COMMAND = COMMAND
 
+BetterSaves.OFF_TITLE = "Better Saves is off"
+BetterSaves.HOW_TO_START = START_ENTRY.HOW_TO_START
+
 BetterSaves.runGuarded = runGuarded
 BetterSaves.tryGet = tryGet
 BetterSaves.toWholeNumberText = toWholeNumberText
@@ -2069,6 +2073,15 @@ end
 -- Returns one of the words of BetterSaves.HEALTH, and the watcher's version when it named one.
 function BetterSaves.getHealth()
     return readHealth(getTimestampMs()), state.watcherVersion
+end
+
+-- Returns nil for a helper from before the entry in the Start menu.
+function BetterSaves.describeStart()
+    return not isOlderVersion(state.watcherVersion, START_ENTRY.FIRST_WATCHER_VERSION) and START_ENTRY.HOW_TO_START or nil
+end
+
+function BetterSaves.warn(text)
+    showNotice(text, true)
 end
 
 function BetterSaves.getReadyHelperVersion()

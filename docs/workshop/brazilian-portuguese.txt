@@ -6,7 +6,7 @@ O Better Saves faz um backup do seu save a cada minuto enquanto você joga. Uma 
 [h2]Instalação (uma única vez, só no Windows)[/h2]
 [olist]
 [*]Clique em [b]Inscrever-se[/b]
-[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.0/BetterSavesSetup.msi]Baixe o programa auxiliar do Better Saves[/url]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.1/BetterSavesSetup.msi]Baixe o programa auxiliar do Better Saves[/url]
 Abra o arquivo.
 [*]Ative o mod em [b]Mods[/b] e jogue
 [/olist]
@@ -26,12 +26,13 @@ Funciona com a Build 42, testado na 42.23. Só para um jogador (singleplayer). P
 [h2]Bom saber[/h2]
 [list]
 [*][b]Por que um programa auxiliar?[/b] Um mod não consegue copiar arquivos, então um pequeno programa faz isso em segundo plano.
-[*][b]Ele acessa a internet?[/b] Só para se atualizar, pelas versões deste projeto no GitHub.
+[*][b]Ele acessa a internet?[/b] Só para se atualizar, pelas versões deste projeto no GitHub. Dá para desativar isso nas opções.
+[*][b]Ele inicia com o Windows?[/b] Sim. Dá para desativar isso nas opções, e iniciar ou parar o programa pelo menu Iniciar. O jogo avisa quando ele está desligado.
 [*][b]O Windows mostra uma caixa azul?[/b] O arquivo é novo para o Windows. Clique em [b]Mais informações[/b] e depois em [b]Executar assim mesmo[/b].
 [*][b]O jogo não abre?[/b] Abra [b]Better Saves - Go back to a backup[/b] no menu Iniciar.
 [*][b]Algo deu errado?[/b] Clique em [b]Report a problem[/b] (relatar um problema) na janela do Better Saves e cole o texto no tópico com esse nome em Discussões.
-[*][b]Apagou um save?[/b] Os backups dele ficam por 30 dias, então ainda dá para recuperá-lo.
-[*][b]Onde ficam os backups?[/b] Na pasta BetterSaves do seu perfil de usuário, como arquivos zip comuns.
+[*][b]Apagou um save?[/b] Os backups dele ficam por 30 dias, então ainda dá para recuperá-lo. Você também pode apagá-los na pasta %USERPROFILE%\BetterSaves\backups.
+[*][b]Onde ficam os backups?[/b] Em %USERPROFILE%\BetterSaves\backups, como arquivos zip comuns.
 [*][b]Como faço para remover?[/b] Cancele a inscrição e desinstale o Better Saves nas configurações do Windows, em Aplicativos. Seus backups ficam.
 [/list]
 

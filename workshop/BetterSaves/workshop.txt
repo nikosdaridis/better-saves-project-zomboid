@@ -1,4 +1,5 @@
 version=1
+id=3865082558
 title=Better Saves - Auto Save Backups & Restore [B42]
 description=[h1]Automatic save backups, and restore from inside the game[/h1]
 description=Better Saves backs up your save every minute while you play. A death, a crash or a broken mod costs you a minute, not your survivor: pick a backup, press one button, and play on.
@@ -39,4 +40,4 @@ description=This is an unofficial, open source mod: [url=https://github.com/niko
 description=
 description=Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
 tags=Build 42;QoL;Misc;Interface
-visibility=private
+visibility=public

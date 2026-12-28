@@ -1,3 +1,8 @@
+[ ALERT_CONFIG ]
+link1 = Workshop = https://steamcommunity.com/sharedfiles/filedetails/?id=3865082558,
+link2 = GitHub = https://steamcommunity.com/linkfilter/?u=https://github.com/nikosdaridis/better-saves-project-zomboid,
+[ ------ ]
+
 [ 1.0.0 ]
 The first version. It backs up your save while you play, and goes back to any backup from inside the game.
 [ ------ ]

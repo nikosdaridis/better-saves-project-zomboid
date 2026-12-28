@@ -33,8 +33,8 @@ local TEXT = {
     BROUGHT_BACK = "Better Saves brought %s back.",
     KEEPS_ONE = "Better Saves keeps 1 backup of your saves.",
     KEEPS_MANY = "Better Saves keeps %s backups of your saves.",
-    ASK = "A rating on Steam helps other players find it.",
-    RATE = "Rate on Steam",
+    ASK = "A like on Steam helps other players find it.",
+    RATE = "Like on Steam",
     RATE_HOVER = "Opens the mod's page on Steam.",
     LATER = "Later",
     LATER_HOVER = "Asks again after a go-back, in two weeks or later.",
@@ -169,6 +169,8 @@ local function completeGoBack()
     rating.characterName = findRescuedCharacter()
     if rating.laterCount > 0 then
         rating.isDue = rating.isDue or rating.goBackUnixMs - rating.answerUnixMs >= RULE.PAUSE_AFTER_LATER_MS
+    elseif rating.characterName ~= "" then
+        rating.isDue = true
     elseif rating.firstGoBackDay == "" then
         rating.firstGoBackDay = rating.goBackDay
     elseif rating.firstGoBackDay ~= rating.goBackDay then

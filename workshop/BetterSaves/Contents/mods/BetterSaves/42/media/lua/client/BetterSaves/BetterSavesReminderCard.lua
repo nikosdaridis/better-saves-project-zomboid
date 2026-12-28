@@ -30,7 +30,7 @@ local onSinceMs = 0
 
 function BetterSavesReminderCard:createChildren()
     if self.content.isOff then
-        self.hideButton = BetterSavesWindow.addButton(self, 0, self.buttonY, TEXT.HIDE, BetterSavesReminderCard.onHide)
+        self.hideButton = BetterSavesWindow.addButton(self, 0, self.buttonBesideTitleY, TEXT.HIDE, BetterSavesReminderCard.onHide)
         self.hideButton:setX(self.width - BetterSavesCard.PADDING - self.hideButton.width)
     end
 end
@@ -40,7 +40,7 @@ function BetterSavesReminderCard:onHide()
 end
 
 function BetterSavesReminderCard:new(content)
-    return BetterSavesCard.new(self, content, content.lines, content.picture, content.isOff and { TEXT.HIDE } or {})
+    return BetterSavesCard.new(self, content, content.lines, content.picture, {}, content.isOff and TEXT.HIDE or nil)
 end
 
 local function describeOff()

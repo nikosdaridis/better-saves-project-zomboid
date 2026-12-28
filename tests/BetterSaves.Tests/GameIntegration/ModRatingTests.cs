@@ -27,8 +27,8 @@ public sealed class ModRatingTests : IDisposable
     private const string LATER_BUTTON = "laterButton";
     private const string NEVER_BUTTON = "neverButton";
 
-    private const string QUESTION_END = "\nA rating on Steam helps other players find it.\nRate on Steam | Later | No, thanks";
-    private const string LAST_QUESTION_END = "\nA rating on Steam helps other players find it.\nRate on Steam | No, thanks";
+    private const string QUESTION_END = "\nA like on Steam helps other players find it.\nLike on Steam | Later | No, thanks";
+    private const string LAST_QUESTION_END = "\nA like on Steam helps other players find it.\nLike on Steam | No, thanks";
     private const string RESCUE_CARD = $"Better Saves brought {CHARACTER_NAME} back.{QUESTION_END}";
 
     private const string LOCAL_TIME_FORMAT = "yyyy-MM-dd HH:mm";
@@ -131,6 +131,23 @@ public sealed class ModRatingTests : IDisposable
 
         OpenPauseMenu();
         Assert.Equal("Better Saves keeps 5 backups of your saves." + QUESTION_END, ReadCard());
+    }
+
+    [Theory]
+    [InlineData(ModScriptHost.CHARACTER_FORENAME, RESCUE_CARD)]
+    [InlineData(OTHER_FORENAME, null)]
+    public void TheFirstRescueIsEnoughOnceTheCharacterThatDiedHasPlayedForTenMinutes(string playedForename, string? expectedCard)
+    {
+        GoBack(isAfterDeath: true);
+        _mod.CharacterForename = playedForename;
+        Play(MINUTES_THAT_COUNT - ONE_MINUTE);
+        OpenPauseMenu();
+        Assert.Null(ReadCard());
+
+        ClosePauseMenu();
+        Play(ONE_MINUTE);
+        OpenPauseMenu();
+        Assert.Equal(expectedCard, ReadCard());
     }
 
     [Theory]
@@ -371,7 +388,7 @@ public sealed class ModRatingTests : IDisposable
         Assert.Null(ReadCard());
 
         _now = laterTime + PAUSE_AFTER_LATER - ONE_MINUTE;
-        GoBack();
+        GoBack(isAfterDeath: true);
         Play(MINUTES_THAT_COUNT);
         StartGameAgain();
         Assert.Null(ReadCard());
@@ -860,7 +877,7 @@ public sealed class ModRatingTests : IDisposable
     private void AssertNeverAsksAgain()
     {
         _now += PAUSE_AFTER_LATER;
-        GoBack();
+        GoBack(isAfterDeath: true);
         Play(MINUTES_THAT_COUNT);
         OpenPauseMenu();
         Assert.Null(ReadCard());

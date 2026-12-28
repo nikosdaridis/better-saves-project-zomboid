@@ -576,6 +576,8 @@ public sealed class ModReminderTests : IDisposable
         Box card = ReadBox(_mod, CARD);
         Box menuButton = ReadBox(_mod, MENU_BUTTON);
         List<Box> contents = [.. ReadDrawnTexts(_mod).Where(static text => text.OwnerType == CARD_TYPE).Select(static text => text.Box)];
+        double roomAboveTheTitle = contents[0].Y - card.Y;
+        double roomBelowTheLastLine = card.Bottom - contents[^1].Bottom;
         contents.Add(FindVisibleBox(spiffo, Assert.Single(ReadDrawnBoxes(_mod, PICTURE_DRAWING))));
         if (_mod.Evaluate($"return {CARD}.hideButton ~= nil").Boolean)
         {
@@ -584,6 +586,7 @@ public sealed class ModReminderTests : IDisposable
 
         Assert.Equal(menuButton.Right, card.Right);
         Assert.Equal(menuButton.Y - BORDER_SPACING, card.Bottom);
+        Assert.Equal(roomAboveTheTitle, roomBelowTheLastLine);
         Assert.True(new Box(0, 0, _mod.ScreenWidth, _mod.ScreenHeight).Contains(card), $"The card {card} is not all on the screen.");
         Assert.True(card.IsOnWholeDots, $"The card stands between dots, at {card}.");
         Assert.All(contents, content => Assert.True(card.Contains(content), $"{content} is outside the card {card}."));

@@ -296,7 +296,7 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.Equal([WORKSHOP_PAGE], ReadPages("overlayPages"));
         Assert.Single(ReadOpenedPages());
-        Assert.Equal("Rate the mod, ask for help, see what is new.", _mod.Evaluate($"return {WINDOW}.{WORKSHOP_BUTTON}.tooltip").String);
+        Assert.Equal("Like the mod, ask for help, see what is new.", _mod.Evaluate($"return {WINDOW}.{WORKSHOP_BUTTON}.tooltip").String);
     }
 
     [Fact]

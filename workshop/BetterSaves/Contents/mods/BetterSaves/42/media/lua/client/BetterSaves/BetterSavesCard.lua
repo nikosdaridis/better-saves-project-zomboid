@@ -60,10 +60,13 @@ function BetterSavesCard:drawContent()
 end
 
 -- The content has a title and may have a titleColor, and a picture names the size of its file and the part of it that shows,
--- since the game may not have read the file yet when the card is laid out.
-function BetterSavesCard:new(content, lines, picture, buttonTitles)
+-- since the game may not have read the file yet when the card is laid out. The button beside the title may be nil.
+function BetterSavesCard:new(content, lines, picture, buttonTitles, buttonBesideTitle)
     local contentHeight = FONT_HEIGHT_MEDIUM + FONT_HEIGHT_SMALL * #lines
     local textWidth = measureText(content.title, UIFont.Medium)
+    if buttonBesideTitle then
+        textWidth = textWidth + BORDER_SPACING + BetterSavesWindow.measureButtonRow({ buttonBesideTitle })
+    end
     for _, line in ipairs(lines) do
         textWidth = math.max(textWidth, measureText(line))
     end
@@ -84,6 +87,7 @@ function BetterSavesCard:new(content, lines, picture, buttonTitles)
     card.lines = lines
     card.textX = textX
     card.buttonY = card.height - PADDING - BUTTON_HEIGHT
+    card.buttonBesideTitleY = PADDING + math.floor((FONT_HEIGHT_MEDIUM - BUTTON_HEIGHT) / 2)
     card.picture = loadPicture(picture.PATH)
     card.pictureX = PADDING - round(picture.VISIBLE_LEFT * pictureScale)
     card.pictureY = PADDING - round(picture.VISIBLE_TOP * pictureScale)

@@ -76,6 +76,7 @@ public sealed class ModCommandTests : IDisposable
         Assert.Equal("scheduled", backups[0].Why);
         Assert.Equal("full", backups[0].Completeness);
         Assert.Equal("Jane Doe", backups[0].CharacterName);
+        Assert.Null(backups[0].Facts);
         Assert.Equal("1993-07-21 09:40", backups[0].GameDateText);
         Assert.Equal("alive", backups[0].PlayerState);
         Assert.Equal("dead", backups[1].PlayerState);
@@ -89,6 +90,32 @@ public sealed class ModCommandTests : IDisposable
         AdvanceAndTick();
 
         Assert.Equal(3, _mod.GetBackups(_saveKey).Count);
+    }
+
+    [Theory]
+    [InlineData("Jane Doe (219 h, 214 kills, healthy)", "Jane Doe", 219, 214, "healthy")]
+    [InlineData("Jane Doe (0 h, 0 kills, a little hurt)", "Jane Doe", 0, 0, "a little hurt")]
+    [InlineData("Jane (JD) Doe  (219 h, 214 kills, dead)", "Jane (JD) Doe", 219, 214, "dead")]
+    [InlineData("Jane (9 h, 9 kills, healthy) (219 h, 214 kills, injured)", "Jane (9 h, 9 kills, healthy)", 219, 214, "injured")]
+    [InlineData("(219 h, 214 kills, healthy)", "", 219, 214, "healthy")]
+    public void TheNumbersBehindTheNameOfABackupAreTakenOffTheName(string characterText, string expectedName, int expectedHours, int expectedKills, string expectedCondition)
+    {
+        ModBackupRow backup = ReadBackupOf(characterText);
+
+        Assert.Equal(expectedName, backup.CharacterName);
+        Assert.Equal(new ModCharacterFacts(expectedHours, expectedKills, expectedCondition), backup.Facts);
+    }
+
+    [Theory]
+    [InlineData("Jane (JD) Doe")]
+    [InlineData("Jane Doe (219 h)")]
+    [InlineData("")]
+    public void ANameWithoutTheNumbersStaysAsItIs(string characterText)
+    {
+        ModBackupRow backup = ReadBackupOf(characterText);
+
+        Assert.Equal(characterText, backup.CharacterName);
+        Assert.Null(backup.Facts);
     }
 
     [Fact]
@@ -814,6 +841,15 @@ public sealed class ModCommandTests : IDisposable
     /// <summary>
     /// Describes a backup that was made the given number of minutes before the test began.
     /// </summary>
+    private ModBackupRow ReadBackupOf(string characterText)
+    {
+        _mod.StartGame();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, characterText));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        return Assert.Single(_mod.GetBackups(_saveKey));
+    }
+
     private static BackupListing Listing(SaveIdentity identity, int minutesAgo, PlayerState? playerState = null, string? characterName = null, string? gameDateText = null)
     {
         DateTimeOffset createdUtc = DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-minutesAgo);

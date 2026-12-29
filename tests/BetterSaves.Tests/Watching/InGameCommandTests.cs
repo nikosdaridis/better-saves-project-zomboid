@@ -58,6 +58,7 @@ public sealed class InGameCommandTests
         Assert.Equal(backup.SizeBytes, row.SizeBytes);
         Assert.Equal("alive", row.PlayerState);
         Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}", row.CharacterName);
+        Assert.Equal(new ModCharacterFacts(HoursSurvived: 12, ModScriptHost.ZOMBIE_KILLS, "healthy"), row.Facts);
         Assert.Equal(ModScriptHost.GAME_DATE_TEXT, row.GameDateText);
         Assert.Equal("just now", game.Mod.DescribeAge(row.UnixMilliseconds));
         Waiting.Until(() => game.Mod.GetHealth() == PROTECTED_HEALTH, $"The mod never saw the watcher as alive and current. It says: {game.Mod.GetHealth()}.");

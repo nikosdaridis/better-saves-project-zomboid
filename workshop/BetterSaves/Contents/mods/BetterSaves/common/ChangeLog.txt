@@ -7,14 +7,16 @@ link2 = GitHub = https://steamcommunity.com/linkfilter/?u=https://github.com/nik
 The first version. It backs up your save while you play, and goes back to any backup from inside the game.
 [ ------ ]
 [ 1.0.1 ]
-Two new switches in the options: start with Windows, and update automatically.
-Start and Stop are in the Windows Start menu.
-The game tells you when Better Saves is off.
+Two new switches in the options: start the helper with Windows, and update it automatically.
+You can start and stop the helper from the Windows Start menu.
+A reminder in the game tells you when the helper is off.
 [ ------ ]
 [ 1.0.2 ]
-Better Saves has its logo in the game's mod list.
-The card that says Better Saves is off is smaller.
+The mod shows its logo in the game's mod list.
+The reminder that the helper is off takes less room on the screen.
 [ ------ ]
 [ 1.0.3 ]
-Report a problem opens its thread on Steam directly.
+Each backup shows the days, kills and health of your survivor.
+The backups window shows how many backups you have and how much space they take.
+The Report a problem button opens the thread for reports on Steam directly.
 [ ------ ]

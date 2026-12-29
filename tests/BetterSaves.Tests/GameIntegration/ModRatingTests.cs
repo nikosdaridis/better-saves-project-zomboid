@@ -13,6 +13,7 @@ public sealed class ModRatingTests : IDisposable
     private const string OTHER_SAVE_NAME = "AnotherSave";
     private const string OTHER_FORENAME = "Carla";
     private const string CHARACTER_NAME = $"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}";
+    private const string FACTS_AT_DEATH = " (12 h, 214 kills, dead)";
     // The helper version that BetterSavesClient.lua asks for.
     private const string REQUIRED_WATCHER_VERSION = "0.1.0";
     private const string TOO_OLD_WATCHER_VERSION = "0.0.9";
@@ -63,6 +64,7 @@ public sealed class ModRatingTests : IDisposable
     private UserInterfaceScreen? _screen;
     private ModScriptHost _mod;
     private string _forename = ModScriptHost.CHARACTER_FORENAME;
+    private string _factsAtDeath = FACTS_AT_DEATH;
     private string _surname = ModScriptHost.CHARACTER_SURNAME;
     private DateTimeOffset _now = new(2026, 12, 1, 12, 0, 0, LOCAL_TIME_OFFSET);
     private long _noticeId;
@@ -256,12 +258,15 @@ public sealed class ModRatingTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ModScriptHost.CHARACTER_FORENAME, ModScriptHost.CHARACTER_SURNAME, CHARACTER_NAME)]
-    [InlineData(" " + ModScriptHost.CHARACTER_FORENAME, "", ModScriptHost.CHARACTER_FORENAME)]
-    public void AfterADeathTheCardNamesTheCharacterThatIsPlayedAgain(string forename, string surname, string expectedName)
+    [InlineData(ModScriptHost.CHARACTER_FORENAME, ModScriptHost.CHARACTER_SURNAME, FACTS_AT_DEATH, CHARACTER_NAME)]
+    [InlineData(" " + ModScriptHost.CHARACTER_FORENAME, "", FACTS_AT_DEATH, ModScriptHost.CHARACTER_FORENAME)]
+    // As the mod wrote it before version 1.0.3.
+    [InlineData(ModScriptHost.CHARACTER_FORENAME, ModScriptHost.CHARACTER_SURNAME, "", CHARACTER_NAME)]
+    public void AfterADeathTheCardNamesTheCharacterThatIsPlayedAgain(string forename, string surname, string facts, string expectedName)
     {
         _forename = forename;
         _surname = surname;
+        _factsAtDeath = facts;
         CompleteFirstGoBack();
         GoBack(isAfterDeath: true);
         Play(MINUTES_THAT_COUNT);
@@ -848,7 +853,7 @@ public sealed class ModRatingTests : IDisposable
         AnswerCommand(ModCommandState.Done);
         if (hasSafetyBackup)
         {
-            AddBackup(identityOfSave, BackupKind.PreRestore, isAfterDeath ? PlayerState.Dead : PlayerState.Alive, $"{_forename} {_surname}".Trim());
+            AddBackup(identityOfSave, BackupKind.PreRestore, isAfterDeath ? PlayerState.Dead : PlayerState.Alive, $"{_forename} {_surname}{_factsAtDeath}".Trim());
         }
         LoadSave(identityOfSave);
     }

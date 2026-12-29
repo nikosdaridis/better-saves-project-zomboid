@@ -89,7 +89,7 @@ public sealed class WatcherServiceTests
         Assert.Equal(CONTENT_AFTER_SAVE, ReadArchivedText(backup.FilePath, FARMING_FILE_NAME));
         Assert.NotNull(manifest);
         Assert.Equal(SaveCompleteness.Live, manifest.Completeness);
-        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}", manifest.Game?.CharacterName);
+        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME} (12 h, 214 kills, healthy)", manifest.Game?.CharacterName);
         Assert.Equal(ModScriptHost.GAME_VERSION, manifest.Game?.GameVersion);
         Assert.Null(manifest.Game?.FullSaveDurationMilliseconds);
         Assert.Contains($"{game.Mod.LiveSaveFrameCount} parts, one per frame", watcher.Log, StringComparison.Ordinal);

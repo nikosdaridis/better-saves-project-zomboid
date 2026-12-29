@@ -40,5 +40,7 @@ description=
 description=This is an unofficial, open source mod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves on GitHub[/url]
 description=
 description=Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+description=
+description=[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]
 tags=Build 42;QoL;Misc;Interface
 visibility=public

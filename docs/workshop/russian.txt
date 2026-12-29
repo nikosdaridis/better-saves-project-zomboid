@@ -39,3 +39,5 @@ Better Saves каждую минуту делает бэкап вашего со
 Это неофициальный мод с открытым кодом: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves на GitHub[/url]
 
 Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

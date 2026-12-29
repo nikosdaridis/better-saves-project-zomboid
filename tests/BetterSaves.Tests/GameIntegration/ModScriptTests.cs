@@ -96,10 +96,53 @@ public sealed class ModScriptTests : IDisposable
         Assert.Equal(SaveReply.None, report.LastRequestReply);
         Assert.Equal(ModScriptHost.GAME_VERSION, report.Game.GameVersion);
         Assert.Equal(ModScriptHost.GAME_DATE_TEXT, report.Game.GameDateText);
-        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}", report.Game.CharacterName);
+        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME} (12 h, 214 kills, healthy)", report.Game.CharacterName);
         Assert.Equal(ModScriptHost.HOURS_SURVIVED, report.Game.HoursSurvived);
         Assert.Null(report.Game.FullSaveDurationMilliseconds);
         Assert.Null(report.LastLiveSave);
+    }
+
+    [Theory]
+    [InlineData(100, false, false, "healthy")]
+    // The game shows nothing in the corner for so small a loss.
+    [InlineData(80, false, false, "healthy")]
+    [InlineData(97, true, false, "a little hurt")]
+    [InlineData(79.9, false, false, "a little hurt")]
+    [InlineData(60, false, false, "a little hurt")]
+    [InlineData(59.9, true, false, "injured")]
+    [InlineData(39.9, true, false, "severe injuries")]
+    [InlineData(24.9, true, false, "critical injuries")]
+    [InlineData(0, true, true, "dead")]
+    public void TheReportSaysHowTheCharacterIsInTheWordsOfTheGame(double health, bool hasInjury, bool isDead, string expectedCondition)
+    {
+        _mod.HoursSurvived = 219.9;
+        _mod.ZombieKills = 5312;
+        _mod.Health = health;
+        _mod.HasInjury = hasInjury;
+        _mod.IsPlayerDead = isDead;
+        _mod.StartGame();
+
+        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME} (219 h, 5312 kills, {expectedCondition})", ReadReport().Game.CharacterName);
+    }
+
+    [Theory]
+    [InlineData("getHoursSurvived")]
+    [InlineData("getZombieKills")]
+    [InlineData("getBodyDamage")]
+    public void AGameWithoutOneOfTheNumbersStillReportsTheName(string missingFunctionName)
+    {
+        _mod.Evaluate(
+            $$"""
+            local getPlayerOfTheGame = getPlayer
+            getPlayer = function()
+                local player = getPlayerOfTheGame()
+                player.{{missingFunctionName}} = nil
+                return player
+            end
+            """);
+        _mod.StartGame();
+
+        Assert.Equal($"{ModScriptHost.CHARACTER_FORENAME} {ModScriptHost.CHARACTER_SURNAME}", ReadReport().Game.CharacterName);
     }
 
     [Fact]

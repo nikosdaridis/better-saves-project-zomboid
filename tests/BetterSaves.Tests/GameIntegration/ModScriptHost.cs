@@ -27,6 +27,8 @@ internal sealed class ModScriptHost
     public const string CHARACTER_FORENAME = "Bob";
     public const string CHARACTER_SURNAME = "Smith";
     public const double HOURS_SURVIVED = 12.5;
+    public const int ZOMBIE_KILLS = 214;
+    public const double FULL_HEALTH = 100;
     public const string GAME_DATE_TEXT = "1993-07-12 14:05";
 
     public const int SCREEN_WIDTH = 1920;
@@ -231,6 +233,14 @@ internal sealed class ModScriptHost
 
     public string CharacterSurname { get; set; } = CHARACTER_SURNAME;
 
+    public double HoursSurvived { get; set; } = HOURS_SURVIVED;
+
+    public int ZombieKills { get; set; } = ZOMBIE_KILLS;
+
+    public double Health { get; set; } = FULL_HEALTH;
+
+    public bool HasInjury { get; set; }
+
     public bool IsPlayerDead { get; set; }
 
     public bool IsPlayerAsleep { get; set; }
@@ -340,7 +350,10 @@ internal sealed class ModScriptHost
                 (long)row.Get("sizeBytes").Number,
                 row.Get("gameDateText").String,
                 row.Get("characterName").String,
-                row.Get("playerState").String));
+                row.Get("playerState").String,
+                row.Get("facts") is { Type: DataType.Table } facts
+                    ? new ModCharacterFacts((int)facts.Table.Get("hoursSurvived").Number, (int)facts.Table.Get("kills").Number, facts.Table.Get("condition").String)
+                    : null));
         }
 
         return backups;
@@ -1030,6 +1043,10 @@ internal sealed class ModScriptHost
         descriptor.Set("getForename", DynValue.NewCallback((_, _) => DynValue.NewString(CharacterForename)));
         descriptor.Set("getSurname", DynValue.NewCallback((_, _) => DynValue.NewString(CharacterSurname)));
 
+        Table bodyDamage = new(_script);
+        bodyDamage.Set("getHealth", DynValue.NewCallback((_, _) => DynValue.NewNumber(Health)));
+        bodyDamage.Set("HasInjury", DynValue.NewCallback((_, _) => DynValue.NewBoolean(HasInjury)));
+
         Table chunk = new(_script);
         chunk.Set("flagForHotSave", DynValue.NewCallback((_, _) => SaveLiveSavePart(LIVE_SAVE_BACKGROUND_PART)));
         Table square = new(_script);
@@ -1040,7 +1057,9 @@ internal sealed class ModScriptHost
         player.Set("isDead", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsPlayerDead)));
         player.Set("isAsleep", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsPlayerAsleep)));
         player.Set("getDescriptor", DynValue.NewCallback((_, _) => DynValue.NewTable(descriptor)));
-        player.Set("getHoursSurvived", DynValue.NewCallback((_, _) => DynValue.NewNumber(HOURS_SURVIVED)));
+        player.Set("getHoursSurvived", DynValue.NewCallback((_, _) => DynValue.NewNumber(HoursSurvived)));
+        player.Set("getZombieKills", DynValue.NewCallback((_, _) => DynValue.NewNumber(ZombieKills)));
+        player.Set("getBodyDamage", DynValue.NewCallback((_, _) => DynValue.NewTable(bodyDamage)));
         player.Set("getCurrentSquare", DynValue.NewCallback((_, _) => DynValue.NewTable(square)));
         return DynValue.NewTable(player);
     }
@@ -1180,7 +1199,10 @@ internal sealed record ModBackupRow(
     long SizeBytes,
     string GameDateText,
     string CharacterName,
-    string PlayerState);
+    string PlayerState,
+    ModCharacterFacts? Facts);
+
+internal sealed record ModCharacterFacts(int HoursSurvived, int Kills, string Condition);
 
 internal sealed record ModActivity(string Kind, string Stage, string Text, bool IsWarning, int? ProgressPercent = null);
 

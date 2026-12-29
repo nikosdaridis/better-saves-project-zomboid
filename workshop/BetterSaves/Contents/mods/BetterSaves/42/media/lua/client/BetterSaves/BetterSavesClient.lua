@@ -126,6 +126,23 @@ local INDICATOR = {
 local PLAYER_STATE_ALIVE = "alive"
 local PLAYER_STATE_DEAD = "dead"
 local PLAYER_STATE_UNKNOWN = ""
+
+-- The words and limits are those of the game's own injury moodle.
+local CONDITION = {
+    FULL_HEALTH = 100,
+    HEALTHY = "healthy",
+    LITTLE_HURT = "a little hurt",
+    LITTLE_HURT_OVER = 20,
+    WORSE = {
+        { lostHealthOver = 75, word = "critical injuries" },
+        { lostHealthOver = 60, word = "severe injuries" },
+        { lostHealthOver = 40, word = "injured" },
+    },
+}
+
+-- The facts travel behind the character's name, since the list of helper 1.0.1 has no place for them.
+local FACTS = { FORMAT = " (%s h, %s kills, %s)", PATTERN = "%s*%((%d+) h, (%d+) kills, ([%a ]+)%)$" }
+
 local NOTICE_KIND_WARNING = "warn"
 local NOTICE_KIND_BACKUP = "backup"
 local FALSE_VALUE = "0"
@@ -391,6 +408,37 @@ local function readCharacterName(player)
     return descriptor:getForename() .. " " .. descriptor:getSurname()
 end
 
+local function readCondition(player)
+    if readPlayerState(player) == PLAYER_STATE_DEAD then
+        return PLAYER_STATE_DEAD
+    end
+    local bodyDamage = player:getBodyDamage()
+    local lostHealth = CONDITION.FULL_HEALTH - bodyDamage:getHealth()
+    for _, injury in ipairs(CONDITION.WORSE) do
+        if lostHealth > injury.lostHealthOver then
+            return injury.word
+        end
+    end
+    local isHurt = lostHealth > CONDITION.LITTLE_HURT_OVER or bodyDamage:HasInjury()
+    return isHurt and CONDITION.LITTLE_HURT or CONDITION.HEALTHY
+end
+
+local function describeFacts(player)
+    return tryGet(function()
+        local hoursText = toWholeNumberText(math.floor(player:getHoursSurvived()))
+        return string.format(FACTS.FORMAT, hoursText, toWholeNumberText(player:getZombieKills()), readCondition(player))
+    end, "")
+end
+
+-- Returns the name alone, and nil for the facts of a backup from before version 1.0.3.
+local function splitFacts(characterText)
+    local factsIndex, _, hoursText, killsText, condition = string.find(characterText, FACTS.PATTERN)
+    if not factsIndex then
+        return characterText, nil
+    end
+    return string.sub(characterText, 1, factsIndex - 1), { hoursSurvived = tonumber(hoursText), kills = tonumber(killsText), condition = condition }
+end
+
 local function toTwoDigits(value)
     local digits = toWholeNumberText(value)
     return #digits < 2 and "0" .. digits or digits
@@ -582,7 +630,7 @@ local function writeReport()
         "playerState=" .. readPlayerState(player),
         "gameVersion=" .. toSingleLine(tryGet(function() return getCore():getVersion() end, "")),
         "gameDateText=" .. tryGet(readGameDateText, ""),
-        "characterName=" .. toSingleLine(player and tryGet(function() return readCharacterName(player) end, "") or ""),
+        "characterName=" .. toSingleLine(player and tryGet(function() return readCharacterName(player) .. describeFacts(player) end, "") or ""),
         "hoursSurvived=" .. (player and tryGet(function() return string.format("%.1f", player:getHoursSurvived()) end, "") or ""),
         "lastRequestId=" .. toWholeNumberText(state.lastRequestId),
         "lastRequestResult=" .. state.lastRequestResult,
@@ -1151,6 +1199,7 @@ local function readBackupList()
             if not string.find(picture, PICTURES.FILE_NAME_PATTERN) then
                 picture = ""
             end
+            local characterName, facts = splitFacts(valueMap[prefix .. "characterName"] or "")
             save.backups[#save.backups + 1] = {
                 picture = picture,
                 pictureUnixMs = picture ~= "" and readNumber(valueMap, prefix .. "pictureUnixMs") or 0,
@@ -1162,7 +1211,8 @@ local function readBackupList()
                 completeness = valueMap[prefix .. "completeness"] or "",
                 sizeBytes = readNumber(valueMap, prefix .. "sizeBytes") or 0,
                 gameDateText = valueMap[prefix .. "gameDateText"] or "",
-                characterName = valueMap[prefix .. "characterName"] or "",
+                characterName = characterName,
+                facts = facts,
                 playerState = valueMap[prefix .. "playerState"] or "",
             }
         end

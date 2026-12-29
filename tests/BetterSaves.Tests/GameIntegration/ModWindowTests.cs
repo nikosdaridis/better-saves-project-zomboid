@@ -57,6 +57,13 @@ public sealed class ModWindowTests : IDisposable
     private const int MENU_BUTTON_TITLE_PADDING = 20;
     private const string OTHER_SAVE_NAME = "AnotherSave";
     private const string CHARACTER_NAME = "Jane Doe";
+    private const long BYTES_PER_MEGABYTE = 1_048_576;
+    private const int LISTINGS_ON_A_SCREEN = 4;
+
+    // The FACTS_TEMPLATE and the TOTAL_TEMPLATE of BetterSavesWindow.lua, with the facts as BetterSavesClient.lua writes them.
+    private const string WIDEST_FACTS = "(23999 h, 9999 kills, critical injuries)";
+    private const string WIDEST_FACTS_LINE = "999 days, 9999 kills, critical injuries";
+    private const string WIDEST_TOTAL_LINE = "250 backups, 999 MB";
     private const string BACK_UP_BUTTON = "backUpButton";
     private const string RESTORE_BUTTON = "restoreButton";
     private const string FOLDER_BUTTON = "folderButton";
@@ -538,6 +545,103 @@ public sealed class ModWindowTests : IDisposable
         Assert.Equal("Picture 3 d older", ReadPictureOlderLine(5));
     }
 
+    [Theory]
+    [InlineData("(219 h, 214 kills, healthy)", PlayerState.Alive, "9 days, 214 kills, healthy")]
+    [InlineData("(47 h, 1 kills, a little hurt)", PlayerState.Alive, "1 day, 1 kill, a little hurt")]
+    [InlineData("(23 h, 5312 kills, critical injuries)", PlayerState.Alive, "23 hours, 5312 kills, critical injuries")]
+    [InlineData("(1 h, 0 kills, healthy)", PlayerState.Alive, "1 hour, 0 kills, healthy")]
+    [InlineData("(0 h, 0 kills, healthy)", PlayerState.Alive, "0 hours, 0 kills, healthy")]
+    [InlineData("(219 h, 215 kills, dead)", PlayerState.Dead, "9 days, 215 kills")]
+    public void UnderTheNameStandTheDaysTheKillsAndTheHealthOfThePickedBackup(string facts, PlayerState playerState, string expectedLine)
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3, playerState, $"{CHARACTER_NAME} {facts}"),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        string expectedName = playerState == PlayerState.Dead ? $"{CHARACTER_NAME}, dead" : CHARACTER_NAME;
+        ElementText name = Assert.Single(ReadDrawnTexts(_mod), text => text.Text == expectedName);
+        ElementText line = Assert.Single(ReadDrawnTexts(_mod), text => text.Text == expectedLine);
+        Assert.Equal(name.Box.X, line.Box.X);
+        Assert.Equal(name.Box.Bottom, line.Box.Y);
+        Assert.True(line.Box.Bottom < ReadBox(_mod, $"{WINDOW}.{RESTORE_BUTTON}").Y);
+
+        // A backup from before version 1.0.3 has only the name.
+        PickWindowRow(2);
+        DrawFrame();
+
+        Assert.Equal(name.Box.Y, Assert.Single(ReadDrawnTexts(_mod), static text => text.Text == CHARACTER_NAME).Box.Y);
+        Assert.DoesNotContain(ReadDrawnTexts(_mod), static text => text.Text.Contains("kill", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(new[] { 2.34 }, "1 backup, 2.3 MB")]
+    [InlineData(new[] { 38.6, 40.0 }, "2 backups, 79 MB")]
+    [InlineData(new[] { 499.0, 500.0 }, "2 backups, 999 MB")]
+    [InlineData(new[] { 500.0, 510.0 }, "2 backups, 1.0 GB")]
+    [InlineData(new[] { 10_240.0, 20_480.0 }, "2 backups, 30 GB")]
+    public void BesideBackUpNowStandsHowManyBackupsTheSaveHasAndHowMuchSpaceTheyTake(double[] sizesInMegabytes, string expectedLine)
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            [Listing(_otherIdentity, minutesAgo: 1), .. sizesInMegabytes.Select((size, index) => OfSize(Listing(_workspace.Identity, minutesAgo: 3 + index), size))]);
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Box total = Assert.Single(ReadDrawnTexts(_mod), text => text.Text == expectedLine).Box;
+        Box backUpNow = ReadBox(_mod, $"{WINDOW}.{BACK_UP_BUTTON}");
+        double margin = backUpNow.X - ReadBox(_mod, WINDOW).X;
+        Assert.Equal(backUpNow.Right + margin, total.X);
+        Assert.Equal(backUpNow.Y + backUpNow.Bottom, total.Y + total.Bottom);
+        Assert.True(total.Right + margin <= ReadBox(_mod, $"{WINDOW}.{REPORT_BUTTON}").X);
+    }
+
+    [Fact]
+    public void InTheMainMenuTheTotalIsAboutThePickedSaveAndStandsWhereBackUpNowWouldBe()
+    {
+        OpenWindowInMainMenu(
+            OfSize(Listing(_workspace.Identity, minutesAgo: 3), megabytes: 20),
+            OfSize(Listing(_workspace.Identity, minutesAgo: 6), megabytes: 30),
+            OfSize(Listing(_otherIdentity, minutesAgo: 1), megabytes: 7) with { Absence = DeletedIn(TimeSpan.FromDays(30)) });
+        Box total = Assert.Single(ReadDrawnTexts(_mod), static text => text.Text == "2 backups, 50 MB").Box;
+        Box report = ReadBox(_mod, $"{WINDOW}.{REPORT_BUTTON}");
+
+        Assert.False(IsWindowControlVisible(BACK_UP_BUTTON));
+        Assert.Equal(ReadBox(_mod, $"{WINDOW}.{LIST}").X, total.X);
+        Assert.Equal(report.Y + report.Bottom, total.Y + total.Bottom);
+
+        // The line about a deleted game moves everything below it down.
+        PickSave(2);
+        DrawFrame();
+        Box totalOfDeletedGame = Assert.Single(ReadDrawnTexts(_mod), static text => text.Text == "1 backup, 7.0 MB").Box;
+        Box reportOfDeletedGame = ReadBox(_mod, $"{WINDOW}.{REPORT_BUTTON}");
+
+        Assert.True(totalOfDeletedGame.Y > total.Y);
+        Assert.Equal(reportOfDeletedGame.Y + reportOfDeletedGame.Bottom, totalOfDeletedGame.Y + totalOfDeletedGame.Bottom);
+    }
+
+    [Fact]
+    public void ASaveWithoutBackupsHasNoTotal()
+    {
+        _mod.StartGame();
+        Announce();
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        string frame = DrawFrame();
+
+        Assert.Contains("No backups of this save yet", frame, StringComparison.Ordinal);
+        Assert.DoesNotContain(" MB", frame, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void APictureNameThatTheHelperDidNotGiveIsNeverLoaded()
     {
@@ -585,7 +689,7 @@ public sealed class ModWindowTests : IDisposable
         Box restore = ReadBox(_mod, WINDOW + ".restoreButton");
         Box close = ReadBox(_mod, WINDOW + ".closeButton");
         double margin = list.X - window.X;
-        double pictureSide = _mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number;
+        double detailsWidth = _mod.Evaluate($"return {WINDOW}.layout.detailsWidth").Number;
         List<ElementText> texts = ReadDrawnTexts(_mod);
         ElementText character = Assert.Single(texts, static text => text.Text == CHARACTER_NAME);
 
@@ -593,9 +697,10 @@ public sealed class ModWindowTests : IDisposable
         Assert.Equal(2, texts.Count(text => text.Box.Bottom <= list.Y));
 
         Assert.Equal(character.Box.X, restore.X);
-        Assert.InRange(restore.Y - character.Box.Bottom, 0, margin);
+        // The line with the days, the kills and the health is between them.
+        Assert.InRange(restore.Y - character.Box.Bottom - character.Box.Height, 0, margin);
 
-        Assert.Equal(window.Right - margin, character.Box.X + pictureSide);
+        Assert.Equal(window.Right - margin, character.Box.X + detailsWidth);
         Assert.Equal(window.Bottom - margin, close.Bottom);
     }
 
@@ -693,6 +798,31 @@ public sealed class ModWindowTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
+    public void WithTheGamesOwnFontsTheWidestFactsAndTheWidestTotalAreWhole(string textSize, int screenWidth, int screenHeight)
+    {
+        (List<ElementText> texts, double rightEnd) = DrawWidestTexts(textSize, screenWidth, screenHeight);
+
+        Assert.True(Assert.Single(texts, static text => text.Text == WIDEST_FACTS_LINE).Box.Right <= rightEnd);
+        Assert.Single(texts, static text => text.Text == WIDEST_TOTAL_LINE);
+    }
+
+    [InstalledGameFact]
+    public void OnAScreenThatIsTooNarrowForThemTheTotalIsLeftOutAndTheFactsAreCutOff()
+    {
+        (List<ElementText> texts, double rightEnd) = DrawWidestTexts("4x", screenWidth: 1024, screenHeight: 768);
+
+        Assert.DoesNotContain(texts, static text => text.Text.Contains(" backups, ", StringComparison.Ordinal));
+        ElementText facts = Assert.Single(texts, static text => text.Text.StartsWith("999 days, 9999 kills", StringComparison.Ordinal));
+        Assert.EndsWith("...", facts.Text, StringComparison.Ordinal);
+        Assert.True(facts.Box.Right <= rightEnd);
+    }
+
+    [InstalledGameTheory]
+    [InlineData("1x", 1920, 1080)]
+    [InlineData("2x", 2560, 1440)]
+    [InlineData("3x", 1366, 768)]
+    [InlineData("4x", 3840, 2160)]
+    [InlineData("4x", 1280, 720)]
     public void WithTheGamesOwnFontsNoLineUnderTheTitleIsCutOff(string textSize, int screenWidth, int screenHeight)
     {
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
@@ -751,6 +881,7 @@ public sealed class ModWindowTests : IDisposable
 
         // A line of the largest text is 38 dots tall, twice the 19 of the smallest.
         Assert.Equal(PICTURE_OWN_SIDE * 2, mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number);
+        Assert.Equal(PICTURE_OWN_SIDE * 2, mod.Evaluate($"return {WINDOW}.layout.detailsWidth").Number);
         Assert.Empty(mod.ReportedProblems);
     }
 
@@ -2063,13 +2194,31 @@ public sealed class ModWindowTests : IDisposable
         Assert.True(ReadBox(mod, WINDOW).Contains(line.Box), $"\"{line.Text}\" at {line.Box} is outside the window.");
     }
 
+    /// <summary>
+    /// Returns what the window draws outside its list, and where its right margin begins.
+    /// </summary>
+    private (List<ElementText> Texts, double RightEnd) DrawWidestTexts(string textSize, int screenWidth, int screenHeight)
+    {
+        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
+        BackupListing[] olderListings = [.. Enumerable.Range(10_000, BackupListMessage.MAXIMUM_BACKUPS_PER_SAVE - LISTINGS_ON_A_SCREEN).Select(minutesAgo => Listing(_workspace.Identity, minutesAgo))];
+        ModScriptHost mod = OpenWindowOnScreen(new UserInterfaceScreen(screenWidth, screenHeight, fonts), isInSave: true, olderListings: olderListings);
+        mod.Evaluate($"{WINDOW}.{LIST}.selected = 2");
+        mod.Evaluate("TestUi.drawFrame()");
+        Assert.Empty(mod.ReportedProblems);
+
+        Box window = ReadBox(mod, WINDOW);
+        double margin = ReadBox(mod, $"{WINDOW}.{LIST}").X - window.X;
+        return ([.. ReadDrawnTexts(mod).Where(static text => text.OwnerType != LIST_TYPE)], window.Right - margin);
+    }
+
     private ModScriptHost OpenWindowOnScreen(
         UserInterfaceScreen screen,
         bool isInSave,
         string? workshopId = null,
         string watcherVersion = REQUIRED_WATCHER_VERSION,
         string? releasedHelperVersion = null,
-        SaveAbsence? absence = null)
+        SaveAbsence? absence = null,
+        BackupListing[]? olderListings = null)
     {
         ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
         if (workshopId is not null)
@@ -2082,10 +2231,13 @@ public sealed class ModWindowTests : IDisposable
         }
         WriteBackupList(
             revision: 5,
-            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, LONG_CHARACTER_NAME, "1993-09-28 23:59") with { Absence = absence },
-            Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40"),
-            Listing(_workspace.Identity, minutesAgo: 600, PlayerState.Dead, CHARACTER_NAME),
-            Listing(_workspace.Identity, minutesAgo: 9_000));
+            [
+                OfSize(Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, $"{LONG_CHARACTER_NAME} {WIDEST_FACTS}", "1993-09-28 23:59"), megabytes: 999) with { Absence = absence },
+                Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, $"{CHARACTER_NAME} {WIDEST_FACTS}", "1993-07-21 09:40"),
+                Listing(_workspace.Identity, minutesAgo: 600, PlayerState.Dead, CHARACTER_NAME),
+                Listing(_workspace.Identity, minutesAgo: 9_000),
+                .. olderListings ?? []
+            ]);
 
         if (isInSave)
         {
@@ -2114,6 +2266,9 @@ public sealed class ModWindowTests : IDisposable
         mod.Evaluate("TestUi.drawFrame()");
         return mod;
     }
+
+    private static BackupListing OfSize(BackupListing listing, double megabytes) =>
+        listing with { Backup = listing.Backup with { SizeBytes = (long)(megabytes * BYTES_PER_MEGABYTE) } };
 
     private void WriteBackupList(long revision, params BackupListing[] listings) =>
         Assert.True(_channel.TryWriteBackupList(revision, listings, TimeZoneInfo.Utc));

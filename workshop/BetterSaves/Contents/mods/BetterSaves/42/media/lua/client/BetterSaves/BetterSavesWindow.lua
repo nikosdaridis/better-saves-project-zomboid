@@ -42,6 +42,8 @@ local MENU_GROUP_SPACING = 16
 -- OWN_SIZE is how large the game writes the picture of a save, and OWN_FONT_HEIGHT is its small font at 1x.
 local PICTURE = { OWN_SIZE = 256, OWN_FONT_HEIGHT = 19, MAXIMUM_SCALE = 2, MINIMUM_SIZE = 64, OLDER_FROM_MS = 30000, STRIP_OPACITY = 0.7 }
 
+local SIZE = { BYTES_PER_MEGABYTE = 1048576, MEGABYTES_PER_GIGABYTE = 1024, GIGABYTES_FROM_MEGABYTES = 1000, WHOLE_FROM = 10 }
+
 local PROGRESS = { WIDTH_IN_LINES = 10, INSET = 1, FULL_PERCENT = 100 }
 
 local TIME = {
@@ -57,6 +59,8 @@ local MONTH_NAMES = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 -- Each of these is the widest text of its kind, so no row is ever cut.
 local TIME_TEMPLATE = "2026-12-28 23:59"
 local GAME_DATE_TEMPLATE = "28 %s 1993, 23:59"
+local FACTS_TEMPLATE = "999 days, 9999 kills, critical injuries"
+local TOTAL_TEMPLATE = "250 backups, 999 MB"
 local WIDEST_AGES_MS = { 0, 59 * TIME.MILLISECONDS_PER_MINUTE, 23 * TIME.MILLISECONDS_PER_HOUR, 999 * TIME.MILLISECONDS_PER_DAY }
 
 local COLOR = {
@@ -119,6 +123,13 @@ local TEXT = {
     DAYS = "%s days",
     ONE_HOUR = "1 hour",
     HOURS = "%s hours",
+    ONE_KILL = "1 kill",
+    KILLS = "%s kills",
+    ONE_BACKUP = "1 backup",
+    BACKUPS = "%s backups",
+    MEGABYTES = " MB",
+    GIGABYTES = " GB",
+    LIST_SEPARATOR = ", ",
     SAVES_WITHOUT_MOD = "Better Saves is switched off in %s of your saves.",
     SAVES_SWITCHED_ON = "Better Saves is switched on in %s more of your saves.",
     WINDOWS_ONLY = "Better Saves needs Windows.",
@@ -357,6 +368,10 @@ local function isAbsent(save)
     return save ~= nil and save.absence ~= nil and ABSENCE[save.absence] ~= nil
 end
 
+local function describeCount(count, oneText, manyText)
+    return count == 1 and oneText or string.format(manyText, tostring(count))
+end
+
 -- Rounded up to a whole hour, so it never says that no time is left.
 local function describeTimeLeft(milliseconds)
     local hours = math.ceil(milliseconds / TIME.MILLISECONDS_PER_HOUR)
@@ -365,10 +380,10 @@ local function describeTimeLeft(milliseconds)
 
     local parts = {}
     if days > 0 then
-        parts[#parts + 1] = days == 1 and TEXT.ONE_DAY or string.format(TEXT.DAYS, tostring(days))
+        parts[#parts + 1] = describeCount(days, TEXT.ONE_DAY, TEXT.DAYS)
     end
     if hours > 0 then
-        parts[#parts + 1] = hours == 1 and TEXT.ONE_HOUR or string.format(TEXT.HOURS, tostring(hours))
+        parts[#parts + 1] = describeCount(hours, TEXT.ONE_HOUR, TEXT.HOURS)
     end
     return table.concat(parts, " ")
 end
@@ -381,6 +396,26 @@ local function describeAbsence(save)
     return leftMs > 0 and string.format(TEXT.DELETED_IN, describeTimeLeft(leftMs)) or TEXT.DELETED_SOON, COLOR.WARNING
 end
 
+local function describeFacts(facts, isDead)
+    local days = math.floor(facts.hoursSurvived / TIME.HOURS_PER_DAY)
+    local parts = {
+        days > 0 and describeCount(days, TEXT.ONE_DAY, TEXT.DAYS) or describeCount(facts.hoursSurvived, TEXT.ONE_HOUR, TEXT.HOURS),
+        describeCount(facts.kills, TEXT.ONE_KILL, TEXT.KILLS),
+    }
+    if not isDead then
+        parts[#parts + 1] = facts.condition
+    end
+    return table.concat(parts, TEXT.LIST_SEPARATOR)
+end
+
+local function describeSize(bytes)
+    local size, unit = bytes / SIZE.BYTES_PER_MEGABYTE, TEXT.MEGABYTES
+    if size >= SIZE.GIGABYTES_FROM_MEGABYTES then
+        size, unit = size / SIZE.MEGABYTES_PER_GIGABYTE, TEXT.GIGABYTES
+    end
+    return (size < SIZE.WHOLE_FROM and string.format("%.1f", size) or BetterSaves.toWholeNumberText(size)) .. unit
+end
+
 local function buildRow(backup, characterLineWidth, pictureLineWidth)
     local isDead = backup.playerState == PLAYER_STATE_DEAD
     local gameDate = backup.gameDateText ~= "" and toGameDate(backup.gameDateText) or nil
@@ -388,6 +423,7 @@ local function buildRow(backup, characterLineWidth, pictureLineWidth)
     if backup.characterName ~= "" then
         characterLine = fitText(backup.characterName .. (isDead and TEXT.DEAD or ""), characterLineWidth)
     end
+    local factsLine = backup.facts and fitText(describeFacts(backup.facts, isDead), characterLineWidth) or nil
     local pictureOlderLine = describePictureOlder(backup)
     if pictureOlderLine then
         pictureOlderLine = fitText(pictureOlderLine, pictureLineWidth)
@@ -399,6 +435,7 @@ local function buildRow(backup, characterLineWidth, pictureLineWidth)
         isDead = isDead,
         gameDateLine = (gameDate or TEXT.ROW_GAME_DATE_UNKNOWN) .. (isDead and TEXT.DEAD_MARK or ""),
         characterLine = characterLine,
+        factsLine = factsLine,
         pictureOlderLine = pictureOlderLine,
         pictureOlderWidth = pictureOlderLine and measureText(pictureOlderLine) or 0,
         tag = findRowTag(backup),
@@ -496,15 +533,17 @@ local function planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screen
     local bodyRoom = maximumHeight - heightAroundBody - layout.absenceHeight
 
     local rowWidth = measureRowWidth()
-    local underPictureHeight = FONT_HEIGHT_SMALL + ROW_PADDING * 2 + BUTTON_HEIGHT
+    local detailsRoom = maximumWidth - BORDER_SPACING * 3 - rowWidth
+    local underPictureHeight = FONT_HEIGHT_SMALL * 2 + ROW_PADDING * 2 + BUTTON_HEIGHT
     local pictureSide = math.min(PICTURE.OWN_SIZE * FONT_HEIGHT_SMALL / PICTURE.OWN_FONT_HEIGHT, PICTURE.OWN_SIZE * PICTURE.MAXIMUM_SCALE)
-    pictureSide = math.floor(math.min(pictureSide, bodyRoom - ROW_PADDING - underPictureHeight, maximumWidth - BORDER_SPACING * 3 - rowWidth))
+    pictureSide = math.floor(math.min(pictureSide, bodyRoom - ROW_PADDING - underPictureHeight, detailsRoom))
     if pictureSide < PICTURE.MINIMUM_SIZE then
         pictureSide = 0
     end
     layout.pictureSide = pictureSide
 
-    local detailsWidth = math.max(pictureSide, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
+    local factsWidth = math.min(measureText(FACTS_TEMPLATE), detailsRoom)
+    local detailsWidth = math.max(pictureSide, factsWidth, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
     local savesWidth = hasSavesLine and (measureText(savesLine) + BORDER_SPACING * 3 + measureText(TEXT.SWITCH_ON)) or 0
     local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, statusWidth, savesWidth, buttonsWidth)
     layout.width = math.min(maximumWidth, contentWidth + BORDER_SPACING * 2)
@@ -514,7 +553,8 @@ local function planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screen
 
     layout.rowHeight = FONT_HEIGHT_SMALL + FONT_HEIGHT_MEDIUM + ROW_PADDING * 3
     layout.characterY = layout.bodyY + (pictureSide > 0 and pictureSide + ROW_PADDING or 0)
-    layout.restoreY = layout.characterY + FONT_HEIGHT_SMALL + ROW_PADDING * 2
+    layout.factsY = layout.characterY + FONT_HEIGHT_SMALL
+    layout.restoreY = layout.factsY + FONT_HEIGHT_SMALL + ROW_PADDING * 2
     local detailsHeight = layout.restoreY + BUTTON_HEIGHT - layout.bodyY
     layout.bodyHeight = math.min(bodyRoom, math.max(detailsHeight, layout.rowHeight * LIST_MINIMUM_ROW_COUNT))
     layout.height = heightAroundBody + layout.bodyHeight
@@ -593,6 +633,7 @@ function BetterSavesWindow:placeButtonsFromRight()
             rightX = button.x - BORDER_SPACING
         end
     end
+    self.totalRightX = rightX
 end
 
 function BetterSavesWindow:fillSavePicker()
@@ -636,15 +677,20 @@ function BetterSavesWindow:fillList()
     -- A picture that could not be loaded may be there now.
     missingPictureMap = {}
 
+    local totalBytes = 0
     self.list:clear()
     for _, backup in ipairs(BetterSaves.getBackups(self.saveKey)) do
         local row = buildRow(backup, self.layout.detailsWidth, self.layout.pictureSide - ROW_PADDING * 2)
         refreshAge(row)
         self.list:addItem(backup.file, row)
+        totalBytes = totalBytes + backup.sizeBytes
         if backup.file == pickedFile then
             self.list.selected = #self.list.items
         end
     end
+    local backupCount = #self.list.items
+    self.totalLine = backupCount > 0 and describeCount(backupCount, TEXT.ONE_BACKUP, TEXT.BACKUPS) .. TEXT.LIST_SEPARATOR .. describeSize(totalBytes) or nil
+    self.totalWidth = self.totalLine and measureText(self.totalLine) or 0
     self.shownRevision = BetterSaves.getBackupListRevision()
     self.agesMinute = math.floor(getTimestampMs() / TIME.MILLISECONDS_PER_MINUTE)
 end
@@ -767,6 +813,7 @@ function BetterSavesWindow:drawTexts()
     self:drawStatus()
     self:drawAbsence()
     self:drawDetails()
+    self:drawTotal()
 end
 
 function BetterSavesWindow:drawHeader()
@@ -886,6 +933,18 @@ function BetterSavesWindow:drawDetails()
     if row.characterLine then
         local characterColor = row.isDead and COLOR.DEAD or COLOR.TEXT
         self:drawText(row.characterLine, layout.detailsX, layout.characterY + self.bodyOffset, characterColor.r, characterColor.g, characterColor.b, 1, UIFont.Small)
+    end
+    if row.factsLine then
+        self:drawText(row.factsLine, layout.detailsX, layout.factsY + self.bodyOffset, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
+    end
+end
+
+function BetterSavesWindow:drawTotal()
+    local button = self.backUpButton
+    local x = button:isVisible() and button.x + button.width + BORDER_SPACING or BORDER_SPACING
+    if self.totalLine and x + self.totalWidth <= self.totalRightX then
+        local y = self.layout.buttonY + self.bodyOffset + (BUTTON_HEIGHT - FONT_HEIGHT_SMALL) / 2
+        self:drawText(self.totalLine, x, y, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
     end
 end
 
@@ -1104,7 +1163,8 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local _, releasedHelperVersion = BetterSaves.getHelperUpdate()
     local updateLineMap = describeUpdates(healthLineMap, releasedHelperVersion)
     local statusWidth = measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil)
-    local buttonsWidth = measureButtonRow({ TEXT.BACK_UP_NOW, TEXT.REPORT_PROBLEM, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE })
+    local buttonTitles = { TEXT.BACK_UP_NOW, TEXT.REPORT_PROBLEM, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE }
+    local buttonsWidth = measureButtonRow(buttonTitles) + BORDER_SPACING + measureText(TOTAL_TEMPLATE)
     local layout = planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
@@ -1137,6 +1197,9 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     window.absenceColor = nil
     window.bodyOffset = 0
     window.fileToPick = fileToPick
+    window.totalLine = nil
+    window.totalWidth = 0
+    window.totalRightX = 0
     window.shownRevision = -1
     window.agesMinute = -1
     window.health = HEALTH.CHECKING

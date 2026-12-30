@@ -16,22 +16,22 @@ public static class WatcherProcess
         Process.Start(startInfo)?.Dispose();
     }
 
-    /// <summary>
-    /// True when no watcher of the home folder runs any more.
-    /// </summary>
-    public static bool StopAndWait(BetterSavesPaths paths, TimeSpan timeout)
+    public static SwitchResult StopAndWait(BetterSavesPaths paths, TimeSpan timeout)
     {
         if (!WatcherService.IsRunningFor(paths.HomeDirectoryPath))
         {
-            return true;
+            return SwitchResult.AlreadySo;
         }
 
         WatcherCommands.RequestStop(paths.CommandDirectoryPath);
-        return WaitUntil(isRunning: false, paths.HomeDirectoryPath, timeout);
+        return WaitUntilEnded(paths.HomeDirectoryPath, timeout) ? SwitchResult.Done : SwitchResult.Failed;
     }
 
     public static bool WaitUntilRunning(string homeDirectoryPath, TimeSpan timeout) =>
         WaitUntil(isRunning: true, homeDirectoryPath, timeout);
+
+    public static bool WaitUntilEnded(string homeDirectoryPath, TimeSpan timeout) =>
+        WaitUntil(isRunning: false, homeDirectoryPath, timeout);
 
     private static bool WaitUntil(bool isRunning, string homeDirectoryPath, TimeSpan timeout)
     {

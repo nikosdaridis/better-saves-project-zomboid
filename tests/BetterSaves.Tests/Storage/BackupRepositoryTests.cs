@@ -185,6 +185,60 @@ public sealed class BackupRepositoryTests
     }
 
     [Fact]
+    public void WhatABackupSaysAboutTheGameIsAskedOnceEverythingIsCopied()
+    {
+        byte[] copiedContent = [1, 2, 3];
+
+        using TestWorkspace workspace = new();
+        workspace.WriteSaveFile("map_t.bin", copiedContent);
+
+        BackupDescriptor backup = workspace.Repository.CreateBackup(
+            workspace.Identity,
+            BackupKind.Manual,
+            SaveCompleteness.Live,
+            new GameSnapshotInfo { GameDateText = "Day 4, 14:30", PlayerState = PlayerState.Alive },
+            CancellationToken.None,
+            game =>
+            {
+                workspace.WriteSaveFile("map_t.bin", [4, 5, 6]);
+                return game is null ? null : game with { PlayerState = PlayerState.Dead };
+            });
+
+        using ZipArchive archive = ZipFile.OpenRead(backup.FilePath);
+        ZipArchiveEntry? copiedEntry = archive.GetEntry("map_t.bin");
+        Assert.NotNull(copiedEntry);
+        using Stream copiedStream = copiedEntry.Open();
+        using MemoryStream archivedContent = new();
+        copiedStream.CopyTo(archivedContent);
+
+        Assert.Equal(copiedContent, archivedContent.ToArray());
+        Assert.Equal(new GameSnapshotInfo { GameDateText = "Day 4, 14:30", PlayerState = PlayerState.Dead }, BackupVerifier.TryReadManifest(backup.FilePath)?.Game);
+    }
+
+    [Fact]
+    public void ABackupThatIsCalledOffOnceItIsCopiedLeavesTheOlderOnesAsTheyWere()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { MaxBackupCount = 1, DailyBackupCount = 0 });
+        workspace.WriteSampleSave();
+        BackupDescriptor olderBackup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Scheduled, SaveCompleteness.Live, null, CancellationToken.None);
+
+        Assert.Throws<InvalidOperationException>(() => workspace.Repository.CreateBackup(
+            workspace.Identity,
+            BackupKind.Scheduled,
+            SaveCompleteness.Live,
+            game: null,
+            CancellationToken.None,
+            static _ => throw new InvalidOperationException()));
+
+        Assert.Equal([olderBackup.FilePath], Directory.EnumerateFiles(workspace.Paths.GetBackupDirectoryPath(workspace.Identity)));
+
+        BackupDescriptor newerBackup = workspace.Repository.CreateBackup(workspace.Identity, BackupKind.Scheduled, SaveCompleteness.Live, null, CancellationToken.None);
+
+        Assert.True(BackupVerifier.Verify(newerBackup.FilePath, CancellationToken.None).IsValid);
+        Assert.Equal([newerBackup], workspace.Repository.ListBackups(workspace.Identity));
+    }
+
+    [Fact]
     public void UnfinishedArchivesAreRemovedAndNeverListed()
     {
         using TestWorkspace workspace = new();

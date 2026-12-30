@@ -103,15 +103,16 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
     }
 
     /// <summary>
-    /// Also deletes the backups that retention no longer keeps.
+    /// Also deletes the backups that retention no longer keeps, but leaves everything as it was when <paramref name="describeOnceCopied"/> throws.
     /// </summary>
     public BackupDescriptor CreateBackup(
         SaveIdentity identity,
         BackupKind kind,
         SaveCompleteness completeness,
         GameSnapshotInfo? game,
-        CancellationToken cancellationToken) =>
-        CreateBackupOf(paths.GetSaveDirectoryPath(identity), identity, kind, completeness, game, cancellationToken);
+        CancellationToken cancellationToken,
+        Func<GameSnapshotInfo?, GameSnapshotInfo?>? describeOnceCopied = null) =>
+        CreateBackupOf(paths.GetSaveDirectoryPath(identity), identity, kind, completeness, game, cancellationToken, describeOnceCopied);
 
     internal BackupDescriptor CreateBackupOf(
         string saveDirectoryPath,
@@ -119,7 +120,8 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         BackupKind kind,
         SaveCompleteness completeness,
         GameSnapshotInfo? game,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<GameSnapshotInfo?, GameSnapshotInfo?>? describeOnceCopied = null)
     {
         if (!Directory.Exists(saveDirectoryPath))
         {
@@ -140,22 +142,22 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         DateTime createdLocal = TruncateToSecond(TimeZoneInfo.ConvertTime(createdUtc, timeProvider.LocalTimeZone).DateTime);
         string finalFilePath = FindFreeFilePath(backupDirectoryPath, createdLocal, kind, completeness);
         string partialFilePath = finalFilePath + BackupNaming.PARTIAL_FILE_SUFFIX;
-        GameSnapshotInfo? recordedGame = RememberBite(identity, game);
 
         try
         {
             ReuseSource? reuseSource = FindReuseSource(identity);
             CaptureResult captureResult;
+            GameSnapshotInfo? recordedGame;
 
             try
             {
-                captureResult = WriteArchive(identity, kind, completeness, recordedGame, createdUtc, saveDirectoryPath, partialFilePath, reuseSource, cancellationToken);
+                (captureResult, recordedGame) = WriteArchive(identity, kind, completeness, game, describeOnceCopied, createdUtc, saveDirectoryPath, partialFilePath, reuseSource, cancellationToken);
             }
             catch (ReuseSourceException exception) when (reuseSource is not null)
             {
                 log.Warning($"Backup of {identity}: {Path.GetFileName(reuseSource.ArchivePath)} could not lend its unchanged files, so every file is read this time. {exception.Message}");
                 _reuseSourceMap.Remove(identity);
-                captureResult = WriteArchive(identity, kind, completeness, recordedGame, createdUtc, saveDirectoryPath, partialFilePath, reuseSource: null, cancellationToken);
+                (captureResult, recordedGame) = WriteArchive(identity, kind, completeness, game, describeOnceCopied, createdUtc, saveDirectoryPath, partialFilePath, reuseSource: null, cancellationToken);
             }
 
             BackupVerification verification = BackupVerifier.VerifyNewArchive(partialFilePath, captureResult, cancellationToken);
@@ -267,11 +269,12 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         return saves;
     }
 
-    private CaptureResult WriteArchive(
+    private (CaptureResult CaptureResult, GameSnapshotInfo? RecordedGame) WriteArchive(
         SaveIdentity identity,
         BackupKind kind,
         SaveCompleteness completeness,
         GameSnapshotInfo? game,
+        Func<GameSnapshotInfo?, GameSnapshotInfo?>? describeOnceCopied,
         DateTimeOffset createdUtc,
         string saveDirectoryPath,
         string partialFilePath,
@@ -281,6 +284,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         using FileStream partialFile = new(partialFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None, ARCHIVE_BUFFER_BYTES);
         using ArchiveWriter archiveWriter = new(partialFile, CAPTURE_SETTINGS.CompressionLevel);
         CaptureResult captureResult = _capturer.Capture(saveDirectoryPath, archiveWriter, reuseSource, cancellationToken);
+        GameSnapshotInfo? recordedGame = RememberBite(identity, describeOnceCopied is null ? game : describeOnceCopied(game));
 
         BackupManifest manifest = new()
         {
@@ -297,7 +301,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
             ReusedFileCount = captureResult.ReusedFileCount,
             ChangedDuringCaptureCount = captureResult.ChangedDuringCaptureCount,
             ContentDigest = captureResult.ContentDigest,
-            Game = game
+            Game = recordedGame
         };
 
         archiveWriter.WriteMetadata(ArchiveIndex.ARCHIVE_ENTRY_NAME, captureResult.Index.ToBytes(), createdUtc.UtcTicks);
@@ -309,7 +313,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
 
         // The archive must be on the disk, not only in the system cache, before it gets its final name.
         partialFile.Flush(flushToDisk: true);
-        return captureResult;
+        return (captureResult, recordedGame);
     }
 
     private ReuseSource? FindReuseSource(SaveIdentity identity)

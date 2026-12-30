@@ -61,23 +61,23 @@ public sealed class ProgramRolesTests
     }
 
     [Theory]
-    [InlineData(ProgramRole.Start, true, true, "Better Saves is on.")]
-    [InlineData(ProgramRole.Start, false, true, "Better Saves could not start.")]
-    [InlineData(ProgramRole.Stop, true, true, "Better Saves is off.")]
-    [InlineData(ProgramRole.Stop, false, true, "Better Saves is still busy.")]
-    public void TheResultBeginsWithHowBetterSavesIsNow(ProgramRole role, bool hasWorked, bool startsWithWindows, string expectedStart) =>
-        Assert.StartsWith(expectedStart, ProgramRoles.DescribeResult(role, hasWorked, startsWithWindows), StringComparison.Ordinal);
+    [InlineData(ProgramRole.Start)]
+    [InlineData(ProgramRole.Stop)]
+    public void APressThatDidItsWorkSaysNothing(ProgramRole role) =>
+        Assert.Null(ProgramRoles.DescribeResult(role, SwitchResult.Done));
 
-    [Fact]
-    public void OnlyAHelperThatStartsWithWindowsIsSaidToComeBackAfterARestart()
-    {
-        const string RESTART_TEXT = "restart your PC";
+    [Theory]
+    [InlineData(ProgramRole.Start, SwitchResult.AlreadySo, "Better Saves is already running.")]
+    [InlineData(ProgramRole.Stop, SwitchResult.AlreadySo, "Better Saves is not running.")]
+    [InlineData(ProgramRole.Start, SwitchResult.Failed, "Better Saves could not start.\n\nInstall the helper again.")]
+    [InlineData(ProgramRole.Stop, SwitchResult.Failed, "Better Saves is still busy.\n\nIt turns itself off once it is done.")]
+    public void APressThatChangedNothingSaysWhy(ProgramRole role, SwitchResult result, string expectedText) =>
+        Assert.Equal(expectedText, ProgramRoles.DescribeResult(role, result));
 
-        Assert.Contains(RESTART_TEXT, ProgramRoles.DescribeResult(ProgramRole.Stop, hasWorked: true, startsWithWindows: true), StringComparison.Ordinal);
-        Assert.DoesNotContain(RESTART_TEXT, ProgramRoles.DescribeResult(ProgramRole.Stop, hasWorked: true, startsWithWindows: false), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AWatcherHasNoResultToShow() =>
-        Assert.Throws<ArgumentOutOfRangeException>(static () => ProgramRoles.DescribeResult(ProgramRole.Watcher, hasWorked: true, startsWithWindows: true));
+    [Theory]
+    [InlineData(SwitchResult.Done)]
+    [InlineData(SwitchResult.AlreadySo)]
+    [InlineData(SwitchResult.Failed)]
+    public void AWatcherHasNoResultToShow(SwitchResult result) =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => ProgramRoles.DescribeResult(ProgramRole.Watcher, result));
 }

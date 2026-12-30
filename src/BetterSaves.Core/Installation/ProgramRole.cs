@@ -18,6 +18,13 @@ public enum ProgramRole
     Start
 }
 
+public enum SwitchResult
+{
+    Done,
+    AlreadySo,
+    Failed
+}
+
 public static class ProgramRoles
 {
     public const string STOP_OPTION = "--stop";
@@ -25,7 +32,7 @@ public static class ProgramRoles
     public const string START_OPTION = "--start";
 
     /// <summary>
-    /// For the Start menu, where a program that answers nothing looks broken.
+    /// For the Start menu, where a press that changes nothing must say why.
     /// </summary>
     public const string SHOW_RESULT_OPTION = "--show-result";
 
@@ -63,15 +70,15 @@ public static class ProgramRoles
     }
 
     /// <summary>
-    /// What a player reads who started the program from the Start menu.
+    /// What a player reads who started the program from the Start menu, or null when it did as asked.
     /// </summary>
-    public static string DescribeResult(ProgramRole role, bool hasWorked, bool startsWithWindows) => (role, hasWorked) switch
+    public static string? DescribeResult(ProgramRole role, SwitchResult result) => (role, result) switch
     {
-        (ProgramRole.Start, true) => "Better Saves is on.\n\nIt backs up your games while you play.",
-        (ProgramRole.Start, false) => "Better Saves could not start.\n\nInstall the helper again.",
-        (ProgramRole.Stop, true) when startsWithWindows => "Better Saves is off.\n\nYour games get no backups until you start it again or restart your PC.",
-        (ProgramRole.Stop, true) => "Better Saves is off.\n\nYour games get no backups until you start it again.",
-        (ProgramRole.Stop, false) => "Better Saves is still busy.\n\nIt turns itself off once it is done.",
-        _ => throw new ArgumentOutOfRangeException(nameof(role), $"Not expected: {role}")
+        (ProgramRole.Start or ProgramRole.Stop, SwitchResult.Done) => null,
+        (ProgramRole.Start, SwitchResult.AlreadySo) => "Better Saves is already running.",
+        (ProgramRole.Stop, SwitchResult.AlreadySo) => "Better Saves is not running.",
+        (ProgramRole.Start, SwitchResult.Failed) => "Better Saves could not start.\n\nInstall the helper again.",
+        (ProgramRole.Stop, SwitchResult.Failed) => "Better Saves is still busy.\n\nIt turns itself off once it is done.",
+        _ => throw new ArgumentOutOfRangeException(nameof(role), $"Not expected: {role} with {result}")
     };
 }

@@ -18,6 +18,8 @@ public static class WatcherCommands
         }
     }
 
+    public static bool IsStopRequested(string commandDirectoryPath) => File.Exists(GetStopFilePath(commandDirectoryPath));
+
     public static bool TryTakeStop(string commandDirectoryPath)
     {
         string stopFilePath = GetStopFilePath(commandDirectoryPath);

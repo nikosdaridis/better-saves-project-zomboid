@@ -25,51 +25,59 @@ internal static class Program
     private static readonly TimeSpan SHOWN_STOP_TIMEOUT = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan SHOWN_START_TIMEOUT = TimeSpan.FromSeconds(20);
 
+    // A watcher that has taken a stop is gone by then.
+    private static readonly TimeSpan ENDING_TIMEOUT = TimeSpan.FromMilliseconds(500);
+
     private static int Main(string[] arguments)
     {
         ProgramRole role = ProgramRoles.Decide(arguments);
+
+        if (role == ProgramRole.Watcher)
+        {
+            return RunWatcher();
+        }
+
         bool isResultShown = ProgramRoles.IsResultShown(arguments);
 
-        Func<int> run = role switch
+        SwitchResult result = role switch
         {
-            ProgramRole.Watcher => RunWatcher,
-            ProgramRole.Stop => () => StopRunningWatcher(isResultShown ? SHOWN_STOP_TIMEOUT : STOP_TIMEOUT),
-            ProgramRole.Start => StartWatcherProcess,
+            ProgramRole.Stop => StopRunningWatcher(isResultShown),
+            ProgramRole.Start => StartWatcherProcess(isResultShown),
             _ => throw new ArgumentOutOfRangeException(nameof(arguments), "Not expected: the program has no such role.")
         };
 
-        int exitCode = run();
-
-        if (isResultShown && role != ProgramRole.Watcher)
+        if (isResultShown && ProgramRoles.DescribeResult(role, result) is string text)
         {
-            ShowResult(role, exitCode == EXIT_CODE_OK);
+            MessageWindow.Show(PRODUCT_NAME, text, isWarning: result == SwitchResult.Failed);
         }
 
-        return exitCode;
+        return result == SwitchResult.Failed ? EXIT_CODE_FAILED : EXIT_CODE_OK;
     }
 
-    private static void ShowResult(ProgramRole role, bool hasWorked)
-    {
-        // A process that was started may still end at once, so only a watcher that runs counts.
-        bool isAsAsked = hasWorked && (role != ProgramRole.Start || WatcherProcess.WaitUntilRunning(BetterSavesPaths.ResolveHomeDirectoryPath(), SHOWN_START_TIMEOUT));
-        bool startsWithWindows = WindowsInstaller.IsInstalled(AppContext.BaseDirectory) && WindowsStartupSwitch.CreateForInstalledCopy().IsOn == true;
-
-        MessageWindow.Show(PRODUCT_NAME, ProgramRoles.DescribeResult(role, isAsAsked, startsWithWindows), isWarning: !isAsAsked);
-    }
-
-    private static int StartWatcherProcess()
+    private static SwitchResult StartWatcherProcess(bool isResultShown)
     {
         try
         {
+            BetterSavesPaths defaultPaths = ResolveDefaultPaths();
+
             // A watcher that was too busy to stop would otherwise still end, though it is wanted again.
-            _ = WatcherCommands.TryTakeStop(ResolveDefaultPaths().CommandDirectoryPath);
+            bool wasStopTakenBack = WatcherCommands.TryTakeStop(defaultPaths.CommandDirectoryPath);
+
+            if (isResultShown && !WatcherProcess.WaitUntilEnded(defaultPaths.HomeDirectoryPath, ENDING_TIMEOUT))
+            {
+                return wasStopTakenBack ? SwitchResult.Done : SwitchResult.AlreadySo;
+            }
+
             WatcherProcess.Start(Environment.ProcessPath ?? throw new InvalidOperationException("Not expected: the program does not know its own file."));
-            return EXIT_CODE_OK;
+
+            // A process that was started may still end at once, so only a watcher that runs counts.
+            bool isAsAsked = !isResultShown || WatcherProcess.WaitUntilRunning(defaultPaths.HomeDirectoryPath, SHOWN_START_TIMEOUT);
+            return isAsAsked ? SwitchResult.Done : SwitchResult.Failed;
         }
         catch (Exception exception)
         {
             TryLogError("The watcher could not be started as a process of its own.", exception);
-            return EXIT_CODE_FAILED;
+            return SwitchResult.Failed;
         }
     }
 
@@ -85,25 +93,34 @@ internal static class Program
         }
     }
 
-    private static int StopRunningWatcher(TimeSpan timeout)
+    private static SwitchResult StopRunningWatcher(bool isResultShown)
     {
+        TimeSpan timeout = isResultShown ? SHOWN_STOP_TIMEOUT : STOP_TIMEOUT;
+
         try
         {
             BetterSavesPaths defaultPaths = ResolveDefaultPaths();
+            SwitchResult result = WatcherProcess.StopAndWait(defaultPaths, timeout);
 
-            if (WatcherProcess.StopAndWait(defaultPaths, timeout))
+            if (result != SwitchResult.Failed)
             {
-                return EXIT_CODE_OK;
+                return result;
+            }
+
+            // A start that came during the wait has taken the stop back, so the watcher goes on as the player wants.
+            if (isResultShown && !WatcherCommands.IsStopRequested(defaultPaths.CommandDirectoryPath))
+            {
+                return SwitchResult.Done;
             }
 
             // Opened no earlier, since a log creates the home folder and an uninstall must not.
             new FileLog(defaultPaths.LogDirectoryPath, WATCHER_LOG_FILE_PREFIX, TimeProvider.System)
                 .Warning($"The watcher was asked to end and did not within {timeout.TotalSeconds:0} s.");
-            return EXIT_CODE_FAILED;
+            return SwitchResult.Failed;
         }
         catch (Exception)
         {
-            return EXIT_CODE_FAILED;
+            return SwitchResult.Failed;
         }
     }
 

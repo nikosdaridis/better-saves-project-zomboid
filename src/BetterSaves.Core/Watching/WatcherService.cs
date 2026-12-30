@@ -925,16 +925,38 @@ public sealed class WatcherService : IDisposable
     private void CaptureAfterQuiet(SaveSession session, BackupKind kind, SaveCompleteness completeness, GameSnapshotInfo? game, CancellationToken cancellationToken)
     {
         WaitForQuiet(session, cancellationToken);
-        RunBackup(session, kind, completeness, FollowLateInfection(session.Identity, game), cancellationToken);
+        RunBackup(session, kind, completeness, game, cancellationToken);
     }
 
     /// <summary>
-    /// The game writes the character up to a second after the mod's answer, and a bite can come in between.
+    /// The game goes on while its save is copied, so the character can be bitten or dead in the copy.
     /// </summary>
-    private GameSnapshotInfo? FollowLateInfection(SaveIdentity identity, GameSnapshotInfo? game) =>
-        game is { Infection: null } && ReadModReport() is { Game.Infection: not null } laterReport && laterReport.Identity == identity
-            ? game with { Infection = laterReport.Game.Infection, CharacterName = laterReport.Game.CharacterName }
+    private GameSnapshotInfo? FollowCharacter(SaveIdentity identity, BackupKind kind, GameSnapshotInfo? game)
+    {
+        if (game is null || ReadModReport() is not ModReport laterReport || laterReport.Identity != identity)
+        {
+            return game;
+        }
+
+        bool isDead = laterReport.PlayerState == PlayerState.Dead;
+
+        // A scheduled backup of a dead character would only push an older, living one out.
+        if (isDead && kind == BackupKind.Scheduled)
+        {
+            throw new CharacterDiedException();
+        }
+
+        bool wasInfectedSince = game.Infection is null && laterReport.Game.Infection is not null;
+
+        return isDead || wasInfectedSince
+            ? game with
+            {
+                CharacterName = laterReport.Game.CharacterName,
+                PlayerState = laterReport.Game.PlayerState,
+                Infection = laterReport.Game.Infection
+            }
             : game;
+    }
 
     private void WaitForQuiet(SaveSession session, CancellationToken cancellationToken)
     {
@@ -1644,7 +1666,13 @@ public sealed class WatcherService : IDisposable
 
         try
         {
-            BackupDescriptor backup = _repository.CreateBackup(session.Identity, kind, completeness, recordedGame, cancellationToken);
+            BackupDescriptor backup = _repository.CreateBackup(
+                session.Identity,
+                kind,
+                completeness,
+                recordedGame,
+                cancellationToken,
+                gameBefore => FollowCharacter(session.Identity, kind, gameBefore));
 
             session.LastBackupUtc = captureStartedUtc;
 
@@ -1679,6 +1707,10 @@ public sealed class WatcherService : IDisposable
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (CharacterDiedException)
+        {
+            _log.Info($"The character in {session.Identity} died while a backup of it was made, so that backup is dropped. No scheduled backup until a character is alive again.");
         }
         catch (Exception) when (!Directory.Exists(_paths.GetSaveDirectoryPath(session.Identity)))
         {
@@ -1832,6 +1864,8 @@ public sealed class WatcherService : IDisposable
     /// Nothing may be put in place after the deadline, since the mod soon tells the player that nothing was changed.
     /// </summary>
     private sealed record PendingRestore(StagedRestore StagedRestore, long CommandId, DateTimeOffset DeadlineUtc, long ReadyTimestamp);
+
+    private sealed class CharacterDiedException() : Exception("The character died while its save was copied.");
 
     private sealed class SaveSession(SaveIdentity identity)
     {

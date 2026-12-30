@@ -26,6 +26,7 @@ public sealed class WatcherServiceTests
     private const string FARMING_SYSTEM_NAME = "farming";
 
     private const string LIVE_SAVE_FRAMES_LOG_TEXT = "Frames around the live save";
+    private const string DIED_MEANWHILE_LOG_TEXT = "died while a backup of it was made";
 
     // The mod's own words for how the watcher is.
     private const string PROTECTED_HEALTH = "protected";
@@ -174,25 +175,17 @@ public sealed class WatcherServiceTests
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
         workspace.WriteSampleSave();
         GameStandIn.AgeTheClockFile(workspace);
-        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
         using SimulatedGame game = new(workspace);
-        game.Mod.OnLiveSavePart = partName =>
-        {
-            if (partName != ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+        HoldTheLiveSaveUntilItIsReported(
+            workspace,
+            game,
+            static mod =>
             {
-                return;
-            }
-
-            _ = Task.Run(() =>
-            {
-                Thread.Sleep(BACKGROUND_SAVE_DELAY);
-                game.Mod.HasInjury = true;
-                game.Mod.BittenPartCount = 1;
-                game.Mod.IsInfected = true;
-                Waiting.Until(() => channel.TryReadReport() is { Game.Infection: not null }, "The mod never reported the bite.");
-                GameStandIn.WriteBackgroundSave(workspace);
-            });
-        };
+                mod.HasInjury = true;
+                mod.BittenPartCount = 1;
+                mod.IsInfected = true;
+            },
+            static report => report.Game.Infection is not null);
         game.Start();
         using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
 
@@ -202,6 +195,78 @@ public sealed class WatcherServiceTests
         Assert.Equal(SaveCompleteness.Live, backup.Completeness);
         Assert.Equal(CharacterInfection.Bite, recordedGame?.Infection);
         Assert.EndsWith(", a little hurt)", recordedGame?.CharacterName, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADeathWhileTheGameStillWritesTheLiveSaveLeavesNoBackupUntilTheNextCharacterIsAlive()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        GameStandIn.AgeTheClockFile(workspace);
+        using SimulatedGame game = new(workspace);
+        HoldTheLiveSaveUntilItIsReported(workspace, game, static mod => mod.IsPlayerDead = true, static report => report.PlayerState == PlayerState.Dead);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        WaitUntilTheBackupOfADeathIsDropped(watcher);
+
+        Assert.Empty(workspace.Repository.ListBackups(workspace.Identity));
+
+        game.Mod.OnLiveSavePart = game.SaveLivePart;
+        game.Mod.IsPlayerDead = false;
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(BackupKind.Scheduled, backup.Kind);
+        Assert.Equal(PlayerState.Alive, BackupVerifier.TryReadManifest(backup.FilePath)?.Game?.PlayerState);
+    }
+
+    [Fact]
+    public void ADeathDuringTheCopyLeavesNoScheduledBackup()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Start();
+
+        using RunningWatcher watcher = StartWatcherAndDieDuringItsCopy(workspace, game);
+        WaitUntilTheBackupOfADeathIsDropped(watcher);
+
+        Assert.Empty(Directory.EnumerateFiles(workspace.Paths.GetBackupDirectoryPath(workspace.Identity)));
+    }
+
+    [Fact]
+    public void ADeathInAnotherSaveDuringTheCopySaysNothingAboutTheBackup()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Start();
+
+        using RunningWatcher watcher = StartWatcherAndDieDuringItsCopy(workspace, game, saveNameByThen: "AnotherSave");
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        Assert.Equal(PlayerState.Alive, BackupVerifier.TryReadManifest(backup.FilePath)?.Game?.PlayerState);
+    }
+
+    [Fact]
+    public void ABackupThatThePlayerAskedForSaysThatTheCharacterDiedMeanwhile()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        using SimulatedGame game = new(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        watcher.WaitForBackups(1);
+        GameStandIn.AgeTheClockFile(workspace);
+        HoldTheLiveSaveUntilItIsReported(workspace, game, static mod => mod.IsPlayerDead = true, static report => report.PlayerState == PlayerState.Dead);
+
+        Assert.True(game.Mod.BackUpNow().WasAsked);
+        BackupDescriptor backup = watcher.WaitForBackups(2).Single(static backup => backup.Kind == BackupKind.Manual);
+
+        GameSnapshotInfo? recordedGame = BackupVerifier.TryReadManifest(backup.FilePath)?.Game;
+        Assert.Equal(SaveCompleteness.Live, backup.Completeness);
+        Assert.Equal(PlayerState.Dead, recordedGame?.PlayerState);
+        Assert.EndsWith(", dead)", recordedGame?.CharacterName, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1392,6 +1457,52 @@ public sealed class WatcherServiceTests
 
     private static void WriteFullSave(TestWorkspace workspace) =>
         GameStandIn.WriteFullSave(workspace, FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_AFTER_SAVE));
+
+    /// <summary>
+    /// What happens comes after the mod's answer, and the game has written the live save only once the mod has reported it.
+    /// </summary>
+    private static void HoldTheLiveSaveUntilItIsReported(TestWorkspace workspace, SimulatedGame game, Action<ModScriptHost> happen, Func<ModReport, bool> isReported)
+    {
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        game.Mod.OnLiveSavePart = partName =>
+        {
+            if (partName != ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+            {
+                return;
+            }
+
+            _ = Task.Run(() =>
+            {
+                Thread.Sleep(BACKGROUND_SAVE_DELAY);
+                happen(game.Mod);
+                Waiting.Until(() => channel.TryReadReport() is ModReport report && isReported(report), "The mod never reported what happened to the character.");
+                GameStandIn.WriteBackgroundSave(workspace);
+            });
+        };
+    }
+
+    private static RunningWatcher StartWatcherAndDieDuringItsCopy(TestWorkspace workspace, SimulatedGame game, string saveNameByThen = SAVE_NAME)
+    {
+        string backupDirectoryPath = workspace.Paths.GetBackupDirectoryPath(workspace.Identity);
+        string heldFilePath = workspace.WriteSaveFile(FARMING_FILE_NAME, Encoding.UTF8.GetBytes(CONTENT_BEFORE_SAVE));
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+
+        // The copy cannot end while a file of the save cannot be read.
+        using FileStream heldFile = new(heldFilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+        WaitUntil(
+            () => Directory.Exists(backupDirectoryPath) && Directory.EnumerateFiles(backupDirectoryPath, $"*{BackupNaming.PARTIAL_FILE_SUFFIX}").Any(),
+            $"The watcher never began to copy. Its log:{Environment.NewLine}{watcher.Log}");
+        game.Mod.SaveName = saveNameByThen;
+        game.Mod.IsPlayerDead = true;
+        WaitUntil(() => channel.TryReadReport() is { PlayerState: PlayerState.Dead } report && report.Identity.SaveName == saveNameByThen, "The mod never reported the death.");
+        return watcher;
+    }
+
+    private static void WaitUntilTheBackupOfADeathIsDropped(RunningWatcher watcher) => WaitUntil(
+        () => watcher.Log.Contains(DIED_MEANWHILE_LOG_TEXT, StringComparison.Ordinal),
+        $"The watcher never dropped the backup of a character that died meanwhile. Its log:{Environment.NewLine}{watcher.Log}");
 
     private static string ReadArchivedText(string backupFilePath, string entryName) =>
         Encoding.UTF8.GetString(ReadArchivedBytes(backupFilePath, entryName));

@@ -116,6 +116,36 @@ public sealed class InGameCommandTests
     }
 
     [Fact]
+    public void AfterABiteTheBackupsFromBeforeItStayAndADeathLeadsBackToThem()
+    {
+        using TestWorkspace workspace = CreateWorkspaceWithARunningGame(new BetterSavesOptions { MaxBackupCount = 2, DailyBackupCount = 0 });
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnSaveGame = () => WriteFullSave(workspace);
+        game.Start();
+        using RunningWatcher watcher = new(workspace, WatcherTestTimings.FAST);
+        string saveKey = workspace.Identity.ToString();
+        string firstHealthyFile = WaitForNewerBackup(game, watcher, saveKey, fileBefore: null);
+        string secondHealthyFile = BackUpNow(game, watcher, saveKey);
+
+        game.Mod.IsInfected = true;
+        game.Mod.BittenPartCount = 1;
+        string bittenFile = BackUpNow(game, watcher, saveKey);
+
+        // The mod sees only the infection once the wound has healed.
+        game.Mod.BittenPartCount = 0;
+        string healedFile = BackUpNow(game, watcher, saveKey);
+
+        List<ModBackupRow> backups = game.Mod.GetBackups(saveKey);
+        Assert.Equal([healedFile, bittenFile, secondHealthyFile, firstHealthyFile], backups.ConvertAll(static backup => backup.File));
+        Assert.Equal(["bitten", "bitten", null, null], backups.ConvertAll(static backup => backup.Trouble));
+
+        game.Mod.IsPlayerDead = true;
+        game.Mod.RaisePlayerDeath();
+
+        Assert.Equal(secondHealthyFile, game.Mod.FindBackupFileToGoBackTo(saveKey));
+    }
+
+    [Fact]
     public void BackUpNowInAPauseIsAFullSaveThoughThePauseAlreadyHadOne()
     {
         using TestWorkspace workspace = CreateWorkspaceWithARunningGame();
@@ -464,9 +494,20 @@ public sealed class InGameCommandTests
             $"The window never said \"{expectedText}\" with the list that belongs to it. The watcher's log:{Environment.NewLine}{watcher.Log}");
     }
 
-    private static TestWorkspace CreateWorkspaceWithARunningGame()
+    private static string BackUpNow(SimulatedGame game, RunningWatcher watcher, string saveKey)
     {
-        TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = GameStandIn.GetProcessName() });
+        string? fileBefore = game.Mod.GetBackups(saveKey) is [ModBackupRow newestBackup, ..] ? newestBackup.File : null;
+        Waiting.Until(() => game.Mod.BackUpNow().WasAsked, $"The mod never took the wish for a backup. The watcher's log:{Environment.NewLine}{watcher.Log}");
+        return WaitForNewerBackup(game, watcher, saveKey, fileBefore);
+    }
+
+    private static string WaitForNewerBackup(SimulatedGame game, RunningWatcher watcher, string saveKey, string? fileBefore) => Waiting.For(
+        () => game.Mod.GetBackups(saveKey) is [ModBackupRow newestBackup, ..] && newestBackup.File != fileBefore ? newestBackup.File : null,
+        $"The new backup never came to the top of the mod's list. The watcher's log:{Environment.NewLine}{watcher.Log}");
+
+    private static TestWorkspace CreateWorkspaceWithARunningGame(BetterSavesOptions? options = null)
+    {
+        TestWorkspace workspace = new((options ?? new BetterSavesOptions()) with { GameProcessName = GameStandIn.GetProcessName() });
         workspace.WriteSampleSave();
         return workspace;
     }

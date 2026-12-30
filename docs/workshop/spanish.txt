@@ -18,6 +18,7 @@ Funciona con Build 42, probado en la 42.23. Solo para un jugador. Por ahora, los
 [*][b]Autoguardado y copia[/b] cada 60 segundos, sin tirones ni lag. Se conservan las 50 copias más recientes, y además una por día de los últimos 7 días. Tú eliges cada cuánto y cuántas.
 [*][b]Un gestor de partidas guardadas dentro del juego:[/b] el menú principal, el menú de pausa y la pantalla Cargar muestran tus copias, con una imagen, la fecha en el juego y si tu personaje estaba vivo.
 [*][b]Después de morir,[/b] haz clic en [b]Go back to a backup[/b] (volver a una copia). Ya está elegida la más reciente en la que tu personaje está vivo.
+[*][b]¿Te han mordido?[/b] Las últimas 10 copias de antes de la mordedura se conservan, y después de morir ya está elegida la más reciente de ellas.
 [*][b]Guardado rápido:[/b] haz clic en [b]Back up now[/b] (hacer una copia ahora) cuando quieras.
 [*][b]No se pierde nada:[/b] cada copia se comprueba, y la partida que reemplazas también se conserva como copia.
 [*][b]Las partidas que ya tienes[/b] también sirven, y nada cambia en el mundo del juego.

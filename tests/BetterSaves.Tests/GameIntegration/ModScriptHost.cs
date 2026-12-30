@@ -241,6 +241,10 @@ internal sealed class ModScriptHost
 
     public bool HasInjury { get; set; }
 
+    public bool IsInfected { get; set; }
+
+    public int BittenPartCount { get; set; }
+
     public bool IsPlayerDead { get; set; }
 
     public bool IsPlayerAsleep { get; set; }
@@ -353,7 +357,8 @@ internal sealed class ModScriptHost
                 row.Get("playerState").String,
                 row.Get("facts") is { Type: DataType.Table } facts
                     ? new ModCharacterFacts((int)facts.Table.Get("hoursSurvived").Number, (int)facts.Table.Get("kills").Number, facts.Table.Get("condition").String)
-                    : null));
+                    : null,
+                CallMod("findTrouble", DynValue.NewTable(row)) is { Type: DataType.String } trouble ? trouble.String : null));
         }
 
         return backups;
@@ -372,8 +377,8 @@ internal sealed class ModScriptHost
         return saveKeys;
     }
 
-    public string? FindNewestLivingBackupFile(string saveKey) =>
-        CallMod("findNewestLivingBackup", DynValue.NewString(saveKey)) is { Type: DataType.Table } backup ? backup.Table.Get("file").String : null;
+    public string? FindBackupFileToGoBackTo(string saveKey) =>
+        CallMod("findBackupToGoBackTo", DynValue.NewString(saveKey)) is { Type: DataType.Table } backup ? backup.Table.Get("file").String : null;
 
     public string DescribeAge(long unixMilliseconds) => CallMod("describeAge", DynValue.NewNumber(unixMilliseconds)).String;
 
@@ -1046,6 +1051,8 @@ internal sealed class ModScriptHost
         Table bodyDamage = new(_script);
         bodyDamage.Set("getHealth", DynValue.NewCallback((_, _) => DynValue.NewNumber(Health)));
         bodyDamage.Set("HasInjury", DynValue.NewCallback((_, _) => DynValue.NewBoolean(HasInjury)));
+        bodyDamage.Set("isInfected", DynValue.NewCallback((_, _) => DynValue.NewBoolean(IsInfected)));
+        bodyDamage.Set("getNumPartsBitten", DynValue.NewCallback((_, _) => DynValue.NewNumber(BittenPartCount)));
 
         Table chunk = new(_script);
         chunk.Set("flagForHotSave", DynValue.NewCallback((_, _) => SaveLiveSavePart(LIVE_SAVE_BACKGROUND_PART)));
@@ -1200,7 +1207,8 @@ internal sealed record ModBackupRow(
     string GameDateText,
     string CharacterName,
     string PlayerState,
-    ModCharacterFacts? Facts);
+    ModCharacterFacts? Facts,
+    string? Trouble);
 
 internal sealed record ModCharacterFacts(int HoursSurvived, int Kills, string Condition);
 

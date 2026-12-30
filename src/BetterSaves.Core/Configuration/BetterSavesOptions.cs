@@ -40,8 +40,6 @@ public sealed record BetterSavesOptions
     /// </summary>
     public string BackupRootPath { get; init; } = string.Empty;
 
-    public bool SaveGameBeforeBackup { get; init; } = true;
-
     /// <summary>
     /// The number of the last change from the game's options page written into this file.
     /// </summary>

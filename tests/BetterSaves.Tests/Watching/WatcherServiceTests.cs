@@ -169,6 +169,42 @@ public sealed class WatcherServiceTests
     }
 
     [Fact]
+    public void ABiteWhileTheGameStillWritesTheLiveSaveIsWrittenDownToo()
+    {
+        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
+        workspace.WriteSampleSave();
+        GameStandIn.AgeTheClockFile(workspace);
+        ModChannel channel = new(workspace.Paths.ModChannelDirectoryPath);
+        using SimulatedGame game = new(workspace);
+        game.Mod.OnLiveSavePart = partName =>
+        {
+            if (partName != ModScriptHost.LIVE_SAVE_BACKGROUND_PART)
+            {
+                return;
+            }
+
+            _ = Task.Run(() =>
+            {
+                Thread.Sleep(BACKGROUND_SAVE_DELAY);
+                game.Mod.HasInjury = true;
+                game.Mod.BittenPartCount = 1;
+                game.Mod.IsInfected = true;
+                Waiting.Until(() => channel.TryReadReport() is { Game.Infection: not null }, "The mod never reported the bite.");
+                GameStandIn.WriteBackgroundSave(workspace);
+            });
+        };
+        game.Start();
+        using RunningWatcher watcher = new(workspace, FAST_TIMINGS);
+
+        BackupDescriptor backup = watcher.WaitForBackups(1)[0];
+
+        GameSnapshotInfo? recordedGame = BackupVerifier.TryReadManifest(backup.FilePath)?.Game;
+        Assert.Equal(SaveCompleteness.Live, backup.Completeness);
+        Assert.Equal(CharacterInfection.Bite, recordedGame?.Infection);
+        Assert.EndsWith(", a little hurt)", recordedGame?.CharacterName, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ALiveSaveWhoseBackgroundSaveNeverRanIsNotLabelledLive()
     {
         using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName() });
@@ -372,20 +408,6 @@ public sealed class WatcherServiceTests
 
         Assert.Equal(BackupKind.Scheduled, backup.Kind);
         Assert.Equal(SaveCompleteness.HotSave, backup.Completeness);
-    }
-
-    [Fact]
-    public void WhenTheModMustNotSaveTheGameItsReportIsEnoughForACopy()
-    {
-        using TestWorkspace workspace = new(new BetterSavesOptions { GameProcessName = CurrentProcessName(), SaveGameBeforeBackup = false });
-        workspace.WriteSampleSave();
-        using SimulatedGame game = new(workspace);
-        game.Start();
-        using FileStream openDatabase = GameStandIn.OpenDatabase(workspace);
-        using RunningWatcher watcher = new(workspace, FAST_TIMINGS with { ModStartTimeout = NEVER_IN_A_TEST });
-
-        Assert.Equal(SaveCompleteness.HotSave, watcher.WaitForBackups(1)[0].Completeness);
-        Assert.Empty(game.Mod.SavedLiveSaveParts);
     }
 
     [Fact]
@@ -593,14 +615,14 @@ public sealed class WatcherServiceTests
         watcher.WaitForBackups(1);
 
         game.Mod.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
-        game.Mod.SetTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY, false);
+        game.Mod.SetTickBox(ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY, false);
         game.Mod.PressApply();
 
         BetterSavesOptions savedOptions = WaitFor(
             () => TryReadSettingsFile(workspace) is { MaxBackupCount: 40 } changedOptions ? changedOptions : null,
             $"The change made in the game never reached the settings file. The watcher's log:{Environment.NewLine}{watcher.Log}");
 
-        Assert.False(savedOptions.SaveGameBeforeBackup);
+        Assert.False(savedOptions.DeleteBackupsOfDeletedGames);
         Assert.True(savedOptions.ModSettingsRevision > 0);
 
         Assert.Equal(workspace.Options.ZomboidUserPath, savedOptions.ZomboidUserPath);
@@ -1261,6 +1283,23 @@ public sealed class WatcherServiceTests
         WatcherCommands.RequestStop(workspace.Paths.CommandDirectoryPath);
 
         Assert.True(watcher.WaitForExit(BACKUP_WAIT_TIMEOUT), "The watcher did not end after a stop request.");
+    }
+
+    [Fact]
+    public void TwoStopRequestsAtTheSameMomentAreOne()
+    {
+        using TestWorkspace workspace = new();
+        string commandDirectoryPath = workspace.Paths.CommandDirectoryPath;
+        WatcherCommands.RequestStop(commandDirectoryPath);
+        string requestFilePath = Assert.Single(Directory.GetFiles(commandDirectoryPath));
+
+        using (new FileStream(requestFilePath, FileMode.Open, FileAccess.Write, FileShare.Read))
+        {
+            WatcherCommands.RequestStop(commandDirectoryPath);
+        }
+
+        Assert.True(WatcherCommands.TryTakeStop(commandDirectoryPath));
+        Assert.False(WatcherCommands.TryTakeStop(commandDirectoryPath));
     }
 
     [Fact]

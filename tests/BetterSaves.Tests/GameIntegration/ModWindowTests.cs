@@ -114,6 +114,10 @@ public sealed class ModWindowTests : IDisposable
     private const double PICTURE_OWN_SIDE = 256;
     private const double PICTURE_MINIMUM_SIDE = 64;
 
+    // The red, green and blue of BetterSavesWindow.lua's COLOR.TEXT and COLOR.WARNING.
+    private const string TEXT_COLOR = "0.9 0.9 0.9";
+    private const string WARNING_COLOR = "1 0.6 0.3";
+
     // Too long for its place in the window at any text size.
     private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
     private const string LONG_ANSWER_START = "The backup failed: ";
@@ -211,6 +215,88 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
         Assert.False(IsWindowButtonUsable(BACK_UP_BUTTON));
+    }
+
+    [Fact]
+    public void ABackupFromAfterABiteSaysSoInItsRowBehindTheNameAndInTheQuestion()
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40", CharacterInfection.Bite),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:30"));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal(WARNING_COLOR, ReadDrawnColor("21 Jul 1993, 09:40  (bitten)"));
+        Assert.Equal(WARNING_COLOR, ReadDrawnColor($"{CHARACTER_NAME}, bitten"));
+        Assert.Equal(TEXT_COLOR, ReadDrawnColor("21 Jul 1993, 09:30"));
+
+        ClickWindowButton(RESTORE_BUTTON);
+        Assert.Contains("The character is bitten in this backup.", ReadConfirmationText(), StringComparison.Ordinal);
+        AnswerConfirmation(NO);
+
+        PickWindowRow(2);
+        DrawFrame();
+        Assert.Equal(TEXT_COLOR, ReadDrawnColor(CHARACTER_NAME));
+        ClickWindowButton(RESTORE_BUTTON);
+        Assert.DoesNotContain("in this backup", ReadConfirmationText(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnInfectionThatTheGameHidesIsNotInTheWindowUntilTheCharacterHasDied()
+    {
+        _mod.StartGame();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, "1993-07-21 09:40", CharacterInfection.Hidden));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+        ClickMenuScreenButton();
+
+        Assert.DoesNotContain("infected", DrawFrame(), StringComparison.Ordinal);
+        ClickWindowButton(RESTORE_BUTTON);
+        Assert.DoesNotContain("infected", ReadConfirmationText(), StringComparison.Ordinal);
+        AnswerConfirmation(NO);
+        ClickWindowButton(CLOSE_BUTTON);
+
+        DieAndOpenTheWindow();
+
+        Assert.Equal(WARNING_COLOR, ReadDrawnColor("21 Jul 1993, 09:40  (infected)"));
+        Assert.Equal(WARNING_COLOR, ReadDrawnColor($"{CHARACTER_NAME}, infected"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AfterADeathByABiteTheListOpensAtTheNewestBackupFromBeforeTheBite(bool canGameScrollToARow)
+    {
+        const int BITTEN_COUNT = 50;
+        const int HEALTHY_COUNT = 10;
+        const int MINUTES_FROM_BITE_TO_DEATH = 150;
+
+        if (!canGameScrollToARow)
+        {
+            _mod.Evaluate("ISScrollingListBox.ensureVisible = nil");
+        }
+
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            [
+                .. Enumerable.Range(1, BITTEN_COUNT).Select(minutesAgo => Listing(_workspace.Identity, minutesAgo, PlayerState.Alive, CHARACTER_NAME, infection: CharacterInfection.Bite)),
+                .. Enumerable.Range(MINUTES_FROM_BITE_TO_DEATH, HEALTHY_COUNT).Select(minutesAgo => Listing(_workspace.Identity, minutesAgo, PlayerState.Alive, CHARACTER_NAME))
+            ]);
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+
+        DieAndOpenTheWindow();
+
+        Assert.Equal(BackupFileName(MINUTES_FROM_BITE_TO_DEATH), ReadPickedFile());
+
+        // One bitten row above the picked one and two healthy ones below it are in view.
+        int[] rowsInView = [BITTEN_COUNT, BITTEN_COUNT + 1, BITTEN_COUNT + 2, BITTEN_COUNT + 3];
+        Assert.All(rowsInView, rowNumber => Assert.Equal(canGameScrollToARow, IsWindowRowInView(rowNumber)));
     }
 
     [Fact]
@@ -1835,8 +1921,7 @@ public sealed class ModWindowTests : IDisposable
 
         Assert.True(HasOpenButton(DEATH_BUTTON_TITLE));
 
-        _mod.Evaluate($"TestUi.findOpenButton('{DEATH_BUTTON_TITLE}'):forceClick()");
-        DrawFrame();
+        ClickDeathScreenButton();
 
         Assert.Equal(3, ReadWindowRows().Count);
         Assert.Equal(BackupFileName(minutesAgo: 3), ReadPickedFile());
@@ -2044,6 +2129,40 @@ public sealed class ModWindowTests : IDisposable
 
     private string ReadPickedFile() => _mod.Evaluate("return BetterSavesWindow.instance:getPickedBackup().file").String;
 
+    private bool IsWindowRowInView(int rowNumber) => _mod.Evaluate(
+        $$"""
+        local list = {{WINDOW}}.{{LIST}}
+        local top = list.yScroll + ({{rowNumber}} - 1) * list.itemheight
+        return top >= 0 and top + list.itemheight <= list.height
+        """).Boolean;
+
+    private string ReadDrawnColor(string drawnText) => _mod.Evaluate(
+        $$"""
+        for _, drawing in ipairs(TestUi.drawings) do
+            if drawing.kind == "text" and drawing.text == "{{drawnText}}" then
+                return table.concat({ drawing.red, drawing.green, drawing.blue }, " ")
+            end
+        end
+        error("Nothing drew the text {{drawnText}}")
+        """).String;
+
+    private void DieAndOpenTheWindow()
+    {
+        _mod.IsPlayerDead = true;
+        _mod.RaisePlayerDeath();
+        _nowUnixMilliseconds += MILLISECONDS_PER_MINUTE;
+        DrawFrame();
+        _mod.Evaluate("TestUi.showDeathScreenButtons()");
+        DrawFrame();
+        ClickDeathScreenButton();
+    }
+
+    private void ClickDeathScreenButton()
+    {
+        _mod.Evaluate($"TestUi.findOpenButton('{DEATH_BUTTON_TITLE}'):forceClick()");
+        DrawFrame();
+    }
+
     private void ClickWindowButton(string buttonName) => _mod.Evaluate($"BetterSavesWindow.instance.{buttonName}:forceClick()");
 
     private bool IsWindowControlVisible(string controlName) => _mod.Evaluate($"return BetterSavesWindow.instance.{controlName}:isVisible()").Boolean;
@@ -2233,7 +2352,7 @@ public sealed class ModWindowTests : IDisposable
             revision: 5,
             [
                 OfSize(Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Dead, $"{LONG_CHARACTER_NAME} {WIDEST_FACTS}", "1993-09-28 23:59"), megabytes: 999) with { Absence = absence },
-                Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, $"{CHARACTER_NAME} {WIDEST_FACTS}", "1993-07-21 09:40"),
+                AsSafetyCopy(Listing(_workspace.Identity, minutesAgo: 59, PlayerState.Alive, $"{CHARACTER_NAME} {WIDEST_FACTS}", "1993-09-28 23:59", CharacterInfection.Hidden)),
                 Listing(_workspace.Identity, minutesAgo: 600, PlayerState.Dead, CHARACTER_NAME),
                 Listing(_workspace.Identity, minutesAgo: 9_000),
                 .. olderListings ?? []
@@ -2267,6 +2386,12 @@ public sealed class ModWindowTests : IDisposable
         return mod;
     }
 
+    /// <summary>
+    /// Its row has the longest text on the right.
+    /// </summary>
+    private static BackupListing AsSafetyCopy(BackupListing listing) =>
+        listing with { Backup = listing.Backup with { Kind = BackupKind.PreRestore } };
+
     private static BackupListing OfSize(BackupListing listing, double megabytes) =>
         listing with { Backup = listing.Backup with { SizeBytes = (long)(megabytes * BYTES_PER_MEGABYTE) } };
 
@@ -2276,7 +2401,13 @@ public sealed class ModWindowTests : IDisposable
     /// <summary>
     /// Describes a backup that was made the given number of minutes before the test began.
     /// </summary>
-    private static BackupListing Listing(SaveIdentity identity, int minutesAgo, PlayerState? playerState = null, string? characterName = null, string? gameDateText = null)
+    private static BackupListing Listing(
+        SaveIdentity identity,
+        int minutesAgo,
+        PlayerState? playerState = null,
+        string? characterName = null,
+        string? gameDateText = null,
+        CharacterInfection? infection = null)
     {
         DateTimeOffset createdUtc = DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-minutesAgo);
 
@@ -2294,7 +2425,7 @@ public sealed class ModWindowTests : IDisposable
             CreatedUtc = createdUtc,
             Game = playerState is null && characterName is null && gameDateText is null
                 ? null
-                : new GameSnapshotInfo { PlayerState = playerState, CharacterName = characterName, GameDateText = gameDateText }
+                : new GameSnapshotInfo { PlayerState = playerState, CharacterName = characterName, GameDateText = gameDateText, Infection = infection }
         };
     }
 

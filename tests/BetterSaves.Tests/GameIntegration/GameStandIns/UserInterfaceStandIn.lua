@@ -313,6 +313,7 @@ function ISScrollingListBox:new(x, y, width, height)
     list.selected = 1
     list.count = 0
     list.itemheight = FONT_HEIGHT + 14
+    list.yScroll = 0
     return list
 end
 
@@ -334,6 +335,19 @@ function ISScrollingListBox:removeItemByIndex(index)
     return table.remove(self.items, index)
 end
 
+-- The game scrolls there within some frames, and only as far as it must.
+function ISScrollingListBox:ensureVisible(index)
+    if index < 1 or index > #self.items then
+        return
+    end
+    local top = (index - 1) * self.itemheight
+    if top <= -self.yScroll then
+        self.yScroll = -top
+    elseif top + self.itemheight > -self.yScroll + self.height then
+        self.yScroll = self.height - top - self.itemheight
+    end
+end
+
 function ISScrollingListBox:setOnMouseDoubleClick(target, onMouseDoubleClick)
     self.onmousedblclick = onMouseDoubleClick
     self.target = target
@@ -347,7 +361,7 @@ function ISScrollingListBox:prerender()
     local color = self.backgroundColor
     self:drawRect(0, 0, self.width, self.height, color.a, color.r, color.g, color.b)
 
-    local y = 0
+    local y = self.yScroll
     for index, item in ipairs(self.items) do
         item.index = index
         y = self:doDrawItem(y, item, false)

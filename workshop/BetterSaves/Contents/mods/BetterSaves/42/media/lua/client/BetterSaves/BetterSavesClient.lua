@@ -2,7 +2,7 @@
 
 BetterSaves = BetterSaves or {}
 
-local MOD_VERSION = "1.0.3"
+local MOD_VERSION = "1.0.4"
 local PROTOCOL_VERSION = 1
 
 local REQUIRED_WATCHER_VERSION = "0.1.0"
@@ -127,6 +127,9 @@ local PLAYER_STATE_ALIVE = "alive"
 local PLAYER_STATE_DEAD = "dead"
 local PLAYER_STATE_UNKNOWN = ""
 
+-- The game never tells the player about a hidden one, which comes from a scratch or a cut.
+local INFECTION = { NONE = "", BITE = "bite", HIDDEN = "hidden" }
+
 -- The words and limits are those of the game's own injury moodle.
 local CONDITION = {
     FULL_HEALTH = 100,
@@ -221,6 +224,8 @@ local SLIDER_SHIFT_STEP_COUNT = 10
 
 -- Every key here is also in ModProtocol.cs.
 local BACKUP_INTERVAL_KEY = "backupIntervalSeconds"
+-- A helper before 1.0.4 can still have this off, and the options page no longer turns it on.
+local SAVE_GAME_KEY = "saveGameBeforeBackup"
 local SETTING_DEFINITIONS = {
     {
         key = BACKUP_INTERVAL_KEY, kind = SETTING_KIND_NUMBER, fallback = 60, minimum = 30, maximum = 300, step = 10,
@@ -228,26 +233,21 @@ local SETTING_DEFINITIONS = {
     },
     {
         key = "maxBackupCount", kind = SETTING_KIND_NUMBER, fallback = 50, minimum = 20, maximum = 200, step = 1,
-        label = "Backups kept",
+        label = "Newest backups kept per save",
     },
     {
         key = "dailyBackupCount", kind = SETTING_KIND_NUMBER, fallback = 7, minimum = 0, maximum = 30, step = 1,
-        label = "Daily backups kept",
-    },
-    {
-        key = "saveGameBeforeBackup", kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Save the game before a backup",
-        tooltip = "The game keeps running. Off, a backup holds only what the game saved by itself.",
-    },
-    {
-        key = "showNotices", kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Show Spiffo while a backup is made",
-        tooltip = "Warnings always show.",
+        label = "Older real days with a backup each",
     },
     {
         key = "deleteBackupsOfDeletedGames", kind = SETTING_KIND_FLAG, fallback = true,
         label = "Delete backups of deleted games",
         tooltip = "30 days after you delete the game on the Load screen.",
+    },
+    {
+        key = "showNotices", kind = SETTING_KIND_FLAG, fallback = true,
+        label = "Show Spiffo while a backup is made",
+        tooltip = "Warnings always show.",
     },
     {
         key = "startWithWindows", kind = SETTING_KIND_FLAG, fallback = true,
@@ -266,6 +266,7 @@ local state = {
     sessionId = "",
     lastPollMs = 0,
     lastReportMs = 0,
+    reportedInfection = INFECTION.NONE,
     lastSeenRequestId = 0,
     lastRequestId = 0,
     lastRequestResult = "",
@@ -296,6 +297,7 @@ local state = {
     settingsSentAtMs = 0,
     isSettingsAnswerAwaited = false,
     wasSettingsDelayWarned = false,
+    hasTurnedGameSavesOn = false,
     loadedAtMs = 0,
     firstLookMs = nil,
     hasWatcherFile = false,
@@ -421,6 +423,14 @@ local function readCondition(player)
     end
     local isHurt = lostHealth > CONDITION.LITTLE_HURT_OVER or bodyDamage:HasInjury()
     return isHurt and CONDITION.LITTLE_HURT or CONDITION.HEALTHY
+end
+
+function INFECTION.read(player)
+    local bodyDamage = tryGet(function() return player:getBodyDamage() end, nil)
+    if not tryGet(function() return bodyDamage:isInfected() end, false) then
+        return INFECTION.NONE
+    end
+    return tryGet(function() return bodyDamage:getNumPartsBitten() > 0 end, false) and INFECTION.BITE or INFECTION.HIDDEN
 end
 
 local function describeFacts(player)
@@ -619,6 +629,7 @@ local function writeReport()
     local nowMs = getTimestampMs()
     local player = tryGet(getPlayer, nil)
     local liveSave = state.lastLiveSave or {}
+    local infection = INFECTION.read(player)
 
     writeLines(MOD_FILE_NAME, {
         "protocol=" .. PROTOCOL_VERSION,
@@ -628,6 +639,7 @@ local function writeReport()
         "gameMode=" .. toSingleLine(tryGet(readGameMode, "")),
         "saveName=" .. toSingleLine(tryGet(function() return getWorld():getWorld() end, "")),
         "playerState=" .. readPlayerState(player),
+        "infection=" .. infection,
         "gameVersion=" .. toSingleLine(tryGet(function() return getCore():getVersion() end, "")),
         "gameDateText=" .. tryGet(readGameDateText, ""),
         "characterName=" .. toSingleLine(player and tryGet(function() return readCharacterName(player) .. describeFacts(player) end, "") or ""),
@@ -652,6 +664,14 @@ local function writeReport()
     })
 
     state.lastReportMs = nowMs
+    state.reportedInfection = infection
+end
+
+-- The game writes the character up to a second after a live save has asked for it, so a bite in between must be known before the copy.
+function INFECTION.follow()
+    if INFECTION.read(tryGet(getPlayer, nil)) ~= state.reportedInfection then
+        writeReport()
+    end
 end
 
 local function toSettingText(definition, value)
@@ -689,6 +709,9 @@ local function writeSettingsFile()
             lines[#lines + 1] = definition.key .. "=" .. toSettingText(definition, value)
         end
     end
+    if state.pendingSettingMap[SAVE_GAME_KEY] then
+        lines[#lines + 1] = SAVE_GAME_KEY .. "=" .. TRUE_VALUE
+    end
     lines[#lines + 1] = TERMINATOR_KEY .. "=" .. TERMINATOR_VALUE
 
     writeLines(SETTINGS_FILE_NAME, lines)
@@ -709,6 +732,11 @@ local function restoreSentSettings()
     end
 end
 
+-- Higher than every number either side has used, so the watcher cannot take the change for an old one.
+local function raiseSettingsRevision(nowMs)
+    state.sentSettingsRevision = math.max(nowMs, math.max(state.sentSettingsRevision, state.watcherSettingsRevision) + 1)
+end
+
 local function sendSettingsChange()
     if isEmpty(state.unsentSettingMap) then
         return
@@ -721,8 +749,7 @@ local function sendSettingsChange()
     state.unsentSettingMap = {}
 
     local nowMs = getTimestampMs()
-    -- Higher than every number either side has used, so the watcher cannot take the change for an old one.
-    state.sentSettingsRevision = math.max(nowMs, math.max(state.sentSettingsRevision, state.watcherSettingsRevision) + 1)
+    raiseSettingsRevision(nowMs)
     state.settingsSentAtMs = nowMs
     state.isSettingsAnswerAwaited = true
     state.wasSettingsDelayWarned = false
@@ -787,10 +814,9 @@ end
 
 local function describeSettings(valueMap)
     local intervalSeconds = readNumber(valueMap, BACKUP_INTERVAL_KEY)
-    local saveText = valueMap.saveGameBeforeBackup == FALSE_VALUE and " The game is not saved before a backup." or ""
 
     return "Better Saves: settings saved. Backup every " .. (intervalSeconds and describeSeconds(intervalSeconds) or "?")
-        .. ", keeping " .. (valueMap.maxBackupCount or "?") .. "." .. saveText
+        .. ", keeping " .. (valueMap.maxBackupCount or "?") .. "."
 end
 
 local function syncSettings(valueMap)
@@ -819,6 +845,13 @@ local function syncSettings(valueMap)
     if state.isSettingsAnswerAwaited then
         state.isSettingsAnswerAwaited = false
         showNotice(describeSettings(valueMap), false, true)
+    end
+
+    if valueMap[SAVE_GAME_KEY] == FALSE_VALUE and not state.hasTurnedGameSavesOn then
+        state.hasTurnedGameSavesOn = true
+        state.pendingSettingMap[SAVE_GAME_KEY] = true
+        raiseSettingsRevision(getTimestampMs())
+        writeSettingsFile()
     end
 end
 
@@ -1040,7 +1073,7 @@ local function advanceLiveSave()
     end
 
     local succeeded, problem = pcall(continueLiveSave, liveSave)
-    if not succeeded and state.liveSave == liveSave then
+    if not succeeded and state.lastRequestId ~= liveSave.requestId then
         state.liveSave = nil
         state.lastRequestId = liveSave.requestId
         state.lastRequestResult = RESULT_FAILED_PREFIX .. toSingleLine(problem)
@@ -1200,6 +1233,8 @@ local function readBackupList()
                 picture = ""
             end
             local characterName, facts = splitFacts(valueMap[prefix .. "characterName"] or "")
+            local playerState = valueMap[prefix .. "playerState"] or ""
+            local newerBackup = save.backups[#save.backups]
             save.backups[#save.backups + 1] = {
                 picture = picture,
                 pictureUnixMs = picture ~= "" and readNumber(valueMap, prefix .. "pictureUnixMs") or 0,
@@ -1213,7 +1248,9 @@ local function readBackupList()
                 gameDateText = valueMap[prefix .. "gameDateText"] or "",
                 characterName = characterName,
                 facts = facts,
-                playerState = valueMap[prefix .. "playerState"] or "",
+                playerState = playerState,
+                infection = valueMap[prefix .. "infection"] or INFECTION.NONE,
+                hasLaterDeath = newerBackup ~= nil and (newerBackup.hasLaterDeath or newerBackup.playerState == PLAYER_STATE_DEAD),
             }
         end
     end
@@ -1260,15 +1297,20 @@ local function findBackups(saveKey)
     return match and match.backups or {}
 end
 
-local function findNewestLivingBackup(saveKey)
+-- An infected character dies again, so the newest backup from before its infection comes first.
+local function findBackupToGoBackTo(saveKey)
+    local newestLivingBackup = nil
     for _, backup in ipairs(findBackups(saveKey)) do
         -- A backup from before the death holds a living character, whatever it says about itself.
         local isFromBeforeDeath = state.diedAtMs == 0 or backup.unixMs < state.diedAtMs
         if backup.playerState ~= PLAYER_STATE_DEAD and isFromBeforeDeath then
-            return backup
+            newestLivingBackup = newestLivingBackup or backup
+            if backup.infection == INFECTION.NONE and backup.characterName == newestLivingBackup.characterName then
+                return backup
+            end
         end
     end
-    return nil
+    return newestLivingBackup
 end
 
 local function describeAge(unixMs, nowMs)
@@ -1719,6 +1761,7 @@ local function onTick()
         state.lastPollMs = nowMs
         if state.isActive then
             followFullSaveMoment(nowMs)
+            INFECTION.follow()
         end
         pollWatcher(nowMs)
     end
@@ -1756,6 +1799,9 @@ local function onGameStart()
     state.notice = nil
     state.indicator = nil
     state.diedAtMs = 0
+    if state.activity and state.activity.isLoadingSave then
+        showStage(COMMAND.RESTORE, STAGE.DONE, TEXT.RESTORE_DONE)
+    end
 
     -- The watcher's file was written for an earlier session, so its notice is not shown again.
     local valueMap = readValues(WATCHER_FILE_NAME)
@@ -2041,6 +2087,9 @@ local function registerOptions()
     options.apply = function()
         runGuarded("sending the changed settings", sendSettingsChange)
     end
+
+    -- The game glues the saved line of a setting it no longer knows to the line of another mod.
+    options.dict[SAVE_GAME_KEY] = {}
 end
 
 BetterSaves.VERSION = MOD_VERSION
@@ -2048,6 +2097,7 @@ BetterSaves.REQUIRED_WATCHER_VERSION = REQUIRED_WATCHER_VERSION
 BetterSaves.HEALTH = HEALTH
 BetterSaves.STAGE = STAGE
 BetterSaves.COMMAND = COMMAND
+BetterSaves.TROUBLE = { DEAD = "dead", BITTEN = "bitten", INFECTED = "infected" }
 
 BetterSaves.OFF_TITLE = "Better Saves is off"
 BetterSaves.HOW_TO_START = START_ENTRY.HOW_TO_START
@@ -2112,8 +2162,20 @@ function BetterSaves.getBackupListRevision()
     return state.backupList.revision
 end
 
-function BetterSaves.findNewestLivingBackup(saveKey)
-    return findNewestLivingBackup(saveKey)
+function BetterSaves.findBackupToGoBackTo(saveKey)
+    return findBackupToGoBackTo(saveKey)
+end
+
+-- A hidden infection stays a secret until the character has died.
+function BetterSaves.findTrouble(backup)
+    if backup.playerState == PLAYER_STATE_DEAD then
+        return BetterSaves.TROUBLE.DEAD
+    end
+    if backup.infection == INFECTION.BITE then
+        return BetterSaves.TROUBLE.BITTEN
+    end
+    local isDeathKnown = backup.hasLaterDeath or backup.unixMs < state.diedAtMs
+    return backup.infection == INFECTION.HIDDEN and isDeathKnown and BetterSaves.TROUBLE.INFECTED or nil
 end
 
 function BetterSaves.describeAge(unixMs)

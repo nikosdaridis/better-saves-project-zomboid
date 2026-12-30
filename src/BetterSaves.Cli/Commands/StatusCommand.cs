@@ -40,13 +40,9 @@ internal static class StatusCommand
             ? string.Create(CultureInfo.InvariantCulture, $" + one per day for {context.Options.DailyBackupCount} days")
             : string.Empty;
 
-        string saveText = context.Options.SaveGameBeforeBackup
-            ? "the game saved before each backup without stopping it"
-            : "the game not saved before a backup";
-
         Console.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"Settings       every {IntervalText.Describe(context.Options.BackupInterval)}, keep the newest {context.Options.MaxBackupCount}{dailyText}, {saveText}"));
+            $"Settings       every {IntervalText.Describe(context.Options.BackupInterval)}, keep the newest {context.Options.MaxBackupCount}{dailyText}"));
         Console.WriteLine($"Backups in     {context.Paths.BackupRootPath}");
 
         if (lastStatus?.LastBackupUtc is DateTimeOffset lastBackupUtc)

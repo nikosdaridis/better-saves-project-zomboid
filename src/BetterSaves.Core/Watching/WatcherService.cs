@@ -163,7 +163,7 @@ public sealed class WatcherService : IDisposable
     private TimeSpan BackupInterval => _timings.BackupIntervalOverride ?? _options.BackupInterval;
 
     private string SettingsSummary =>
-        $"every {IntervalText.Describe(BackupInterval)}, keeping {_options.MaxBackupCount} recent and {_options.DailyBackupCount} daily backups, {DescribeGameSaves(_options)}";
+        $"every {IntervalText.Describe(BackupInterval)}, keeping {_options.MaxBackupCount} recent and {_options.DailyBackupCount} daily backups";
 
     public static bool IsRunningFor(string homeDirectoryPath) =>
         CrossProcessLock.IsHeld(SINGLE_INSTANCE_LOCK_PURPOSE, homeDirectoryPath);
@@ -520,10 +520,6 @@ public sealed class WatcherService : IDisposable
     private GoneSaveBackups CreateGoneSaveBackups() =>
         new(_paths, _options, _timings, _repository, _restorer, _recycleBin, _timeProvider, _log);
 
-    private static string DescribeGameSaves(BetterSavesOptions options) => options.SaveGameBeforeBackup
-        ? "the game saved before each backup without stopping it"
-        : "the game not saved before a backup";
-
     private void EnsureListeners()
     {
         if (_activityMonitor is { HasFailed: true })
@@ -771,10 +767,9 @@ public sealed class WatcherService : IDisposable
         // Read again, since the mod may have written since the pass began.
         ModReport? modReport = ReadModReport();
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        bool isModHeard = IsModHeard(session.Identity, game, modReport);
-        bool isModActive = isModHeard && _options.SaveGameBeforeBackup;
+        bool isModActive = IsModActive(session.Identity, game, modReport);
         bool isSaveLoaded = IsSaveLoaded(session, game, isModActive, now);
-        session.WithoutModSinceUtc = isSaveLoaded && !isModHeard ? session.WithoutModSinceUtc ?? session.LastChangeUtc : null;
+        session.WithoutModSinceUtc = isSaveLoaded && !isModActive ? session.WithoutModSinceUtc ?? session.LastChangeUtc : null;
 
         SaveSituation situation = new()
         {
@@ -826,10 +821,7 @@ public sealed class WatcherService : IDisposable
             ? modReport.Game with { FullSaveDurationMilliseconds = null }
             : null;
 
-    private bool IsModActive(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport) =>
-        _options.SaveGameBeforeBackup && IsModHeard(identity, game, modReport);
-
-    private bool IsModHeard(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport)
+    private bool IsModActive(SaveIdentity identity, GameProcessInfo? game, ModReport? modReport)
     {
         if (game is null || modReport is null || modReport.Identity != identity)
         {
@@ -933,8 +925,16 @@ public sealed class WatcherService : IDisposable
     private void CaptureAfterQuiet(SaveSession session, BackupKind kind, SaveCompleteness completeness, GameSnapshotInfo? game, CancellationToken cancellationToken)
     {
         WaitForQuiet(session, cancellationToken);
-        RunBackup(session, kind, completeness, game, cancellationToken);
+        RunBackup(session, kind, completeness, FollowLateInfection(session.Identity, game), cancellationToken);
     }
+
+    /// <summary>
+    /// The game writes the character up to a second after the mod's answer, and a bite can come in between.
+    /// </summary>
+    private GameSnapshotInfo? FollowLateInfection(SaveIdentity identity, GameSnapshotInfo? game) =>
+        game is { Infection: null } && ReadModReport() is { Game.Infection: not null } laterReport && laterReport.Identity == identity
+            ? game with { Infection = laterReport.Game.Infection, CharacterName = laterReport.Game.CharacterName }
+            : game;
 
     private void WaitForQuiet(SaveSession session, CancellationToken cancellationToken)
     {

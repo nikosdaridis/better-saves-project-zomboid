@@ -323,7 +323,10 @@ internal sealed class SaveWriterLoop : IDisposable
     private readonly CancellationTokenSource _stopSource = new();
     private readonly Thread _thread;
 
-    public SaveWriterLoop(TestWorkspace workspace, string fileName, TimeSpan? writeInterval = null)
+    /// <summary>
+    /// With more than one file it writes them one after another, over and over.
+    /// </summary>
+    public SaveWriterLoop(TestWorkspace workspace, string fileName, TimeSpan? writeInterval = null, int fileCount = 1)
     {
         CancellationToken stopToken = _stopSource.Token;
 
@@ -335,7 +338,7 @@ internal sealed class SaveWriterLoop : IDisposable
             {
                 try
                 {
-                    workspace.WriteSaveFile(fileName, [writeNumber++]);
+                    workspace.WriteSaveFile(fileCount == 1 ? fileName : $"{writeNumber % fileCount}_{fileName}", [writeNumber++]);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {

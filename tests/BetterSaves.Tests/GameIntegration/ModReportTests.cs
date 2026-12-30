@@ -136,16 +136,15 @@ public sealed class ModReportTests : IDisposable
     }
 
     [Theory]
-    [InlineData(90, 1, 0, false, false, "a backup every 1 min 30 s, the newest 1, none a day, without saving the game first, backups of deleted games kept")]
-    [InlineData(600, 5, 1, true, true, "a backup every 10 min, the newest 5, one a day for 1 day")]
-    public void TheReportSaysHowTheHelperIsSet(int intervalSeconds, int newestCount, int dayCount, bool savesGameFirst, bool deletesBackupsOfDeletedGames, string expectedText)
+    [InlineData(90, 1, 0, false, "a backup every 1 min 30 s, the newest 1, none a day, backups of deleted games kept")]
+    [InlineData(600, 5, 1, true, "a backup every 10 min, the newest 5, one a day for 1 day")]
+    public void TheReportSaysHowTheHelperIsSet(int intervalSeconds, int newestCount, int dayCount, bool deletesBackupsOfDeletedGames, string expectedText)
     {
         Announce(settings: new BetterSavesOptions
         {
             BackupIntervalSeconds = intervalSeconds,
             MaxBackupCount = newestCount,
             DailyBackupCount = dayCount,
-            SaveGameBeforeBackup = savesGameFirst,
             DeleteBackupsOfDeletedGames = deletesBackupsOfDeletedGames
         });
 

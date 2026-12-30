@@ -18,6 +18,7 @@ Funciona com a Build 42, testado na 42.23. Só para um jogador (singleplayer). P
 [*][b]Save automático e backup[/b] a cada 60 segundos, sem travamentos nem lag. Os 50 backups mais recentes são mantidos, e mais um por dia dos últimos 7 dias. Você escolhe o intervalo e a quantidade.
 [*][b]Um gerenciador de saves dentro do jogo:[/b] o menu principal, o menu de pausa e a tela Carregar mostram seus backups, com uma imagem, a data no jogo e se o seu personagem estava vivo.
 [*][b]Depois de morrer,[/b] clique em [b]Go back to a backup[/b] (voltar a um backup). O mais recente em que seu personagem está vivo já vem selecionado.
+[*][b]Foi mordido?[/b] Os últimos 10 backups de antes da mordida são mantidos, e depois da morte o mais recente deles já vem selecionado.
 [*][b]Save rápido:[/b] clique em [b]Back up now[/b] (fazer backup agora) quando quiser.
 [*][b]Nada se perde:[/b] cada backup é verificado, e o save que você substitui também fica guardado como backup.
 [*][b]Os saves que você já tem[/b] também funcionam, e nada muda no mundo do jogo.

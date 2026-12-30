@@ -7,7 +7,15 @@ public static class WatcherCommands
     public static void RequestStop(string commandDirectoryPath)
     {
         Directory.CreateDirectory(commandDirectoryPath);
-        File.WriteAllText(GetStopFilePath(commandDirectoryPath), string.Empty);
+
+        try
+        {
+            File.WriteAllText(GetStopFilePath(commandDirectoryPath), string.Empty);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Another request is being written or taken right now, and one is enough.
+        }
     }
 
     public static bool TryTakeStop(string commandDirectoryPath)

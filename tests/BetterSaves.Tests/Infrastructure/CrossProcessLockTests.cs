@@ -55,6 +55,18 @@ public sealed class CrossProcessLockTests
         Assert.Null(RunOnAnotherThread(() => CrossProcessLock.Acquire(PURPOSE, workspace.HomePath, TimeSpan.Zero).Dispose()));
     }
 
+    [Fact]
+    public void ALockWhoseHolderEndedWithoutLettingGoIsFreeForTheNext()
+    {
+        using TestWorkspace workspace = new();
+        CrossProcessLock? leftBehindLock = null;
+
+        RunOnAnotherThread(() => leftBehindLock = CrossProcessLock.Acquire(PURPOSE, workspace.HomePath, TimeSpan.Zero));
+
+        Assert.Null(RunOnAnotherThread(() => CrossProcessLock.Acquire(PURPOSE, workspace.HomePath, TimeSpan.Zero).Dispose()));
+        GC.KeepAlive(leftBehindLock);
+    }
+
     private static Exception? RunOnAnotherThread(Action action)
     {
         Exception? thrownException = null;

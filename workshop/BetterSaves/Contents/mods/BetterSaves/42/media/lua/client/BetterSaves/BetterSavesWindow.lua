@@ -18,8 +18,8 @@ local RELEASES_PAGE = "https://" .. PROJECT_ADDRESS .. "/releases"
 local INSTALLER_LINK = RELEASES_PAGE .. "/download/v%s/BetterSavesSetup.msi"
 local MULTIPLAYER_GAME_MODE = "Multiplayer"
 local MODAL_YES = "YES"
-local PLAYER_STATE_DEAD = "dead"
 local COMPLETENESS_HOT = "hot"
+local TROUBLE = BetterSaves.TROUBLE
 
 local FONT_HEIGHT_SMALL = getTextManager():getFontHeight(UIFont.Small)
 local FONT_HEIGHT_MEDIUM = getTextManager():getFontHeight(UIFont.Medium)
@@ -30,6 +30,7 @@ local ROW_PADDING = 4
 local QUIET_BUTTON_OPACITY = 0.7
 
 local LIST_MINIMUM_ROW_COUNT = 5
+local ROWS_BELOW_PICKED_ONE = 2
 local SCROLL_BAR_ROOM = BORDER_SPACING * 2
 
 local CONFIRMATION_WIDTH_IN_LINES = 22
@@ -59,6 +60,7 @@ local MONTH_NAMES = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "S
 -- Each of these is the widest text of its kind, so no row is ever cut.
 local TIME_TEMPLATE = "2026-12-28 23:59"
 local GAME_DATE_TEMPLATE = "28 %s 1993, 23:59"
+local TROUBLE_TEMPLATE = TROUBLE.INFECTED
 local FACTS_TEMPLATE = "999 days, 9999 kills, critical injuries"
 local TOTAL_TEMPLATE = "250 backups, 999 MB"
 local WIDEST_AGES_MS = { 0, 59 * TIME.MILLISECONDS_PER_MINUTE, 23 * TIME.MILLISECONDS_PER_HOUR, 999 * TIME.MILLISECONDS_PER_DAY }
@@ -71,6 +73,8 @@ local COLOR = {
     DEAD = { r = 0.95, g = 0.45, b = 0.45 },
     BAR_BACKGROUND = { r = 0.15, g = 0.15, b = 0.15 },
 }
+
+local TROUBLE_COLOR = { [TROUBLE.DEAD] = COLOR.DEAD, [TROUBLE.BITTEN] = COLOR.WARNING, [TROUBLE.INFECTED] = COLOR.WARNING }
 
 local TEXT = {
     TITLE = "Better Saves",
@@ -107,13 +111,12 @@ local TEXT = {
     SPAN_HOURS = " h",
     SPAN_DAYS = " d",
     ROW_GAME_DATE_UNKNOWN = "No in-game date",
-    DEAD = ", dead",
-    DEAD_MARK = "  (dead)",
+    TROUBLE_MARK = "  (%s)",
     CUT_OFF = "...",
     CONFIRM_RESTORE = "Go back to the backup from %s?",
     CONFIRM_KEPT = "Your save as it is now is kept as a backup.",
     CONFIRM_BROUGHT_BACK = "This brings the game back.",
-    CONFIRM_DEAD = "The character is dead in this backup.",
+    CONFIRM_TROUBLE = "The character is %s in this backup.",
     DELETE_NOW = "Delete now",
     CONFIRM_DELETE = "Delete all %s backups of this game? They go to the Recycle Bin.",
     CONFIRM_DELETE_ONE = "Delete the only backup of this game? It goes to the Recycle Bin.",
@@ -417,13 +420,13 @@ local function describeSize(bytes)
 end
 
 local function buildRow(backup, characterLineWidth, pictureLineWidth)
-    local isDead = backup.playerState == PLAYER_STATE_DEAD
+    local trouble = BetterSaves.findTrouble(backup)
     local gameDate = backup.gameDateText ~= "" and toGameDate(backup.gameDateText) or nil
     local characterLine = nil
     if backup.characterName ~= "" then
-        characterLine = fitText(backup.characterName .. (isDead and TEXT.DEAD or ""), characterLineWidth)
+        characterLine = fitText(backup.characterName .. (trouble and TEXT.LIST_SEPARATOR .. trouble or ""), characterLineWidth)
     end
-    local factsLine = backup.facts and fitText(describeFacts(backup.facts, isDead), characterLineWidth) or nil
+    local factsLine = backup.facts and fitText(describeFacts(backup.facts, trouble == TROUBLE.DEAD), characterLineWidth) or nil
     local pictureOlderLine = describePictureOlder(backup)
     if pictureOlderLine then
         pictureOlderLine = fitText(pictureOlderLine, pictureLineWidth)
@@ -432,8 +435,8 @@ local function buildRow(backup, characterLineWidth, pictureLineWidth)
     return {
         backup = backup,
         file = backup.file,
-        isDead = isDead,
-        gameDateLine = (gameDate or TEXT.ROW_GAME_DATE_UNKNOWN) .. (isDead and TEXT.DEAD_MARK or ""),
+        color = trouble and TROUBLE_COLOR[trouble] or COLOR.TEXT,
+        gameDateLine = (gameDate or TEXT.ROW_GAME_DATE_UNKNOWN) .. (trouble and string.format(TEXT.TROUBLE_MARK, trouble) or ""),
         characterLine = characterLine,
         factsLine = factsLine,
         pictureOlderLine = pictureOlderLine,
@@ -463,9 +466,10 @@ local function measureRowWidth()
     for index, ageMs in ipairs(WIDEST_AGES_MS) do
         ages[index] = BetterSaves.describeAge(nowMs - ageMs)
     end
-    local gameDates = { TEXT.ROW_GAME_DATE_UNKNOWN .. TEXT.DEAD_MARK }
+    local widestMark = string.format(TEXT.TROUBLE_MARK, TROUBLE_TEMPLATE)
+    local gameDates = { TEXT.ROW_GAME_DATE_UNKNOWN .. widestMark }
     for _, monthName in ipairs(MONTH_NAMES) do
-        gameDates[#gameDates + 1] = string.format(GAME_DATE_TEMPLATE, monthName) .. TEXT.DEAD_MARK
+        gameDates[#gameDates + 1] = string.format(GAME_DATE_TEMPLATE, monthName) .. widestMark
     end
     local tags = {}
     for _, tag in pairs(ROW_TAG) do
@@ -670,7 +674,8 @@ end
 
 function BetterSavesWindow:fillList()
     local pickedRow = self:getPickedRow()
-    local pickedFile = self.fileToPick or (pickedRow and pickedRow.file)
+    local fileToPick = self.fileToPick
+    local pickedFile = fileToPick or (pickedRow and pickedRow.file)
     self.fileToPick = nil
 
     self.save = BetterSaves.getSave(self.saveKey)
@@ -689,6 +694,10 @@ function BetterSavesWindow:fillList()
         end
     end
     local backupCount = #self.list.items
+    if fileToPick then
+        -- The backup from before a bite can lie far below the ones that the list shows first.
+        pcall(function() self.list:ensureVisible(math.min(self.list.selected + ROWS_BELOW_PICKED_ONE, backupCount)) end)
+    end
     self.totalLine = backupCount > 0 and describeCount(backupCount, TEXT.ONE_BACKUP, TEXT.BACKUPS) .. TEXT.LIST_SEPARATOR .. describeSize(totalBytes) or nil
     self.totalWidth = self.totalLine and measureText(self.totalLine) or 0
     self.shownRevision = BetterSaves.getBackupListRevision()
@@ -931,8 +940,7 @@ function BetterSavesWindow:drawDetails()
     end
 
     if row.characterLine then
-        local characterColor = row.isDead and COLOR.DEAD or COLOR.TEXT
-        self:drawText(row.characterLine, layout.detailsX, layout.characterY + self.bodyOffset, characterColor.r, characterColor.g, characterColor.b, 1, UIFont.Small)
+        self:drawText(row.characterLine, layout.detailsX, layout.characterY + self.bodyOffset, row.color.r, row.color.g, row.color.b, 1, UIFont.Small)
     end
     if row.factsLine then
         self:drawText(row.factsLine, layout.detailsX, layout.factsY + self.bodyOffset, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
@@ -1005,11 +1013,10 @@ function BetterSavesWindow.drawBackupRow(list, y, item, isAlternate)
     local rightX = width - SCROLL_BAR_ROOM
     local firstLineY = y + ROW_PADDING
     local secondLineY = firstLineY + FONT_HEIGHT_SMALL + ROW_PADDING
-    local dateColor = row.isDead and COLOR.DEAD or COLOR.TEXT
 
     list:drawText(row.backup.timeText, leftX, firstLineY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
     list:drawTextRight(row.age, rightX, firstLineY, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
-    list:drawText(row.gameDateLine, leftX, secondLineY, dateColor.r, dateColor.g, dateColor.b, 1, UIFont.Medium)
+    list:drawText(row.gameDateLine, leftX, secondLineY, row.color.r, row.color.g, row.color.b, 1, UIFont.Medium)
     list:drawTextRight(row.tag, rightX, secondLineY + FONT_HEIGHT_MEDIUM - FONT_HEIGHT_SMALL, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
 
     return y + rowHeight
@@ -1094,8 +1101,9 @@ function BetterSavesWindow:onRestorePressed()
 
     local question = string.format(TEXT.CONFIRM_RESTORE, backup.timeText .. " (" .. BetterSaves.describeAge(backup.unixMs) .. ")")
     local text = question .. " <LINE> <LINE> " .. (isAbsent(self.save) and TEXT.CONFIRM_BROUGHT_BACK or TEXT.CONFIRM_KEPT)
-    if backup.playerState == PLAYER_STATE_DEAD then
-        text = text .. " <LINE> <LINE> " .. TEXT.CONFIRM_DEAD
+    local trouble = BetterSaves.findTrouble(backup)
+    if trouble then
+        text = text .. " <LINE> <LINE> " .. string.format(TEXT.CONFIRM_TROUBLE, trouble)
     end
     self:confirm(text, function() return BetterSaves.restore(backup.save, backup.file) end)
 end
@@ -1376,7 +1384,7 @@ local function showDeathScreenButton(deathScreen)
     local width = math.max(deathScreen.width, measureText(TEXT.DEATH_BUTTON) + BORDER_SPACING * 2)
     local button = ISButton:new(deathScreen.x + (deathScreen.width - width) / 2, deathScreen.y - BORDER_SPACING - BUTTON_HEIGHT, width, BUTTON_HEIGHT, TEXT.DEATH_BUTTON, deathScreen, function()
         local saveKey = BetterSaves.getLoadedSave()
-        local backup = BetterSaves.findNewestLivingBackup(saveKey)
+        local backup = BetterSaves.findBackupToGoBackTo(saveKey)
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, saveKey, backup and backup.file or nil)
     end)
     button:initialise()

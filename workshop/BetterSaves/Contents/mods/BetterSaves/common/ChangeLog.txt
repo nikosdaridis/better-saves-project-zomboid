@@ -20,3 +20,10 @@ Each backup shows the days, kills and health of your survivor.
 The backups window shows how many backups you have and how much space they take.
 The Report a problem button opens the thread for reports on Steam directly.
 [ ------ ]
+[ 1.0.4 ]
+The last 10 backups from before a zombie bite stay, however long the infection takes to kill.
+After a death by a bite, the newest backup from before the bite is already picked.
+Backups from after a bite are marked as bitten.
+The two settings for how many backups are kept have clearer names in the options.
+The setting Save the game before a backup is gone, because it is always on now.
+[ ------ ]

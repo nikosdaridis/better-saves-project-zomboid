@@ -126,6 +126,63 @@ public sealed class ModScriptTests : IDisposable
     }
 
     [Theory]
+    [InlineData(false, 0, null)]
+    [InlineData(true, 1, CharacterInfection.Bite)]
+    [InlineData(true, 0, CharacterInfection.Hidden)]
+
+    // The player can switch off in the sandbox settings that a bite infects.
+    [InlineData(false, 1, null)]
+    public void TheReportSaysWhetherAnInfectionWillKillTheCharacterAndWhetherABiteShowsIt(bool isInfected, int bittenPartCount, CharacterInfection? expectedInfection)
+    {
+        _mod.IsInfected = isInfected;
+        _mod.BittenPartCount = bittenPartCount;
+        _mod.StartGame();
+
+        Assert.Equal(expectedInfection, ReadReport().Game.Infection);
+    }
+
+    [Fact]
+    public void ABiteIsReportedAtOnceAndNotWithTheNextRegularReport()
+    {
+        _mod.StartGame();
+        AdvanceAndTick(REPORT_STEP_MILLISECONDS);
+        _mod.IsInfected = true;
+        _mod.BittenPartCount = 1;
+
+        AdvanceAndTick();
+        ModReport biteReport = ReadReport();
+        AdvanceAndTick();
+
+        Assert.Equal(CharacterInfection.Bite, biteReport.Game.Infection);
+        Assert.Equal(biteReport.ReportUnixMilliseconds, ReadReport().ReportUnixMilliseconds);
+    }
+
+    [Theory]
+    [InlineData("isInfected", null)]
+    [InlineData("getNumPartsBitten", CharacterInfection.Hidden)]
+    public void AGameWithoutOneOfTheCallsAboutTheInfectionStillGetsItsReport(string missingFunctionName, CharacterInfection? expectedInfection)
+    {
+        _mod.IsInfected = true;
+        _mod.BittenPartCount = 1;
+        _mod.Evaluate(
+            $$"""
+            local getPlayerOfTheGame = getPlayer
+            getPlayer = function()
+                local player = getPlayerOfTheGame()
+                local bodyDamage = player:getBodyDamage()
+                bodyDamage.{{missingFunctionName}} = nil
+                player.getBodyDamage = function() return bodyDamage end
+                return player
+            end
+            """);
+        _mod.StartGame();
+        ModReport report = ReadReport();
+
+        Assert.Equal(expectedInfection, report.Game.Infection);
+        Assert.Equal(PlayerState.Alive, report.PlayerState);
+    }
+
+    [Theory]
     [InlineData("getHoursSurvived")]
     [InlineData("getZombieKills")]
     [InlineData("getBodyDamage")]

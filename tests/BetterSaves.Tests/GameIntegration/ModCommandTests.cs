@@ -12,6 +12,7 @@ public sealed class ModCommandTests : IDisposable
     // The helper version that BetterSavesClient.lua asks for.
     private const string REQUIRED_WATCHER_VERSION = "0.1.0";
     private const string OTHER_SAVE_NAME = "AnotherSave";
+    private const string CHARACTER_NAME = "Jane Doe";
     private const string SENT_STAGE = "sent";
     private const string WORKING_STAGE = "working";
     private const string LEAVING_STAGE = "leaving";
@@ -621,6 +622,21 @@ public sealed class ModCommandTests : IDisposable
     }
 
     [Fact]
+    public void OnceTheSaveIsLoadedTheWindowNoLongerSaysThatItIsBeingLoaded()
+    {
+        long commandId = AskForARestoreAndLeaveForTheMenu();
+        Announce(commandId: commandId, commandState: ModCommandState.Done);
+        AdvanceAndTickInMenu();
+
+        Assert.Equal("The backup is in place. Loading it...", _mod.GetActivity()?.Text);
+
+        // The game keeps the scripts it has when the save uses the same mods as the main menu.
+        _mod.StartGame();
+
+        Assert.Equal("The backup is in place.", _mod.GetActivity()?.Text);
+    }
+
+    [Fact]
     public void WithoutTheModInTheMainMenuThePlayerLoadsTheSaveByHandAndIsToldWhatItIs()
     {
         _mod.StartGame();
@@ -734,7 +750,76 @@ public sealed class ModCommandTests : IDisposable
         _mod.RaisePlayerDeath();
         _nowUnixMilliseconds += 3 * MILLISECONDS_PER_MINUTE;
 
-        Assert.Equal(BackupFileName(minutesAgo: 3), _mod.FindNewestLivingBackupFile(_saveKey));
+        Assert.Equal(BackupFileName(minutesAgo: 3), _mod.FindBackupFileToGoBackTo(_saveKey));
+    }
+
+    [Theory]
+    [InlineData(CharacterInfection.Bite)]
+    [InlineData(CharacterInfection.Hidden)]
+    public void AfterADeathByAnInfectionTheNewestBackupFromBeforeTheInfectionIsTheOneToGoBackTo(CharacterInfection infection)
+    {
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 1, PlayerState.Dead, CHARACTER_NAME, infection: infection),
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, infection: infection),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME, infection: infection),
+            Listing(_workspace.Identity, minutesAgo: 150, PlayerState.Alive, CHARACTER_NAME),
+            Listing(_workspace.Identity, minutesAgo: 151, PlayerState.Alive, CHARACTER_NAME));
+        Announce(backupListRevision: 5);
+
+        AdvanceAndTickInMenu();
+
+        Assert.Equal(BackupFileName(minutesAgo: 150), _mod.FindBackupFileToGoBackTo(_saveKey));
+    }
+
+    [Fact]
+    public void ACharacterWithoutABackupFromBeforeTheInfectionNeverGoesBackToAnotherCharacter()
+    {
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 1, PlayerState.Dead, CHARACTER_NAME, infection: CharacterInfection.Bite),
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, CHARACTER_NAME, infection: CharacterInfection.Bite),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, CHARACTER_NAME, infection: CharacterInfection.Bite),
+            Listing(_workspace.Identity, minutesAgo: 9, PlayerState.Alive, "An Earlier Survivor"));
+        Announce(backupListRevision: 5);
+
+        AdvanceAndTickInMenu();
+
+        Assert.Equal(BackupFileName(minutesAgo: 3), _mod.FindBackupFileToGoBackTo(_saveKey));
+    }
+
+    [Fact]
+    public void ABiteIsNamedAtOnceButAHiddenInfectionOnlyOnceTheCharacterHasDied()
+    {
+        _mod.StartGame();
+        WriteBackupList(
+            revision: 5,
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, infection: CharacterInfection.Hidden),
+            Listing(_workspace.Identity, minutesAgo: 6, PlayerState.Alive, infection: CharacterInfection.Bite),
+            Listing(_workspace.Identity, minutesAgo: 9, PlayerState.Alive),
+            Listing(_workspace.Identity, minutesAgo: 12, PlayerState.Dead, infection: CharacterInfection.Hidden),
+            Listing(_workspace.Identity, minutesAgo: 15, PlayerState.Alive, infection: CharacterInfection.Hidden),
+            Listing(_workspace.Identity, minutesAgo: 18, PlayerState.Alive, infection: CharacterInfection.Hidden));
+        Announce(backupListRevision: 5);
+        AdvanceAndTick();
+
+        Assert.Equal([null, "bitten", null, "dead", "infected", "infected"], ReadTroubles());
+
+        _mod.IsPlayerDead = true;
+        _mod.RaisePlayerDeath();
+
+        Assert.Equal(["infected", "bitten", null, "dead", "infected", "infected"], ReadTroubles());
+
+        // What the next character has is its own secret again.
+        _mod.IsPlayerDead = false;
+        WriteBackupList(
+            revision: 6,
+            Listing(_workspace.Identity, minutesAgo: -5, PlayerState.Alive, infection: CharacterInfection.Hidden),
+            Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive, infection: CharacterInfection.Hidden));
+        Announce(backupListRevision: 6);
+        AdvanceAndTick();
+
+        Assert.Equal([null, "infected"], ReadTroubles());
     }
 
     [Fact]
@@ -745,8 +830,8 @@ public sealed class ModCommandTests : IDisposable
 
         AdvanceAndTickInMenu();
 
-        Assert.Equal(BackupFileName(minutesAgo: 6), _mod.FindNewestLivingBackupFile(_saveKey));
-        Assert.Null(_mod.FindNewestLivingBackupFile($"{TestWorkspace.GAME_MODE}/{OTHER_SAVE_NAME}"));
+        Assert.Equal(BackupFileName(minutesAgo: 6), _mod.FindBackupFileToGoBackTo(_saveKey));
+        Assert.Null(_mod.FindBackupFileToGoBackTo($"{TestWorkspace.GAME_MODE}/{OTHER_SAVE_NAME}"));
     }
 
     [Fact]
@@ -838,9 +923,8 @@ public sealed class ModCommandTests : IDisposable
     private void WriteBackupList(long revision, params BackupListing[] listings) =>
         Assert.True(_channel.TryWriteBackupList(revision, listings, TimeZoneInfo.Utc));
 
-    /// <summary>
-    /// Describes a backup that was made the given number of minutes before the test began.
-    /// </summary>
+    private List<string?> ReadTroubles() => _mod.GetBackups(_saveKey).ConvertAll(static backup => backup.Trouble);
+
     private ModBackupRow ReadBackupOf(string characterText)
     {
         _mod.StartGame();
@@ -850,7 +934,16 @@ public sealed class ModCommandTests : IDisposable
         return Assert.Single(_mod.GetBackups(_saveKey));
     }
 
-    private static BackupListing Listing(SaveIdentity identity, int minutesAgo, PlayerState? playerState = null, string? characterName = null, string? gameDateText = null)
+    /// <summary>
+    /// Describes a backup that was made the given number of minutes before the test began.
+    /// </summary>
+    private static BackupListing Listing(
+        SaveIdentity identity,
+        int minutesAgo,
+        PlayerState? playerState = null,
+        string? characterName = null,
+        string? gameDateText = null,
+        CharacterInfection? infection = null)
     {
         DateTimeOffset createdUtc = DateTimeOffset.FromUnixTimeMilliseconds(START_UNIX_MILLISECONDS).AddMinutes(-minutesAgo);
 
@@ -868,7 +961,7 @@ public sealed class ModCommandTests : IDisposable
             CreatedUtc = createdUtc,
             Game = playerState is null && characterName is null && gameDateText is null
                 ? null
-                : new GameSnapshotInfo { PlayerState = playerState, CharacterName = characterName, GameDateText = gameDateText }
+                : new GameSnapshotInfo { PlayerState = playerState, CharacterName = characterName, GameDateText = gameDateText, Infection = infection }
         };
     }
 

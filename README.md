@@ -9,6 +9,7 @@ Automatic save backups and in-game restore for Project Zomboid (Build 42).
 - **Auto save backups while you play.** One every 60 seconds. The newest 50 are kept, plus one a day for the last
   7 days. You choose how often and how many.
 - **Restore from inside the game.** Pick a backup, press one button, and play on.
+- **Bitten?** The last 10 backups from before the bite stay, and after the death the newest of them is already picked.
 - **Quick save.** Press **Back up now** whenever you like.
 - **Nothing gets lost.** Every backup is checked, and the save you replace is kept as a backup too.
 

@@ -31,11 +31,12 @@ internal static class InGameSettings
             nameof(BetterSavesOptions.DailyBackupCount),
             static options => options.DailyBackupCount,
             static (options, count) => options with { DailyBackupCount = count }),
+        // A mod before 1.0.4 still has this switch, and waits until the change of it is taken.
         ForFlag(
             ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY,
-            nameof(BetterSavesOptions.SaveGameBeforeBackup),
-            static options => options.SaveGameBeforeBackup,
-            static (options, isSaved) => options with { SaveGameBeforeBackup = isSaved }),
+            ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY,
+            static _ => true,
+            static (options, _) => options),
         ForFlag(
             ModProtocol.SHOW_NOTICES_KEY,
             nameof(BetterSavesOptions.ShowInGameNotices),

@@ -1,7 +1,7 @@
 -- Stands in for the game's PZAPI/ModOptions.lua, as far as the mod uses it.
 
 PZAPI = PZAPI or {}
-PZAPI.ModOptions = { Data = {}, Dict = {} }
+PZAPI.ModOptions = { Data = {}, Dict = {}, OtherOptions = {} }
 
 local SAVED_OPTIONS_FILE_NAME = "ModOptions.ini"
 local FIELD_SEPARATOR = "|"
@@ -83,10 +83,15 @@ function PZAPI.ModOptions:save()
             end
         end
     end
+    -- The game leaves out the line break here too.
+    for _, line in ipairs(self.OtherOptions) do
+        writer:write(line)
+    end
     writer:close()
 end
 
 function PZAPI.ModOptions:load()
+    self.OtherOptions = {}
     local reader = getFileReader(SAVED_OPTIONS_FILE_NAME, true)
     local line = reader:readLine()
     while line do
@@ -97,6 +102,8 @@ function PZAPI.ModOptions:load()
             option.value = tonumber(fields[4])
         elseif option and fields[1] == "tickbox" and (fields[4] == TRUE_TEXT or fields[4] == FALSE_TEXT) then
             option.value = fields[4] == TRUE_TEXT
+        elseif not option then
+            table.insert(self.OtherOptions, line)
         end
         line = reader:readLine()
     end

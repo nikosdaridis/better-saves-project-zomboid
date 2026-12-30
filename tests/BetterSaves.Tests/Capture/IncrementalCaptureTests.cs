@@ -237,6 +237,19 @@ public sealed class IncrementalCaptureTests
         Assert.Throws<ReuseSourceException>(() => CaptureInto(capturer, workspace, "second.zip", first.Source));
     }
 
+    [Fact]
+    public void AFileThatAnotherProgramKeepsToItselfEndsTheCaptureAndIsNamed()
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSampleSave();
+        using FileStream heldFile = new(Path.Combine(workspace.SaveDirectoryPath, CHUNK_PATH), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        SaveCapturer capturer = new(QUICK_SETTINGS with { MaximumSettleRounds = 3 });
+
+        CaptureUnstableException exception = Assert.Throws<CaptureUnstableException>(() => CaptureInto(capturer, workspace, "first.zip", source: null));
+
+        Assert.Contains(CHUNK_PATH, exception.Message, StringComparison.Ordinal);
+    }
+
     private static CapturedArchive CaptureInto(SaveCapturer capturer, TestWorkspace workspace, string archiveName, ReuseSource? source, Action? atFirstByte = null)
     {
         string archivePath = Path.Combine(workspace.RootPath, archiveName);

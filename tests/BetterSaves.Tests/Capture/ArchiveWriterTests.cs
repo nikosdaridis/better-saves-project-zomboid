@@ -14,6 +14,13 @@ public sealed class ArchiveWriterTests
     private const string DIRECTORY_NAME = "radio/data/";
     private const string METADATA_NAME = ".better-saves/manifest.json";
 
+    // Where ArchiveIndex.cs writes these when the first file is map_t.bin.
+    private const int INDEX_START_OFFSET = 0;
+    private const int INDEX_LAYOUT_OFFSET = 4;
+    private const int INDEX_COUNT_HIGH_BYTE_OFFSET = 11;
+    private const int FIRST_LENGTH_HIGH_BYTE_OFFSET = 30;
+    private const byte HIGHEST_BIT = 0x80;
+
     private static readonly long LAST_WRITE_UTC_TICKS = new DateTime(2026, 12, 2, 10, 30, 14, DateTimeKind.Utc).Ticks;
 
     [Fact]
@@ -233,6 +240,25 @@ public sealed class ArchiveWriterTests
 
         Assert.Throws<InvalidDataException>(() => ArchiveIndex.Parse(indexBytes.AsSpan(0, indexBytes.Length - 1)));
         Assert.Throws<InvalidDataException>(() => ArchiveIndex.Parse("not an index of a backup"u8));
+    }
+
+    [Theory]
+    [InlineData(INDEX_START_OFFSET, "does not start the way an index does")]
+    [InlineData(INDEX_LAYOUT_OFFSET, "which this version cannot read")]
+    [InlineData(INDEX_COUNT_HIGH_BYTE_OFFSET, "more than its")]
+    [InlineData(FIRST_LENGTH_HIGH_BYTE_OFFSET, "an impossible record for map_t.bin")]
+    public void AnIndexThatCannotBeTrueIsRefused(int changedByteOffset, string expectedProblem)
+    {
+        using MemoryStream archiveBytes = new();
+        using ArchiveWriter archiveWriter = new(archiveBytes, CompressionLevel.Fastest);
+        byte[] indexBytes = new ArchiveIndex([WriteFile(archiveWriter, "map_t.bin", [1, 2, 3])]).ToBytes();
+        InvalidDataException trailingBytesProblem = Assert.Throws<InvalidDataException>(() => ArchiveIndex.Parse([.. indexBytes, 0]));
+
+        indexBytes[changedByteOffset] ^= HIGHEST_BIT;
+        InvalidDataException problem = Assert.Throws<InvalidDataException>(() => ArchiveIndex.Parse(indexBytes));
+
+        Assert.Contains("1 bytes after its last record", trailingBytesProblem.Message, StringComparison.Ordinal);
+        Assert.Contains(expectedProblem, problem.Message, StringComparison.Ordinal);
     }
 
     [Fact]

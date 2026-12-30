@@ -64,7 +64,7 @@ public sealed class ModProtocolTests
             ["protocol"] = "1",
             ["settingsRevision"] = "1795000000123",
             ["backupIntervalSeconds"] = "50",
-            ["saveGameBeforeBackup"] = "0",
+            ["showNotices"] = "0",
             ["backupRootPath"] = @"C:\Elsewhere"
         };
         BetterSavesOptions before = new() { MaxBackupCount = 77, BackupRootPath = @"D:\Backups" };
@@ -76,13 +76,13 @@ public sealed class ModProtocolTests
 
         Assert.True(change.HasSettings);
         Assert.Equal(50, after.BackupIntervalSeconds);
-        Assert.False(after.SaveGameBeforeBackup);
+        Assert.False(after.ShowInGameNotices);
         Assert.Equal(77, after.MaxBackupCount);
         Assert.Equal(1_795_000_000_123, after.ModSettingsRevision);
 
         // A folder is not among the settings the game can change, whatever the file says.
         Assert.Equal(@"D:\Backups", after.BackupRootPath);
-        Assert.Equal("backupIntervalSeconds 60 -> 50, saveGameBeforeBackup on -> off", InGameSettings.DescribeChanges(before, after));
+        Assert.Equal("backupIntervalSeconds 60 -> 50, showInGameNotices on -> off", InGameSettings.DescribeChanges(before, after));
     }
 
     [Fact]
@@ -95,19 +95,19 @@ public sealed class ModProtocolTests
             ["backupIntervalSeconds"] = "5",
             ["maxBackupCount"] = "1e300",
             ["dailyBackupCount"] = "-4",
-            ["saveGameBeforeBackup"] = "many",
+            ["deleteBackupsOfDeletedGames"] = "many",
             ["showNotices"] = "yes"
         };
 
         Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
         Assert.NotNull(change);
 
-        BetterSavesOptions after = change.ApplyTo(new BetterSavesOptions { SaveGameBeforeBackup = false });
+        BetterSavesOptions after = change.ApplyTo(new BetterSavesOptions { DeleteBackupsOfDeletedGames = false });
 
         Assert.Equal(30, after.BackupIntervalSeconds);
         Assert.Equal(1000, after.MaxBackupCount);
         Assert.Equal(0, after.DailyBackupCount);
-        Assert.False(after.SaveGameBeforeBackup);
+        Assert.False(after.DeleteBackupsOfDeletedGames);
         Assert.True(after.ShowInGameNotices);
     }
 
@@ -147,7 +147,6 @@ public sealed class ModProtocolTests
                 BackupIntervalSeconds = 70,
                 MaxBackupCount = 33,
                 DailyBackupCount = 5,
-                SaveGameBeforeBackup = false,
                 ShowInGameNotices = false,
                 DeleteBackupsOfDeletedGames = false,
                 UpdateAutomatically = false,
@@ -162,7 +161,6 @@ public sealed class ModProtocolTests
         Assert.Equal("70", valueMap["backupIntervalSeconds"]);
         Assert.Equal("33", valueMap["maxBackupCount"]);
         Assert.Equal("5", valueMap["dailyBackupCount"]);
-        Assert.Equal("0", valueMap["saveGameBeforeBackup"]);
         Assert.Equal("0", valueMap["showNotices"]);
         Assert.Equal("0", valueMap["deleteBackupsOfDeletedGames"]);
         Assert.Equal("0", valueMap["updateAutomatically"]);
@@ -172,6 +170,27 @@ public sealed class ModProtocolTests
         Assert.NotNull(echo);
         Assert.Equal(string.Empty, InGameSettings.DescribeChanges(announcement.Settings, echo.ApplyTo(new BetterSavesOptions())));
         Assert.False(echo.StartsWithWindows);
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("1")]
+    public void AnEarlierModThatSwitchesTheGameSavesIsAnsweredThatTheyAreOn(string sentValue)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["settingsRevision"] = "9", ["saveGameBeforeBackup"] = sentValue };
+        BetterSavesOptions before = new() { MaxBackupCount = 77 };
+
+        Assert.True(ModSettingsChange.TryCreate(valueMap, out ModSettingsChange? change));
+        Assert.NotNull(change);
+
+        BetterSavesOptions after = change.ApplyTo(before);
+        WatcherAnnouncement answer = new() { HeartbeatUnixMilliseconds = 1_795_000_000_000, Settings = after };
+
+        Assert.True(change.HasSettings);
+        Assert.Equal(string.Empty, InGameSettings.DescribeChanges(before, after));
+        Assert.Equal(77, after.MaxBackupCount);
+        Assert.Contains(new KeyValuePair<string, string>("settingsRevision", "9"), answer.ToPairs());
+        Assert.Contains(new KeyValuePair<string, string>("saveGameBeforeBackup", "1"), answer.ToPairs());
     }
 
     [Fact]

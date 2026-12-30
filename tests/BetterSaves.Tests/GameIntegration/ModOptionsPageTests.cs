@@ -75,13 +75,24 @@ public sealed class ModOptionsPageTests : IDisposable
             """
             local lines = {}
             for _, item in ipairs(PZAPI.ModOptions.Dict.BetterSaves.data) do
-                lines[#lines + 1] = item.type .. "|" .. (item.tooltip or "")
+                lines[#lines + 1] = item.type .. " " .. item.id .. "|" .. (item.tooltip or "")
             end
             return table.concat(lines, "\n")
             """).String;
         string[][] items = [.. page.Split('\n').Select(static item => item.Split('|'))];
 
-        Assert.Equal(["slider", "slider", "slider", "tickbox", "tickbox", "tickbox", "tickbox", "tickbox"], items.Select(static item => item[0]));
+        // First the backups, then what the player sees, then the helper.
+        Assert.Equal(
+            [
+                $"slider {ModProtocol.BACKUP_INTERVAL_KEY}",
+                $"slider {ModProtocol.MAX_BACKUP_COUNT_KEY}",
+                $"slider {ModProtocol.DAILY_BACKUP_COUNT_KEY}",
+                $"tickbox {ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY}",
+                $"tickbox {ModProtocol.SHOW_NOTICES_KEY}",
+                $"tickbox {ModProtocol.START_WITH_WINDOWS_KEY}",
+                $"tickbox {ModProtocol.UPDATE_AUTOMATICALLY_KEY}"
+            ],
+            items.Select(static item => item[0]));
         Assert.All(items, static item => Assert.InRange(item[1].Length, 0, LONGEST_TOOLTIP_LENGTH));
     }
 
@@ -121,7 +132,6 @@ public sealed class ModOptionsPageTests : IDisposable
             BackupIntervalSeconds = 70,
             MaxBackupCount = 33,
             DailyBackupCount = 5,
-            SaveGameBeforeBackup = false,
             ShowInGameNotices = false,
             DeleteBackupsOfDeletedGames = false
         });
@@ -129,7 +139,6 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.Equal(new SliderReading(70, 70, "70", INTERVAL_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY));
         Assert.Equal(new SliderReading(33, 33, "33", BACKUP_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.MAX_BACKUP_COUNT_KEY));
         Assert.Equal(new SliderReading(5, 5, "5", DAILY_COUNT_SLIDER_MAXIMUM), _mod.ReadSlider(ModProtocol.DAILY_BACKUP_COUNT_KEY));
-        Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY));
         Assert.Equal(new TickBoxReading(false, false), _mod.ReadTickBox(ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY));
 
@@ -185,16 +194,17 @@ public sealed class ModOptionsPageTests : IDisposable
         _mod.PressApply();
 
         ModSettingsChange change = ReadChange();
-        BetterSavesOptions changedOptions = change.ApplyTo(new BetterSavesOptions { MaxBackupCount = 77, SaveGameBeforeBackup = false });
+        BetterSavesOptions changedOptions = change.ApplyTo(new BetterSavesOptions { MaxBackupCount = 77, DeleteBackupsOfDeletedGames = false });
         string settingsFileText = File.ReadAllText(_channel.SettingsFilePath);
 
         Assert.Equal(_nowUnixMilliseconds, change.Revision);
         Assert.Equal(CHOSEN_INTERVAL_SECONDS, changedOptions.BackupIntervalSeconds);
         Assert.False(changedOptions.ShowInGameNotices);
         Assert.Equal(77, changedOptions.MaxBackupCount);
-        Assert.False(changedOptions.SaveGameBeforeBackup);
+        Assert.False(changedOptions.DeleteBackupsOfDeletedGames);
         Assert.Equal(change.Revision, changedOptions.ModSettingsRevision);
         Assert.DoesNotContain(ModProtocol.MAX_BACKUP_COUNT_KEY, settingsFileText, StringComparison.Ordinal);
+        Assert.DoesNotContain(ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY, settingsFileText, StringComparison.Ordinal);
         Assert.DoesNotContain(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY, settingsFileText, StringComparison.Ordinal);
         Assert.Contains("sending the new settings", _mod.Draw(), StringComparison.Ordinal);
     }
@@ -492,6 +502,70 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.Equal(40, ReadChange().ApplyTo(new BetterSavesOptions()).MaxBackupCount);
     }
 
+    [Fact]
+    public void AnEarlierHelperWithTheGameSavesOffIsToldOnceToTurnThemOn()
+    {
+        AnnounceWithTheGameSavesOff(new BetterSavesOptions());
+        _mod.BuildOptionsScreen();
+        _mod.StartGame();
+        AdvanceAndTick();
+        long revision = ReadChange().Revision;
+
+        Assert.Contains($"\n{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}=1\n", File.ReadAllText(_channel.SettingsFilePath), StringComparison.Ordinal);
+        Assert.Null(_mod.Draw());
+
+        // A helper that takes the change and still says off must not be told again and again.
+        AnnounceWithTheGameSavesOff(new BetterSavesOptions { ModSettingsRevision = revision });
+        AdvanceAndTick();
+        AdvanceAndTick();
+
+        Assert.Equal(revision, ReadChange().Revision);
+        Assert.False(ReadChange().HasSettings);
+    }
+
+    [Fact]
+    public void AChangeOfThePlayerDoesNotReplaceTheWordToAnEarlierHelper()
+    {
+        AnnounceWithTheGameSavesOff(new BetterSavesOptions());
+        _mod.BuildOptionsScreen();
+        _mod.StartGame();
+        AdvanceAndTick();
+        long revision = ReadChange().Revision;
+
+        _mod.MoveSlider(ModProtocol.MAX_BACKUP_COUNT_KEY, 40);
+        _mod.PressApply();
+        string settingsFileText = File.ReadAllText(_channel.SettingsFilePath);
+
+        Assert.True(ReadChange().Revision > revision);
+        Assert.Contains($"\n{ModProtocol.MAX_BACKUP_COUNT_KEY}=40\n", settingsFileText, StringComparison.Ordinal);
+        Assert.Contains($"\n{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}=1\n", settingsFileText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AChangeThatAnEarlierModLeftBehindDoesNotStopThePageFromFollowing()
+    {
+        Directory.CreateDirectory(_workspace.Paths.ModChannelDirectoryPath);
+        File.WriteAllText(
+            _channel.SettingsFilePath,
+            $"{ModProtocol.PROTOCOL_KEY}=1\n{ModProtocol.SETTINGS_REVISION_KEY}={_nowUnixMilliseconds}\n{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}=0\n{ModProtocol.TERMINATOR_KEY}=1\n");
+        ModScriptHost updatedMod = CreateMod();
+        Announce(new BetterSavesOptions { BackupIntervalSeconds = 70 });
+
+        updatedMod.BuildOptionsScreen();
+        updatedMod.StartGame();
+        _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+        updatedMod.Tick();
+
+        Assert.Equal(new SliderReading(70, 70, "70", INTERVAL_SLIDER_MAXIMUM), updatedMod.ReadSlider(ModProtocol.BACKUP_INTERVAL_KEY));
+    }
+
+    [Fact]
+    public void TheLineOfTheSettingThatIsGoneDoesNotStickToTheLineOfAnotherMod() => AssertOldLineGoesAlone(_mod);
+
+    [InstalledGameFact]
+    public void TheLineOfTheSettingThatIsGoneDoesNotStickInTheInstalledGameEither() =>
+        AssertOldLineGoesAlone(CreateMod(ModOptionsPage.GameScript, InstalledGame.FindModOptionsScriptPath()));
+
     [InstalledGameFact]
     public void TheModWorksWithTheOptionsScriptOfTheInstalledGame()
     {
@@ -532,6 +606,39 @@ public sealed class ModOptionsPageTests : IDisposable
 
     private ModScriptHost CreateMod(ModOptionsPage optionsPage = ModOptionsPage.StandIn, string? gameModOptionsScriptPath = null) =>
         new(_luaDirectoryPath, () => _nowUnixMilliseconds, optionsPage, gameModOptionsScriptPath);
+
+    /// <summary>
+    /// The game writes the lines of mods that are not loaded without a line break.
+    /// </summary>
+    private void AssertOldLineGoesAlone(ModScriptHost mod)
+    {
+        const string LINE_OF_ANOTHER_MOD = "tickbox|AnotherMod|itsOnlySwitch|true";
+        string savedOptionsFilePath = Path.Combine(_luaDirectoryPath, ModScriptHost.SAVED_OPTIONS_FILE_NAME);
+        File.WriteAllText(
+            savedOptionsFilePath,
+            $"tickbox|{ModScriptHost.MOD_OPTIONS_SECTION_ID}|{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}|false\r\n{LINE_OF_ANOTHER_MOD}\r\n",
+            Encoding.ASCII);
+
+        mod.BuildOptionsScreen();
+        mod.PressApply();
+        string savedOptionsText = File.ReadAllText(savedOptionsFilePath);
+
+        Assert.DoesNotContain(ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY, savedOptionsText, StringComparison.Ordinal);
+        Assert.EndsWith($"\r\n{LINE_OF_ANOTHER_MOD}", savedOptionsText, StringComparison.Ordinal);
+    }
+
+    private void AnnounceWithTheGameSavesOff(BetterSavesOptions settings)
+    {
+        Announce(settings);
+        string announcement = File.ReadAllText(_channel.AnnouncementFilePath);
+        string earlierAnnouncement = announcement.Replace(
+            $"\n{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}=1\n",
+            $"\n{ModProtocol.SAVE_GAME_BEFORE_BACKUP_KEY}=0\n",
+            StringComparison.Ordinal);
+
+        Assert.NotEqual(announcement, earlierAnnouncement);
+        File.WriteAllText(_channel.AnnouncementFilePath, earlierAnnouncement);
+    }
 
     /// <summary>
     /// Loads a save in the game's own order, the options screen first, then the mod, then the frames.

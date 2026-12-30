@@ -105,6 +105,7 @@ internal static class ModProtocol
     public const string GAME_MODE_KEY = "gameMode";
     public const string SAVE_NAME_KEY = "saveName";
     public const string PLAYER_STATE_KEY = "playerState";
+    public const string INFECTION_KEY = "infection";
     public const string GAME_VERSION_KEY = "gameVersion";
     public const string GAME_DATE_KEY = "gameDateText";
     public const string CHARACTER_NAME_KEY = "characterName";
@@ -130,6 +131,8 @@ internal static class ModProtocol
 
     public const string ALIVE_PLAYER_STATE = "alive";
     public const string DEAD_PLAYER_STATE = "dead";
+    public const string BITE_INFECTION = "bite";
+    public const string HIDDEN_INFECTION = "hidden";
     public const string SAVED_RESULT = "ok";
     public const string SAVED_LIVE_RESULT = "ok:live";
     public const string SKIPPED_RESULT_PREFIX = "skipped:";
@@ -182,6 +185,13 @@ internal static class ModProtocol
         _ => throw new ArgumentOutOfRangeException(nameof(playerState), $"Not expected: {playerState}")
     };
 
+    public static string ToText(CharacterInfection infection) => infection switch
+    {
+        CharacterInfection.Bite => BITE_INFECTION,
+        CharacterInfection.Hidden => HIDDEN_INFECTION,
+        _ => throw new ArgumentOutOfRangeException(nameof(infection), $"Not expected: {infection}")
+    };
+
     public static string ToText(long number) => number.ToString(CultureInfo.InvariantCulture);
 
     public static long ReadLong(Dictionary<string, string> valueMap, string key) =>
@@ -216,6 +226,13 @@ internal static class ModProtocol
         ALIVE_PLAYER_STATE => PlayerState.Alive,
         DEAD_PLAYER_STATE => PlayerState.Dead,
         _ => PlayerState.Unknown
+    };
+
+    public static CharacterInfection? ReadInfection(Dictionary<string, string> valueMap) => ReadText(valueMap, INFECTION_KEY) switch
+    {
+        BITE_INFECTION => CharacterInfection.Bite,
+        HIDDEN_INFECTION => CharacterInfection.Hidden,
+        _ => null
     };
 
     private static string ToSingleLine(string value) => string.Create(value.Length, value, static (characters, source) =>

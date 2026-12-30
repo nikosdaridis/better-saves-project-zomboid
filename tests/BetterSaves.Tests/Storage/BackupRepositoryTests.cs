@@ -140,6 +140,51 @@ public sealed class BackupRepositoryTests
     }
 
     [Fact]
+    public void TheBackupsFromBeforeABiteStayAlsoAfterTheWatcherHasStartedAgain()
+    {
+        GameSnapshotInfo healthy = new() { CharacterName = "Bob Smith" };
+        GameSnapshotInfo bitten = healthy with { Infection = CharacterInfection.Bite };
+
+        using TestWorkspace workspace = new(new BetterSavesOptions { MaxBackupCount = 2, DailyBackupCount = 0 });
+        workspace.WriteSaveFile("map_t.bin", [1, 2, 3]);
+        List<string> healthyFileNames = CreateBackups(workspace, workspace.Repository, healthy, count: 2);
+        CreateBackups(workspace, workspace.Repository, bitten, count: 3);
+
+        Assert.Equal(4, workspace.Repository.ListBackups(workspace.Identity).Count);
+
+        BackupRepository repositoryOfTheNextStart = new(workspace.Paths, workspace.Options, NullLog.Instance, TimeProvider.System);
+        List<string> bittenFileNames = CreateBackups(workspace, repositoryOfTheNextStart, bitten, count: 2);
+
+        Assert.Equal(
+            [.. bittenFileNames.AsEnumerable().Reverse(), .. healthyFileNames.AsEnumerable().Reverse()],
+            workspace.Repository.ListBackups(workspace.Identity).ConvertAll(static backup => backup.FileName));
+    }
+
+    [Theory]
+    [InlineData(CharacterInfection.Bite, 101.4, CharacterInfection.Bite)]
+
+    // Back in an earlier hour, as after a go back or with a new character, the infection is another one.
+    [InlineData(CharacterInfection.Bite, 101.3, CharacterInfection.Hidden)]
+    [InlineData(CharacterInfection.Bite, null, CharacterInfection.Hidden)]
+    [InlineData(CharacterInfection.Hidden, 101.5, CharacterInfection.Hidden)]
+    [InlineData(null, 101.5, CharacterInfection.Hidden)]
+    public void AnInfectionOfAHealedBiteIsStillWrittenDownAsABite(CharacterInfection? infectionBefore, double? hoursSurvived, CharacterInfection expectedInfection)
+    {
+        using TestWorkspace workspace = new();
+        workspace.WriteSaveFile("map_t.bin", [1, 2, 3]);
+        CreateBackups(workspace, workspace.Repository, new GameSnapshotInfo { HoursSurvived = 101.4, Infection = infectionBefore }, count: 1);
+
+        BackupDescriptor backup = workspace.Repository.CreateBackup(
+            workspace.Identity,
+            BackupKind.Scheduled,
+            SaveCompleteness.Live,
+            new GameSnapshotInfo { HoursSurvived = hoursSurvived, Infection = CharacterInfection.Hidden },
+            CancellationToken.None);
+
+        Assert.Equal(expectedInfection, BackupVerifier.TryReadManifest(backup.FilePath)?.Game?.Infection);
+    }
+
+    [Fact]
     public void UnfinishedArchivesAreRemovedAndNeverListed()
     {
         using TestWorkspace workspace = new();
@@ -180,6 +225,18 @@ public sealed class BackupRepositoryTests
         Assert.Throws<DirectoryNotFoundException>(() =>
             workspace.Repository.CreateBackup(missingIdentity, BackupKind.Manual, SaveCompleteness.Closed, null, CancellationToken.None));
         Assert.False(Directory.Exists(workspace.Paths.GetBackupDirectoryPath(missingIdentity)));
+    }
+
+    private static List<string> CreateBackups(TestWorkspace workspace, BackupRepository repository, GameSnapshotInfo game, int count)
+    {
+        List<string> fileNames = new(count);
+
+        for (int backupIndex = 0; backupIndex < count; backupIndex++)
+        {
+            fileNames.Add(repository.CreateBackup(workspace.Identity, BackupKind.Scheduled, SaveCompleteness.Live, game, CancellationToken.None).FileName);
+        }
+
+        return fileNames;
     }
 
     private sealed class StoppedClock(DateTimeOffset now) : TimeProvider

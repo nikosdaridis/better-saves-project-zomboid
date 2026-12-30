@@ -61,4 +61,25 @@ public sealed record GameSnapshotInfo
     public long? FullSaveDurationMilliseconds { get; init; }
 
     public PlayerState? PlayerState { get; init; }
+
+    /// <summary>
+    /// A mod from before version 1.0.4 never says it.
+    /// </summary>
+    public CharacterInfection? Infection { get; init; }
+}
+
+/// <summary>
+/// An infection that kills the character in the end.
+/// </summary>
+public enum CharacterInfection
+{
+    /// <summary>
+    /// It came from a bite, which the game shows to the player.
+    /// </summary>
+    Bite,
+
+    /// <summary>
+    /// It came from a scratch or a cut, and the game does not tell the player.
+    /// </summary>
+    Hidden
 }

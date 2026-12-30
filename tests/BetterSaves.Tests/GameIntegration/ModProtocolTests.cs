@@ -332,6 +332,26 @@ public sealed class ModProtocolTests
         Assert.Equal(expectedPlayerState, report.Game.PlayerState);
     }
 
+    [Theory]
+    [InlineData("bite", CharacterInfection.Bite)]
+    [InlineData("hidden", CharacterInfection.Hidden)]
+    [InlineData("", null)]
+    [InlineData("a word of a later version", null)]
+    [InlineData(null, null)]
+    public void AReportSaysWhetherAnInfectionWillKillTheCharacter(string? infectionText, CharacterInfection? expectedInfection)
+    {
+        Dictionary<string, string> valueMap = new() { ["protocol"] = "1", ["gameMode"] = "Sandbox", ["saveName"] = "TestSave" };
+
+        if (infectionText is not null)
+        {
+            valueMap["infection"] = infectionText;
+        }
+
+        Assert.True(ModReport.TryCreate(valueMap, out ModReport? report));
+        Assert.NotNull(report);
+        Assert.Equal(expectedInfection, report.Game.Infection);
+    }
+
     [Fact]
     public void ACommandForABackupNamesItsSave()
     {
@@ -640,7 +660,7 @@ public sealed class ModProtocolTests
                     SizeBytes = 23_282_810
                 },
                 CreatedUtc = new DateTimeOffset(2026, 12, 2, 5, 4, 59, 250, TimeSpan.Zero),
-                Game = new GameSnapshotInfo { GameDateText = "1993-07-21 09:40", CharacterName = "Jane Doe", PlayerState = PlayerState.Dead }
+                Game = new GameSnapshotInfo { GameDateText = "1993-07-21 09:40", CharacterName = "Jane Doe", PlayerState = PlayerState.Dead, Infection = CharacterInfection.Bite }
             },
             new()
             {
@@ -670,6 +690,7 @@ public sealed class ModProtocolTests
         Assert.Equal("1993-07-21 09:40", valueMap["1.gameDateText"]);
         Assert.Equal("Jane Doe", valueMap["1.characterName"]);
         Assert.Equal("dead", valueMap["1.playerState"]);
+        Assert.Equal("bite", valueMap["1.infection"]);
 
         // A backup made without the mod says nothing about the game, and the list leaves those values empty.
         Assert.Equal("sessionend", valueMap["2.why"]);
@@ -677,6 +698,7 @@ public sealed class ModProtocolTests
         Assert.Equal(string.Empty, valueMap["2.gameDateText"]);
         Assert.Equal(string.Empty, valueMap["2.characterName"]);
         Assert.Equal(string.Empty, valueMap["2.playerState"]);
+        Assert.False(valueMap.ContainsKey("2.infection"));
     }
 
     [Fact]

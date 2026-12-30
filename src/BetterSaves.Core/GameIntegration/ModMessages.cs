@@ -107,7 +107,8 @@ public sealed record ModReport
                     ? hoursSurvived
                     : null,
                 FullSaveDurationMilliseconds = fullSaveDurationMilliseconds > 0 ? fullSaveDurationMilliseconds : null,
-                PlayerState = playerState == PlayerState.Unknown ? null : playerState
+                PlayerState = playerState == PlayerState.Unknown ? null : playerState,
+                Infection = ModProtocol.ReadInfection(valueMap)
             }
         };
 
@@ -566,6 +567,11 @@ internal static class BackupListMessage
             pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.GAME_DATE_KEY), listing.Game?.GameDateText ?? string.Empty));
             pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.CHARACTER_NAME_KEY), listing.Game?.CharacterName ?? string.Empty));
             pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.PLAYER_STATE_KEY), ModProtocol.ToText(listing.Game?.PlayerState)));
+
+            if (listing.Game?.Infection is CharacterInfection infection)
+            {
+                pairs.Add(new(ModProtocol.ToNumberedKey(entryNumber, ModProtocol.INFECTION_KEY), ModProtocol.ToText(infection)));
+            }
 
             // A picture is named only once it is in place, since the game remembers a missing one for the rest of the session.
             (string pictureFileName, long pictureUnixMilliseconds) = listing is { PictureFileName: string fileName, Picture: SavePicture picture }

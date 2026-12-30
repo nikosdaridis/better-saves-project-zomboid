@@ -8,7 +8,7 @@ using BetterSaves.Infrastructure;
 namespace BetterSaves.Storage;
 
 /// <summary>
-/// It keeps the index of each save's newest backup, so one instance must not be used by two threads at once.
+/// It remembers what it read from the archives, so one instance must not be used by two threads at once.
 /// </summary>
 public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions options, IBetterSavesLog log, TimeProvider timeProvider)
 {
@@ -23,6 +23,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
 
     private readonly SaveCapturer _capturer = new(CAPTURE_SETTINGS);
     private readonly Dictionary<SaveIdentity, ReuseSource> _reuseSourceMap = [];
+    private readonly Dictionary<string, GameSnapshotInfo?> _gameByFilePathMap = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Returns the finished backups, newest first.
@@ -139,6 +140,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
         DateTime createdLocal = TruncateToSecond(TimeZoneInfo.ConvertTime(createdUtc, timeProvider.LocalTimeZone).DateTime);
         string finalFilePath = FindFreeFilePath(backupDirectoryPath, createdLocal, kind, completeness);
         string partialFilePath = finalFilePath + BackupNaming.PARTIAL_FILE_SUFFIX;
+        GameSnapshotInfo? recordedGame = RememberBite(identity, game);
 
         try
         {
@@ -147,13 +149,13 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
 
             try
             {
-                captureResult = WriteArchive(identity, kind, completeness, game, createdUtc, saveDirectoryPath, partialFilePath, reuseSource, cancellationToken);
+                captureResult = WriteArchive(identity, kind, completeness, recordedGame, createdUtc, saveDirectoryPath, partialFilePath, reuseSource, cancellationToken);
             }
             catch (ReuseSourceException exception) when (reuseSource is not null)
             {
                 log.Warning($"Backup of {identity}: {Path.GetFileName(reuseSource.ArchivePath)} could not lend its unchanged files, so every file is read this time. {exception.Message}");
                 _reuseSourceMap.Remove(identity);
-                captureResult = WriteArchive(identity, kind, completeness, game, createdUtc, saveDirectoryPath, partialFilePath, reuseSource: null, cancellationToken);
+                captureResult = WriteArchive(identity, kind, completeness, recordedGame, createdUtc, saveDirectoryPath, partialFilePath, reuseSource: null, cancellationToken);
             }
 
             BackupVerification verification = BackupVerifier.VerifyNewArchive(partialFilePath, captureResult, cancellationToken);
@@ -180,6 +182,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
             };
 
             _reuseSourceMap[identity] = new ReuseSource(finalFilePath, finalFile.Length, finalFile.LastWriteTimeUtc, captureResult.Index);
+            _gameByFilePathMap[finalFilePath] = recordedGame;
 
             log.Info(
                 $"Backup of {identity}: {newBackup.FileName}, {captureResult.FileCount} files ({captureResult.ReadFileCount} read, {captureResult.ReusedFileCount} taken packed from the backup before), "
@@ -349,13 +352,46 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
 
     private void DeleteBackupsPastRetention(SaveIdentity identity)
     {
-        foreach (BackupDescriptor expiredBackup in RetentionPolicy.SelectBackupsToDelete(ListBackups(identity), options))
+        foreach (BackupDescriptor expiredBackup in RetentionPolicy.SelectBackupsToDelete(ListBackups(identity), options, backup => ReadGame(backup)?.Infection is not null))
         {
             if (TryDeleteFile(expiredBackup.FilePath))
             {
                 log.Info($"Removed old backup {expiredBackup.FileName} of {identity}.");
             }
         }
+    }
+
+    /// <summary>
+    /// The wound of a bite can heal before its infection kills, and then the mod sees only the infection.
+    /// </summary>
+    private GameSnapshotInfo? RememberBite(SaveIdentity identity, GameSnapshotInfo? game)
+    {
+        if (game is not { Infection: CharacterInfection.Hidden }
+            || ListBackups(identity) is not [BackupDescriptor newestBackup, ..]
+            || ReadGame(newestBackup) is not { Infection: CharacterInfection.Bite } previousGame)
+        {
+            return game;
+        }
+
+        // With fewer hours survived it is a new character or an earlier state, which that bite says nothing about.
+        return previousGame.HoursSurvived <= game.HoursSurvived ? game with { Infection = CharacterInfection.Bite } : game;
+    }
+
+    private GameSnapshotInfo? ReadGame(BackupDescriptor backup)
+    {
+        if (_gameByFilePathMap.TryGetValue(backup.FilePath, out GameSnapshotInfo? knownGame))
+        {
+            return knownGame;
+        }
+
+        // An archive that cannot be read now is tried again the next time.
+        if (BackupVerifier.TryReadManifest(backup.FilePath) is not BackupManifest manifest)
+        {
+            return null;
+        }
+
+        _gameByFilePathMap[backup.FilePath] = manifest.Game;
+        return manifest.Game;
     }
 
     private void EnsureFreeSpace(SaveIdentity identity, string backupDirectoryPath)
@@ -419,6 +455,7 @@ public sealed class BackupRepository(BetterSavesPaths paths, BetterSavesOptions 
             }
 
             File.Delete(filePath);
+            _gameByFilePathMap.Remove(filePath);
             return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

@@ -1,7 +1,7 @@
 Better Saves - Autoguardado, guardado rápido y copias de seguridad [B42]
 
 [h1]Copias de seguridad automáticas de tu partida, y restauración dentro del juego[/h1]
-Better Saves hace una copia de tu partida cada minuto mientras juegas. Una muerte, un cierre inesperado, un mod roto o una partida corrupta te cuestan un minuto, no tu superviviente: elige una copia, haz clic en un botón y sigue jugando.
+Better Saves hace una copia de tu partida cada minuto mientras juegas. Una partida corrupta, un corte de luz, un cierre inesperado, un mod roto o una muerte te cuestan un minuto, no tu superviviente: elige una copia, haz clic en un botón y sigue jugando.
 
 [h2]Instalación (una sola vez, solo en Windows)[/h2]
 [olist]
@@ -17,6 +17,7 @@ Funciona con Build 42, probado en la 42.23. Solo para un jugador. Por ahora, los
 [list]
 [*][b]Autoguardado y copia[/b] cada 60 segundos, sin tirones ni lag. Se conservan las 50 copias más recientes, y además una por día de los últimos 7 días. Tú eliges cada cuánto y cuántas.
 [*][b]Un gestor de partidas guardadas dentro del juego:[/b] el menú principal, el menú de pausa y la pantalla Cargar muestran tus copias, con una imagen, la fecha en el juego y si tu personaje estaba vivo.
+[*][b]¿Corte de luz o partida corrupta?[/b] Puede dejar huecos negros en tu mapa. Vuelve a una copia anterior y tu base estará entera otra vez. Si quieres que tus muertes cuenten, usa Better Saves solo para esto.
 [*][b]Después de morir,[/b] haz clic en [b]Go back to a backup[/b] (volver a una copia). Ya está elegida la más reciente en la que tu personaje está vivo.
 [*][b]¿Te han mordido?[/b] Las últimas 10 copias de antes de la mordedura se conservan, y después de morir ya está elegida la más reciente de ellas.
 [*][b]Guardado rápido:[/b] haz clic en [b]Back up now[/b] (hacer una copia ahora) cuando quieras.
@@ -32,7 +33,7 @@ Funciona con Build 42, probado en la 42.23. Solo para un jugador. Por ahora, los
 [*][b]¿Windows muestra un cuadro azul?[/b] El archivo es nuevo para Windows. Haz clic en [b]Más información[/b] y luego en [b]Ejecutar de todas formas[/b].
 [*][b]¿El juego no arranca?[/b] Abre [b]Better Saves - Go back to a backup[/b] en el menú Inicio.
 [*][b]¿Algo va mal?[/b] Haz clic en [b]Report a problem[/b] (informar de un problema) en la ventana de Better Saves y pega el texto en el hilo con ese nombre en Discusiones.
-[*][b]¿Borras una partida?[/b] Sus copias se conservan 30 días, así que aún puedes recuperarla. También puedes borrarlas tú en la carpeta %USERPROFILE%\BetterSaves\backups.
+[*][b]¿Borras una partida?[/b] Sus copias se conservan 30 días, así que aún puedes recuperarla. Para borrarlas antes, abre [b]Better Saves[/b] en el menú principal, elige la partida y haz clic en [b]Delete now[/b] (borrar ahora).
 [*][b]¿Dónde están las copias?[/b] En %USERPROFILE%\BetterSaves\backups, como archivos zip normales.
 [*][b]¿Cómo lo quito?[/b] Cancela la suscripción y desinstala Better Saves en la configuración de Windows, en Aplicaciones. Tus copias se quedan.
 [/list]

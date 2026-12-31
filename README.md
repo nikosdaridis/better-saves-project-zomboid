@@ -9,9 +9,13 @@ Automatic save backups and in-game restore for Project Zomboid (Build 42).
 - **Auto save backups while you play.** One every 60 seconds. The newest 50 are kept, plus one a day for the last
   7 days. You choose how often and how many.
 - **Restore from inside the game.** Pick a backup, press one button, and play on.
+- **Power cut or corrupted save?** It can leave black holes in your map. Go back to a backup from before it, and your
+  base is whole again. If you want your deaths to count, use Better Saves only for this.
 - **Bitten?** The last 10 backups from before the bite stay, and after the death the newest of them is already picked.
 - **Quick save.** Press **Back up now** whenever you like.
 - **Nothing gets lost.** Every backup is checked, and the save you replace is kept as a backup too.
+
+<p align="center"><img src="assets/screenshots/power-cut.gif" alt="After a power cut half of a house is a black hole. A backup from before it is picked, and the house is whole again" width="640"></p>
 
 For singleplayer on Windows. Works with Build 42, tested on 42.23.
 
@@ -60,7 +64,7 @@ tells you when Better Saves is off.
 **Does it go online?** Only to update itself, from the
 [releases](https://github.com/nikosdaridis/better-saves-project-zomboid/releases) of this project. It takes only the
 file whose fingerprint (SHA-256) the mod names. To update it yourself, switch off **Update the helper automatically** in
-the options.
+the options, and the game tells you when a new version is available.
 
 **Does it slow the game down?** The game does not stop while you play: the mod saves in small parts, and the helper
 copies in the background. The game's own full save, which does stop it for a moment, waits until you sleep or pause. A

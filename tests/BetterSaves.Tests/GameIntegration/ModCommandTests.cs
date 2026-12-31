@@ -754,6 +754,31 @@ public sealed class ModCommandTests : IDisposable
     }
 
     [Theory]
+
+    // Helpers before 1.0.5 can write down a dead character as a living one.
+    [InlineData(false, 3)]
+
+    // The next character has lived in the same save since, and died as well.
+    [InlineData(true, -1)]
+    public void ABackupFromAfterTheFirstFrameOfADeathIsOnlyTheOneToGoBackToWhenAnotherCharacterHasLivedSince(bool hasNextCharacterLived, int expectedMinutesAgo)
+    {
+        _mod.StartGame();
+        _mod.IsPlayerDead = true;
+        AdvanceAndTick();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: -1, PlayerState.Alive), Listing(_workspace.Identity, minutesAgo: 3, PlayerState.Alive));
+        Announce(backupListRevision: 5);
+        _mod.IsPlayerDead = !hasNextCharacterLived;
+        AdvanceAndTick();
+        _nowUnixMilliseconds += 2 * MILLISECONDS_PER_MINUTE;
+        _mod.IsPlayerDead = true;
+        _mod.RaisePlayerDeath();
+
+        AdvanceAndTick();
+
+        Assert.Equal(BackupFileName(expectedMinutesAgo), _mod.FindBackupFileToGoBackTo(_saveKey));
+    }
+
+    [Theory]
     [InlineData(CharacterInfection.Bite)]
     [InlineData(CharacterInfection.Hidden)]
     public void AfterADeathByAnInfectionTheNewestBackupFromBeforeTheInfectionIsTheOneToGoBackTo(CharacterInfection infection)

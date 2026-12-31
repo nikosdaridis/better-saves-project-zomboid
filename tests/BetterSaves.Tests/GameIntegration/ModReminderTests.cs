@@ -1,6 +1,7 @@
 using BetterSaves.Configuration;
 using BetterSaves.Domain;
 using BetterSaves.GameIntegration;
+using BetterSaves.Scripts;
 using BetterSaves.Storage;
 using static BetterSaves.Tests.GameIntegration.ElementReader;
 
@@ -24,6 +25,22 @@ public sealed class ModReminderTests : IDisposable
     private const string OFF_CARD_WITHOUT_START_ENTRY = $"{OFF_TITLE}\nYour games get no backups.\nPress the button below.\nHide";
     private const string ON_CARD = "Better Saves is on\nIt backs up your games while you play.";
 
+    private const string NEWER_VERSION = "1.1.0";
+    private const string EVEN_NEWER_VERSION = "1.2.0";
+    private const string NEWS_TITLE = $"Better Saves helper v{NEWER_VERSION} is available";
+    private const string NEWS_CARD = $"{NEWS_TITLE}\nPress the button below.\nHide";
+    private const string EVEN_NEWER_NEWS_TITLE = $"Better Saves helper v{EVEN_NEWER_VERSION} is available";
+    private const string EVEN_NEWER_NEWS_CARD = $"{EVEN_NEWER_NEWS_TITLE}\nPress the button below.\nHide";
+    private const string MOD_DIRECTORY_NAME = "WorkshopMod";
+    private const string RELEASE_FILE_PATH = "common/Setup/release.txt";
+    private const string RELEASE_FINGERPRINT = "3f6c1a9be0d24c5a8a77b0e4b1d2f3a4c5d6e7f8091a2b3c4d5e6f708192a3b4";
+    private const string RELEASE_REPOSITORY = "someone/some-repository";
+    private const string NEWS_FILE_NAME = "update.txt";
+
+    // The colors of the titles in BetterSavesReminder.lua and BetterSavesUpdate.lua.
+    private const string WARNING_COLOR = "1 0.6 0.3";
+    private const string NEWS_COLOR = "0.6 0.8 1";
+
     // The names of the two pictures in BetterSavesReminder.lua.
     private const string RESTING_SPIFFO = "RESTING_SPIFFO";
     private const string PACKING_SPIFFO = "PACKING_SPIFFO";
@@ -42,6 +59,10 @@ public sealed class ModReminderTests : IDisposable
     private const double VERSION_LINE_BOTTOM_MARGIN = 15;
     private const double VERSION_LINE_RIGHT_MARGIN = 14;
 
+    // The game's setting for the largest moodles, and how tall it draws them.
+    private const int LARGEST_MOODLE_SIZE_OPTION = 6;
+    private const double LARGEST_MOODLE_SIZE = 128;
+
     private const double BACKGROUND_OPACITY = 0.85;
     private const double TOLERANCE = 0.001;
 
@@ -55,12 +76,18 @@ public sealed class ModReminderTests : IDisposable
     private static readonly TimeSpan HEARTBEAT_LIFETIME = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ON_CARD_TIME = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan ONE_DAY = TimeSpan.FromDays(1);
+    private static readonly TimeSpan NEWS_SIGN_TIME = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan NEWS_SIGN_PAUSE = TimeSpan.FromHours(12);
+    // So long a helper that updates itself has time to begin.
+    private static readonly TimeSpan UPDATE_START_TIME = TimeSpan.FromSeconds(10);
 
     private readonly TestWorkspace _workspace = new();
     private readonly ModChannel _channel;
     private ModScriptHost _mod;
     private DateTimeOffset _now = new(2026, 12, 29, 12, 0, 0, TimeSpan.Zero);
     private bool _isHelperRunning;
+    private bool _isHelperUpdatedByHand;
+    private HelperUpdateState _updateState;
 
     public ModReminderTests()
     {
@@ -262,7 +289,22 @@ public sealed class ModReminderTests : IDisposable
 
         Play(SIGN_TIME);
         Assert.Equal($"{OFF_TITLE}. {SAVE_LINE} {START_ENTRY_LINE}", mod.Draw());
-        Assert.Contains("drawing the sign that the helper is off failed", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
+        Assert.Contains("drawing the sign in the corner failed", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
+
+        _mod = LoadScripts();
+    }
+
+    [Fact]
+    public void AGameThatDrawsAnotherWayGetsNoPlainLineForANewerHelper()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        ModScriptHost mod = _mod;
+        mod.Evaluate("getRenderer = nil");
+        ShowNewsSign();
+        mod.Draw();
+
+        Assert.Null(mod.Draw());
+        Assert.Contains("drawing the sign in the corner failed", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
 
         _mod = LoadScripts();
     }
@@ -452,7 +494,7 @@ public sealed class ModReminderTests : IDisposable
 
         Assert.Null(ReadCard());
         Assert.Equal(1, mod.Evaluate("return tryCount").Number);
-        Assert.Contains("showing the card that the helper is off failed", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
+        Assert.Contains("showing the card about the helper failed", Assert.Single(mod.ReportedProblems), StringComparison.Ordinal);
 
         StartHelper();
         WaitInMenu(LOOK_INTERVAL);
@@ -461,8 +503,404 @@ public sealed class ModReminderTests : IDisposable
         _mod = LoadScripts();
     }
 
+    [Fact]
+    public void ANewerHelperThatThePlayerFetchesHasASmallSignForTenSecondsOnceInTwelveHours()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        _mod.StartGame();
+        // The first look starts the wait.
+        Play(LOOK_INTERVAL);
+
+        Play(SIGN_DELAY - LOOK_INTERVAL);
+        Assert.Empty(ReadSign());
+
+        Play(LOOK_INTERVAL);
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+        Assert.Empty(_mod.DrawnPictures);
+        DateTimeOffset shownAt = _now;
+
+        Play(NEWS_SIGN_TIME - LOOK_INTERVAL);
+        Assert.NotEmpty(ReadSign());
+
+        Play(LOOK_INTERVAL);
+        Assert.Empty(ReadSign());
+
+        Play(SIGN_REPEAT);
+        Assert.Empty(ReadSign());
+
+        _now = shownAt + NEWS_SIGN_PAUSE - SIGN_DELAY * 3;
+        LoadSave();
+        AssertNoSignWhilePlaying(SIGN_DELAY * 2);
+
+        LoadSave();
+        Play(LOOK_INTERVAL + SIGN_DELAY);
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void ASaveThatStaysOpenForTwelveHoursHasTheSmallSignAgain()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        ShowNewsSign();
+        Play(NEWS_SIGN_TIME);
+        Assert.Empty(ReadSign());
+
+        _now += NEWS_SIGN_PAUSE;
+        Play(LOOK_INTERVAL);
+
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void TheNextVersionDoesNotWaitForTheTwelveHoursOfTheOneBefore()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        ShowNewsSign();
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+
+        ReleaseHelper(EVEN_NEWER_VERSION);
+        ShowNewsSign();
+        Assert.Equal([EVEN_NEWER_NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void TheNewsAreBlueAndAWarningIsOrange()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal(NEWS_COLOR, ReadCardTitleColor());
+
+        StopHelper();
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Equal(WARNING_COLOR, ReadCardTitleColor());
+
+        LoadSave();
+        Play(LOOK_INTERVAL + SIGN_DELAY);
+        Assert.Equal(WARNING_COLOR, ReadSignTitleColor());
+
+        StartHelper();
+        Play(LOOK_INTERVAL + SIGN_DELAY);
+        Assert.Equal(NEWS_COLOR, ReadSignTitleColor());
+    }
+
+    [Theory]
+    [InlineData(HelperUpdateState.Fetching)]
+    [InlineData(HelperUpdateState.Waiting)]
+    [InlineData(HelperUpdateState.Installing)]
+    public void AHelperThatUpdatesItselfIsNoNews(HelperUpdateState updateState)
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelper();
+        EnterMainMenu();
+        WaitInMenu(UPDATE_START_TIME - LOOK_INTERVAL * 3);
+        Assert.Null(ReadCard());
+
+        _updateState = updateState;
+        for (TimeSpan waited = TimeSpan.Zero; waited < UPDATE_START_TIME * 3; waited += LOOK_INTERVAL)
+        {
+            WaitInMenu(LOOK_INTERVAL);
+            Assert.Null(ReadCard());
+        }
+
+        LoadSave();
+        AssertNoSignWhilePlaying(UPDATE_START_TIME + SIGN_DELAY * 2);
+    }
+
+    [Theory]
+    // A copy without its installer cannot update itself.
+    [InlineData(HelperUpdateState.None)]
+    [InlineData(HelperUpdateState.Unreachable)]
+    [InlineData(HelperUpdateState.WrongFile)]
+    [InlineData(HelperUpdateState.NotInstalled)]
+    public void AHelperThatShouldUpdateItselfAndDoesNotIsNewsAfterTenSeconds(HelperUpdateState updateState)
+    {
+        ReleaseHelper(NEWER_VERSION);
+        _updateState = updateState;
+        StartHelper();
+        EnterMainMenu();
+        WaitInMenu(UPDATE_START_TIME - LOOK_INTERVAL * 2);
+        Assert.Null(ReadCard());
+
+        WaitInMenu(LOOK_INTERVAL * 2);
+        Assert.Equal(NEWS_CARD, ReadCard());
+
+        LoadSave();
+        Play(UPDATE_START_TIME + SIGN_DELAY - LOOK_INTERVAL);
+        Assert.Empty(ReadSign());
+
+        Play(LOOK_INTERVAL * 2);
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void TheNewsGoOnceTheNewerHelperIsThere()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal(NEWS_CARD, ReadCard());
+
+        _isHelperRunning = false;
+        Announce(NEWER_VERSION, isStopped: false);
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Null(ReadCard());
+
+        LoadSave();
+        AssertNoSignWhilePlaying(SIGN_DELAY * 2);
+    }
+
+    [Fact]
+    public void HideKeepsTheNewsAwayUntilTheNextVersion()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal(NEWS_CARD, ReadCard());
+        Assert.False(_mod.Evaluate("return BetterSavesWindow.instance ~= nil").Boolean);
+
+        _mod.Evaluate($"{CARD}.hideButton:forceClick()");
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Null(ReadCard());
+
+        LoadSave();
+        AssertNoSignWhilePlaying(SIGN_DELAY * 2);
+
+        _mod = LoadScripts();
+        EnterMainMenu();
+        Assert.Null(ReadCard());
+
+        ReleaseHelper(EVEN_NEWER_VERSION);
+        EnterMainMenu();
+        Assert.Equal(EVEN_NEWER_NEWS_CARD, ReadCard());
+    }
+
+    [Fact]
+    public void HideKeepsNoWarningAway()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        _mod.Evaluate($"{CARD}.hideButton:forceClick()");
+        WaitInMenu(LOOK_INTERVAL);
+
+        StopHelper();
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Equal(OFF_CARD, ReadCard());
+    }
+
+    [Fact]
+    public void HideOnAWarningKeepsNoNewsAway()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StopHelper();
+        EnterMainMenu();
+        _mod.Evaluate($"{CARD}.hideButton:forceClick()");
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Null(ReadCard());
+
+        StartHelperThatIsUpdatedByHand();
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Equal(NEWS_CARD, ReadCard());
+    }
+
+    [Theory]
+    [InlineData(false, NEWS_CARD)]
+    [InlineData(true, OFF_CARD)]
+    public void TheCardStaysTheSameSoThatAPressOnItsButtonCounts(bool isHelperOff, string expectedCard)
+    {
+        ReleaseHelper(NEWER_VERSION);
+        if (isHelperOff)
+        {
+            StopHelper();
+        }
+        else
+        {
+            StartHelperThatIsUpdatedByHand();
+        }
+        EnterMainMenu();
+        Assert.Equal(expectedCard, ReadCard());
+        _mod.Evaluate($"TestUi.firstCard = {CARD}");
+
+        WaitInMenu(LOOK_INTERVAL * 2);
+
+        Assert.True(_mod.Evaluate($"return TestUi.firstCard == {CARD}").Boolean);
+    }
+
+    [Fact]
+    public void TheCardWithTheNewsGoesWhileTheWindowIsOpen()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal(NEWS_CARD, ReadCard());
+
+        _mod.Evaluate($"{MENU_BUTTON}:forceClick()");
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Null(ReadCard());
+
+        _mod.Evaluate("BetterSavesWindow.instance:close()");
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Equal(NEWS_CARD, ReadCard());
+    }
+
+    [Fact]
+    public void AnAnswerThatCannotBeReadIsNone()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        Directory.CreateDirectory(_workspace.Paths.ModChannelDirectoryPath);
+        File.WriteAllText(Path.Combine(_workspace.Paths.ModChannelDirectoryPath, NEWS_FILE_NAME), "protocol=1\nhiddenVersion=\nsignVersion=1.1.0\nsignUnixMs=soon\nend=1\n");
+        _mod = LoadScripts();
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal(NEWS_CARD, ReadCard());
+
+        LoadSave();
+        Play(LOOK_INTERVAL + SIGN_DELAY);
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void AClockThatIsSetBackHoldsNoNewsBack()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        ShowNewsSign();
+
+        _now -= ONE_DAY;
+        Play(LOOK_INTERVAL);
+        Assert.Empty(ReadSign());
+
+        Play(SIGN_REPEAT);
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+    }
+
+    [Fact]
+    public void ThatTheHelperIsOffGoesBeforeTheNews()
+    {
+        ReleaseHelper(NEWER_VERSION);
+        ShowNewsSign();
+        Assert.Equal([NEWS_TITLE, WINDOW_LINE], ReadSign());
+
+        StopHelper();
+        Play(LOOK_INTERVAL);
+        Assert.Empty(ReadSign());
+
+        Play(SIGN_DELAY);
+        Assert.Equal([OFF_TITLE, SAVE_LINE, START_ENTRY_LINE], ReadSign());
+
+        _mod = LoadScripts();
+        EnterMainMenu();
+        Assert.Equal(OFF_CARD, ReadCard());
+
+        StartHelper();
+        WaitInMenu(LOOK_INTERVAL);
+        Assert.Equal(ON_CARD, ReadCard());
+
+        // One look takes the card away, and the next finds the place free.
+        WaitInMenu(ON_CARD_TIME + LOOK_INTERVAL);
+        Assert.Equal(NEWS_CARD, ReadCard());
+    }
+
+    [Fact]
+    public void TheCardWithTheNewsWaitsForTheOneThatAsksForALike()
+    {
+        WriteDueRating();
+        ReleaseHelper(NEWER_VERSION);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        Assert.Equal([RATING_CARD_TYPE], ReadCardTypes());
+
+        WaitInMenu(UPDATE_START_TIME * 2);
+        Assert.Equal([RATING_CARD_TYPE], ReadCardTypes());
+
+        _mod.Evaluate("BetterSavesRatingCard.instance.laterButton:forceClick()");
+        WaitInMenu(LOOK_INTERVAL * 2);
+        Assert.Equal([CARD_TYPE], ReadCardTypes());
+    }
+
+    [InstalledGameTheory]
+    [InlineData("1x", 1920, 1080)]
+    [InlineData("2x", 2560, 1440)]
+    [InlineData("3x", 1366, 768)]
+    [InlineData("4x", 3840, 2160)]
+    [InlineData("4x", 1280, 720)]
+    public void WithTheGamesOwnFontsTheNewsFitAndStandAboveSpiffo(string textSize, int screenWidth, int screenHeight)
+    {
+        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
+        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
+        ReleaseHelper(NEWER_VERSION, screen);
+        StartHelperThatIsUpdatedByHand();
+        EnterMainMenu();
+        AssertCardFits(NEWS_CARD);
+
+        _mod = LoadScripts(screen);
+        _mod.MoodleSizeOption = LARGEST_MOODLE_SIZE_OPTION;
+        ShowNewsSign();
+        _mod.Draw();
+        Box sign = ToBox(_mod.DrawnShapes[0]);
+        List<Box> contents = [.. _mod.DrawnTexts.Select((text, index) => MeasureText(text, index == 0 ? MEDIUM_FONT : SMALL_FONT))];
+        double spiffoBottom = screenHeight - VERSION_LINE_BOTTOM_MARGIN - fonts.Small.LineHeight;
+
+        Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(sign), $"The sign {sign} is not all on the screen.");
+        Assert.True(sign.IsOnWholeDots, $"The sign stands between dots, at {sign}.");
+        Assert.Equal(screenWidth - VERSION_LINE_RIGHT_MARGIN, sign.Right);
+        Assert.True(sign.Bottom < spiffoBottom - LARGEST_MOODLE_SIZE, $"The sign ends at {sign.Bottom}, where Spiffo stands from {spiffoBottom - LARGEST_MOODLE_SIZE} on.");
+        Assert.Equal(2, contents.Count);
+        Assert.All(contents, content => Assert.True(sign.Contains(content), $"{content} is outside the sign {sign}."));
+        Assert.Equal(contents[0].X - sign.X, sign.Right - contents.Max(static content => content.Right));
+        Assert.False(contents[0].Overlaps(contents[1]));
+    }
+
     private ModScriptHost LoadScripts(UserInterfaceScreen? screen = null) =>
-        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: screen);
+        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: screen)
+        {
+            ModDirectoryPath = ReleasedModDirectoryPath
+        };
+
+    private string ReleasedModDirectoryPath => Path.Combine(_workspace.RootPath, MOD_DIRECTORY_NAME);
+
+    /// <summary>
+    /// Loads the scripts anew, since they read the file of the release only once.
+    /// </summary>
+    private void ReleaseHelper(string helperVersion, UserInterfaceScreen? screen = null)
+    {
+        string releaseFilePath = Path.Combine(ReleasedModDirectoryPath, RELEASE_FILE_PATH);
+        Directory.CreateDirectory(Path.GetDirectoryName(releaseFilePath) ?? ReleasedModDirectoryPath);
+        File.WriteAllText(releaseFilePath, MakeRelease.GetReleaseFileContent(helperVersion, RELEASE_FINGERPRINT, RELEASE_REPOSITORY));
+        _mod = LoadScripts(screen);
+    }
+
+    private void StartHelperThatIsUpdatedByHand()
+    {
+        _isHelperUpdatedByHand = true;
+        StartHelper();
+    }
+
+    /// <summary>
+    /// The game loads its scripts anew for every save.
+    /// </summary>
+    private void LoadSave()
+    {
+        _mod = LoadScripts();
+        _mod.StartGame();
+    }
+
+    private void ShowNewsSign()
+    {
+        StartHelperThatIsUpdatedByHand();
+        _mod.StartGame();
+        Play(LOOK_INTERVAL + SIGN_DELAY);
+    }
+
+    private void AssertNoSignWhilePlaying(TimeSpan time)
+    {
+        for (TimeSpan played = TimeSpan.Zero; played < time; played += LOOK_INTERVAL)
+        {
+            Play(LOOK_INTERVAL);
+            Assert.Empty(ReadSign());
+        }
+    }
 
     private void ShowSign()
     {
@@ -512,8 +950,9 @@ public sealed class ModReminderTests : IDisposable
             WatcherVersion = watcherVersion,
             HeartbeatUnixMilliseconds = _now.ToUnixTimeMilliseconds(),
             IsStopped = isStopped,
-            Settings = new BetterSavesOptions(),
-            BackupListRevision = 1
+            Settings = new BetterSavesOptions { UpdateAutomatically = !_isHelperUpdatedByHand },
+            BackupListRevision = 1,
+            UpdateState = _updateState
         }));
 
     private void WriteDueRating()
@@ -542,6 +981,16 @@ public sealed class ModReminderTests : IDisposable
         return [.. _mod.DrawnTexts.Select(static text => text.Text)];
     }
 
+    private string ReadSignTitleColor()
+    {
+        _mod.Draw();
+        DrawnColor color = _mod.DrawnTexts[0].Color;
+        return FormattableString.Invariant($"{color.Red} {color.Green} {color.Blue}");
+    }
+
+    private string ReadCardTitleColor() =>
+        _mod.Evaluate($"local color = {CARD}.content.titleColor return table.concat({{ color.r, color.g, color.b }}, ' ')").String;
+
     /// <summary>
     /// Returns the lines of the card and the title of its button, or null when there is no card.
     /// </summary>
@@ -568,7 +1017,7 @@ public sealed class ModReminderTests : IDisposable
         return [.. ReadDrawnTexts(_mod).Select(static text => text.OwnerType).Where(static ownerType => ownerType is CARD_TYPE or RATING_CARD_TYPE).Distinct()];
     }
 
-    private void AssertCardFits(string expectedCard, string spiffo, string expectedPicturePath)
+    private void AssertCardFits(string expectedCard, string? spiffo = null, string expectedPicturePath = "")
     {
         Assert.Equal(expectedCard, ReadCard());
         Assert.Equal(expectedPicturePath, _mod.Evaluate("return table.concat(TestUi.drawnPictures, ',')").String);
@@ -578,7 +1027,10 @@ public sealed class ModReminderTests : IDisposable
         List<Box> contents = [.. ReadDrawnTexts(_mod).Where(static text => text.OwnerType == CARD_TYPE).Select(static text => text.Box)];
         double roomAboveTheTitle = contents[0].Y - card.Y;
         double roomBelowTheLastLine = card.Bottom - contents[^1].Bottom;
-        contents.Add(FindVisibleBox(spiffo, Assert.Single(ReadDrawnBoxes(_mod, PICTURE_DRAWING))));
+        if (spiffo is not null)
+        {
+            contents.Add(FindVisibleBox(spiffo, Assert.Single(ReadDrawnBoxes(_mod, PICTURE_DRAWING))));
+        }
         if (_mod.Evaluate($"return {CARD}.hideButton ~= nil").Boolean)
         {
             contents.Add(ReadBox(_mod, $"{CARD}.hideButton"));
@@ -587,6 +1039,10 @@ public sealed class ModReminderTests : IDisposable
         Assert.Equal(menuButton.Right, card.Right);
         Assert.Equal(menuButton.Y - BORDER_SPACING, card.Bottom);
         Assert.Equal(roomAboveTheTitle, roomBelowTheLastLine);
+        if (spiffo is null)
+        {
+            Assert.Equal(contents[0].X - card.X, card.Right - contents.Max(static content => content.Right));
+        }
         Assert.True(new Box(0, 0, _mod.ScreenWidth, _mod.ScreenHeight).Contains(card), $"The card {card} is not all on the screen.");
         Assert.True(card.IsOnWholeDots, $"The card stands between dots, at {card}.");
         Assert.All(contents, content => Assert.True(card.Contains(content), $"{content} is outside the card {card}."));

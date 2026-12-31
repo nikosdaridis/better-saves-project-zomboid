@@ -60,7 +60,7 @@ function BetterSavesCard:drawContent()
 end
 
 -- The content has a title and may have a titleColor, and a picture names the size of its file and the part of it that shows,
--- since the game may not have read the file yet when the card is laid out. The button beside the title may be nil.
+-- since the game may not have read the file yet when the card is laid out. The picture and the button beside the title may be nil.
 function BetterSavesCard:new(content, lines, picture, buttonTitles, buttonBesideTitle)
     local contentHeight = FONT_HEIGHT_MEDIUM + FONT_HEIGHT_SMALL * #lines
     local textWidth = measureText(content.title, UIFont.Medium)
@@ -75,8 +75,8 @@ function BetterSavesCard:new(content, lines, picture, buttonTitles, buttonBeside
         textWidth = math.max(textWidth, BetterSavesWindow.measureButtonRow(buttonTitles))
     end
 
-    local pictureScale = contentHeight / (picture.VISIBLE_BOTTOM - picture.VISIBLE_TOP)
-    local textX = PADDING + round((picture.VISIBLE_RIGHT - picture.VISIBLE_LEFT) * pictureScale) + PADDING
+    local pictureScale = picture and contentHeight / (picture.VISIBLE_BOTTOM - picture.VISIBLE_TOP) or 0
+    local textX = picture and PADDING + round((picture.VISIBLE_RIGHT - picture.VISIBLE_LEFT) * pictureScale) + PADDING or PADDING
     local card = ISPanel:new(0, 0, textX + textWidth + PADDING, PADDING + contentHeight + PADDING)
     setmetatable(card, self)
     self.__index = self
@@ -88,11 +88,13 @@ function BetterSavesCard:new(content, lines, picture, buttonTitles, buttonBeside
     card.textX = textX
     card.buttonY = card.height - PADDING - BUTTON_HEIGHT
     card.buttonBesideTitleY = PADDING + math.floor((FONT_HEIGHT_MEDIUM - BUTTON_HEIGHT) / 2)
-    card.picture = loadPicture(picture.PATH)
-    card.pictureX = PADDING - round(picture.VISIBLE_LEFT * pictureScale)
-    card.pictureY = PADDING - round(picture.VISIBLE_TOP * pictureScale)
-    card.pictureWidth = round(picture.WIDTH * pictureScale)
-    card.pictureHeight = round(picture.HEIGHT * pictureScale)
+    if picture then
+        card.picture = loadPicture(picture.PATH)
+        card.pictureX = PADDING - round(picture.VISIBLE_LEFT * pictureScale)
+        card.pictureY = PADDING - round(picture.VISIBLE_TOP * pictureScale)
+        card.pictureWidth = round(picture.WIDTH * pictureScale)
+        card.pictureHeight = round(picture.HEIGHT * pictureScale)
+    end
     return card
 end
 

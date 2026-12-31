@@ -27,3 +27,8 @@ Backups from after a bite are marked as bitten.
 The two settings for how many backups are kept have clearer names in the options.
 The setting Save the game before a backup is gone, because it is always on now.
 [ ------ ]
+[ 1.0.5 ]
+The game tells you when a new version of the helper is available, unless the helper updates itself.
+Start and Stop in the Windows Start menu no longer show a message when they work.
+A backup made just as your survivor dies is no longer kept, because it looked fine but held a dead survivor.
+[ ------ ]

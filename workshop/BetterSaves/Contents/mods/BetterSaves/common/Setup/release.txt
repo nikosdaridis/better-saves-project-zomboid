@@ -1,3 +1,3 @@
-helperVersion=1.0.4
+helperVersion=1.0.5
 helperSha256=
 repository=

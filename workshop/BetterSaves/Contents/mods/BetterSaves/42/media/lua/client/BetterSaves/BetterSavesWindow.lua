@@ -2,8 +2,9 @@
 
 require "BetterSaves/BetterSavesClient"
 require "BetterSaves/BetterSavesReport"
+require "BetterSaves/BetterSavesUpdate"
 
-if not (BetterSaves and ISPanel and ISButton and ISScrollingListBox and ISModalRichText and ISComboBox) then
+if not (BetterSaves and BetterSavesUpdate and ISPanel and ISButton and ISScrollingListBox and ISModalRichText and ISComboBox) then
     return
 end
 
@@ -82,6 +83,7 @@ local TEXT = {
     PAUSE_MENU_BUTTON = "Better Saves: backups",
     MAIN_MENU_BUTTON = "Better Saves",
     MAIN_MENU_BUTTON_SETUP = "Better Saves: finish setup",
+    NEW_HELPER_BUTTON = "Better Saves: new helper",
     LOAD_SCREEN_BUTTON = "Backups",
     DEATH_BUTTON = "Go back to a backup",
     BACK_UP_NOW = "Back up now",
@@ -152,18 +154,21 @@ local function describeHealth(hasWorkshopPage)
     }
 end
 
-local UPDATE = { WAITING = "waiting", INSTALLING = "installing" }
+local UPDATE = { WAITING = "waiting", INSTALLING = "installing", BY_HAND = "byHand" }
 
 -- The keys are the words for an update in ModProtocol.cs.
 local UPDATE_LINE = {
-    fetching = "Updating to %s...",
-    waiting = "Update %s goes in when you leave this save.",
-    installing = "Updating to %s...",
-    unreachable = "Update %s failed: GitHub could not be reached. The next start of the game tries again.",
-    ["wrong-file"] = "Update %s failed: the file was not the right one. The next start of the game tries again.",
-    ["not-installed"] = "Update %s failed: Windows did not install it. The next start of the game tries again.",
+    fetching = "Updating to v%s...",
+    waiting = "Update v%s goes in when you leave this save.",
+    installing = "Updating to v%s...",
+    unreachable = "Update v%s failed: GitHub could not be reached. The next start tries again.",
+    ["wrong-file"] = "Update v%s failed: the file was not the right one. The next start tries again.",
+    ["not-installed"] = "Update v%s failed: Windows did not install it. The next start tries again.",
 }
-local UPDATE_BY_HAND_LINE = "Version %s is out."
+local UPDATE_BY_HAND_LINE = "Helper v%s is available."
+
+-- After a wrong file the link would bring the same file again.
+local HAS_LINK = { [UPDATE.BY_HAND] = true, unreachable = true, ["not-installed"] = true }
 
 -- The keys are the words for a save that is gone in ModProtocol.cs, and each line is for backups that stay.
 local ABSENCE = {
@@ -198,7 +203,7 @@ local function describeUpdates(healthLineMap, version)
         lineMap[HEALTH.PROTECTED][updateState] = healthLineMap.protected .. ". " .. updateLine
         lineMap[HEALTH.OUTDATED][updateState] = updateLine
     end
-    lineMap[HEALTH.PROTECTED].byHand = healthLineMap.protected .. ". " .. string.format(UPDATE_BY_HAND_LINE, version)
+    lineMap[HEALTH.PROTECTED][UPDATE.BY_HAND] = healthLineMap.protected .. ". " .. string.format(UPDATE_BY_HAND_LINE, version)
     return lineMap
 end
 
@@ -491,12 +496,12 @@ local function measureStatusWidth(healthLineMap, updateLineMap, hasWorkshopPage)
         healthLineMap.missing, healthLineMap.stopped, TEXT.OFF .. BetterSaves.HOW_TO_START,
         hasWorkshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB,
     }
-    -- The last one can be nil, and a line after it would not be measured.
-    local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, TEXT.LINK_NOT_COPIED, updateLineMap[HEALTH.PROTECTED].byHand }
+    local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, TEXT.LINK_NOT_COPIED }
     local linesWithoutButton = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
     for _, lineMap in pairs(updateLineMap) do
-        for _, updateLine in pairs(lineMap) do
-            linesWithoutButton[#linesWithoutButton + 1] = updateLine
+        for updateState, updateLine in pairs(lineMap) do
+            local lines = HAS_LINK[updateState] and linesWithLink or linesWithoutButton
+            lines[#lines + 1] = updateLine
         end
     end
     return math.max(
@@ -714,7 +719,7 @@ function BetterSavesWindow:getPickedBackup()
     return pickedRow and pickedRow.backup or nil
 end
 
--- Returns the line about an update or nil, and whether the player has to fetch the update.
+-- Returns the line about an update or nil, and whether the player can fetch the update.
 function BetterSavesWindow:findUpdateLine(health, isInSave)
     local lineMap = self.updateLineMap[health]
     if not lineMap then
@@ -726,10 +731,10 @@ function BetterSavesWindow:findUpdateLine(health, isInSave)
         updateState = UPDATE.INSTALLING
     end
     if lineMap[updateState] then
-        return lineMap[updateState], false
+        return lineMap[updateState], HAS_LINK[updateState] == true
     end
     local isByHand = health == HEALTH.OUTDATED or BetterSaves.getReadyHelperVersion() ~= nil
-    return isByHand and lineMap.byHand or nil, isByHand
+    return isByHand and lineMap[UPDATE.BY_HAND] or nil, isByHand
 end
 
 function BetterSavesWindow:refreshAbsence(minute, isInSave)
@@ -789,12 +794,12 @@ function BetterSavesWindow:refresh()
     self:refreshAbsence(minute, loadedSaveKey ~= nil)
 
     self.health = health
-    local isUpdateByHand
-    self.updateLine, isUpdateByHand = self:findUpdateLine(health, loadedSaveKey ~= nil)
+    local isLinkOffered
+    self.updateLine, isLinkOffered = self:findUpdateLine(health, loadedSaveKey ~= nil)
     self.savePicker:setVisible(loadedSaveKey == nil and self.savePicker:getOptionCount() > 0)
     self.setupButton:setTitle(health == HEALTH.STOPPED and TEXT.INSTALL_AGAIN or TEXT.FINISH_SETUP)
     self.setupButton:setVisible(self.workshopPage ~= nil and needsSetup(health) and isWindows())
-    self.linkButton:setVisible((isUpdateByHand or (self.workshopPage == nil and needsSetup(health))) and isWindows())
+    self.linkButton:setVisible((isLinkOffered or (self.workshopPage == nil and needsSetup(health))) and isWindows())
     if not self.linkButton:isVisible() then
         self.linkLine = nil
     end
@@ -1278,11 +1283,16 @@ local function followHealth(button, usualTitle, warningTitleMap)
     local drawButton = button.prerender
     button.prerender = function(self)
         pcall(function()
+            local title, color, opacity = usualTitle, COLOR.TEXT, QUIET_BUTTON_OPACITY
             local warningTitle = isWindows() and warningTitleMap[BetterSaves.getHealth()] or nil
-            local title = warningTitle or usualTitle
+            if warningTitle then
+                title, color, opacity = warningTitle, COLOR.WARNING, 1
+            elseif BetterSavesUpdate.getVersion() then
+                title, color, opacity = TEXT.NEW_HELPER_BUTTON, BetterSavesUpdate.TITLE_COLOR, 1
+            end
             if title ~= self.shownBetterSavesTitle then
                 self.shownBetterSavesTitle = title
-                setButtonLook(self, title, warningTitle and COLOR.WARNING or COLOR.TEXT, warningTitle and 1 or QUIET_BUTTON_OPACITY)
+                setButtonLook(self, title, color, opacity)
             end
         end)
         drawButton(self)
@@ -1299,7 +1309,7 @@ local function addPauseMenuButton()
         return
     end
 
-    local button = addCornerButton(mainScreen, anchorButton, TEXT.PAUSE_MENU_BUTTON, function()
+    local button = addCornerButton(mainScreen, anchorButton, findWiderText(TEXT.PAUSE_MENU_BUTTON, TEXT.NEW_HELPER_BUTTON), function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, BetterSaves.getLoadedSave())
     end)
     followHealth(button, TEXT.PAUSE_MENU_BUTTON, { [HEALTH.MISSING] = BetterSaves.OFF_TITLE, [HEALTH.STOPPED] = BetterSaves.OFF_TITLE })

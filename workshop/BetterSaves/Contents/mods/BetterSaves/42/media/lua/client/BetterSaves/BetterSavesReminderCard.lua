@@ -1,4 +1,4 @@
--- Stands in the main menu while the helper is off, until the player hides it or the helper is back.
+-- Stands in the main menu while the helper is off or a newer one is out, until the player hides it.
 
 require "BetterSaves/BetterSavesCard"
 require "BetterSaves/BetterSavesReminder"
@@ -25,27 +25,28 @@ local runGuarded = BetterSaves.runGuarded
 BetterSavesReminderCard = BetterSavesCard:derive("BetterSavesReminderCard")
 BetterSavesReminderCard.instance = nil
 
-local isHidden = false
+local isWarningHidden = false
 local onSinceMs = 0
 
 function BetterSavesReminderCard:createChildren()
-    if self.content.isOff then
+    if self.content.hide then
         self.hideButton = BetterSavesWindow.addButton(self, 0, self.buttonBesideTitleY, TEXT.HIDE, BetterSavesReminderCard.onHide)
         self.hideButton:setX(self.width - BetterSavesCard.PADDING - self.hideButton.width)
     end
 end
 
 function BetterSavesReminderCard:onHide()
-    isHidden = true
+    self.content.hide()
 end
 
 function BetterSavesReminderCard:new(content)
-    return BetterSavesCard.new(self, content, content.lines, content.picture, {}, content.isOff and TEXT.HIDE or nil)
+    return BetterSavesCard.new(self, content, content.lines, content.picture, {}, content.hide and TEXT.HIDE or nil)
 end
 
 local function describeOff()
     return {
         isOff = true,
+        hide = function() isWarningHidden = true end,
         title = BetterSaves.OFF_TITLE,
         titleColor = BetterSavesReminder.TITLE_COLOR,
         lines = { TEXT.NO_BACKUPS, BetterSaves.describeStart() or TEXT.PRESS_BUTTON },
@@ -54,24 +55,42 @@ local function describeOff()
 end
 
 local function describeOn()
-    return { title = TEXT.ON, titleColor = ON_COLOR, lines = { TEXT.BACKS_UP }, picture = BetterSavesReminder.PACKING_SPIFFO }
+    return { isOn = true, title = TEXT.ON, titleColor = ON_COLOR, lines = { TEXT.BACKS_UP }, picture = BetterSavesReminder.PACKING_SPIFFO }
+end
+
+local function describeNews(newVersion)
+    return {
+        isNews = true,
+        hide = BetterSavesUpdate.hide,
+        title = BetterSavesUpdate.describe(newVersion),
+        titleColor = BetterSavesUpdate.TITLE_COLOR,
+        lines = { TEXT.PRESS_BUTTON },
+    }
 end
 
 local function findContent(nowMs)
     local health = BetterSaves.getHealth()
-    local content = BetterSavesReminderCard.instance and BetterSavesReminderCard.instance.content
+    local content = BetterSavesReminderCard.instance and BetterSavesReminderCard.instance.content or {}
     if health == HEALTH.STOPPED then
-        if isHidden then
+        if isWarningHidden then
             return nil
         end
-        return content and content.isOff and content or describeOff()
+        return content.isOff and content or describeOff()
     end
-    if content and content.isOff then
+    if content.isOff then
         onSinceMs = nowMs
         return health == HEALTH.PROTECTED and describeOn() or nil
     end
-    local shownMs = nowMs - onSinceMs
-    return shownMs >= 0 and shownMs < ON_VISIBLE_MS and content or nil
+    local onMs = nowMs - onSinceMs
+    if content.isOn and onMs >= 0 and onMs < ON_VISIBLE_MS then
+        return content
+    end
+    local newVersion = BetterSavesUpdate.getVersion()
+    -- The window has the news too, and covers a part of the card.
+    if not newVersion or BetterSavesWindow.instance then
+        return nil
+    end
+    return content.isNews and content or describeNews(newVersion)
 end
 
 local function followMenu()
@@ -85,7 +104,7 @@ end
 local hasGivenUp = false
 
 local function onMenuFrame()
-    if not hasGivenUp and not runGuarded("showing the card that the helper is off", followMenu) then
+    if not hasGivenUp and not runGuarded("showing the card about the helper", followMenu) then
         -- What failed once would fail in every frame.
         hasGivenUp = true
         pcall(BetterSavesCard.remove, BetterSavesReminderCard)

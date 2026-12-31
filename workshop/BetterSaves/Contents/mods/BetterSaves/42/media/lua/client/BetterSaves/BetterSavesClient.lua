@@ -2,7 +2,7 @@
 
 BetterSaves = BetterSaves or {}
 
-local MOD_VERSION = "1.0.4"
+local MOD_VERSION = "1.0.5"
 local PROTOCOL_VERSION = 1
 
 local REQUIRED_WATCHER_VERSION = "0.1.0"
@@ -226,6 +226,7 @@ local SLIDER_SHIFT_STEP_COUNT = 10
 local BACKUP_INTERVAL_KEY = "backupIntervalSeconds"
 -- A helper before 1.0.4 can still have this off, and the options page no longer turns it on.
 local SAVE_GAME_KEY = "saveGameBeforeBackup"
+local UPDATE_KEY = "updateAutomatically"
 local SETTING_DEFINITIONS = {
     {
         key = BACKUP_INTERVAL_KEY, kind = SETTING_KIND_NUMBER, fallback = 60, minimum = 30, maximum = 300, step = 10,
@@ -255,9 +256,9 @@ local SETTING_DEFINITIONS = {
         tooltip = "Off, open Better Saves - Start in the Windows Start menu before you play.",
     },
     {
-        key = "updateAutomatically", kind = SETTING_KIND_FLAG, fallback = true,
+        key = UPDATE_KEY, kind = SETTING_KIND_FLAG, fallback = true,
         label = "Update the helper automatically",
-        tooltip = "Off, Better Saves only tells you when a new version is out.",
+        tooltip = "Off, Better Saves only tells you when a new version is available.",
     },
 }
 
@@ -266,6 +267,7 @@ local state = {
     sessionId = "",
     lastPollMs = 0,
     lastReportMs = 0,
+    reportedPlayerState = PLAYER_STATE_UNKNOWN,
     reportedInfection = INFECTION.NONE,
     lastSeenRequestId = 0,
     lastRequestId = 0,
@@ -308,6 +310,7 @@ local state = {
     hasReadRelease = false,
     releasedHelperVersion = nil,
     helperUpdateState = "",
+    isHelperUpdatedByHand = false,
     backupList = { revision = 0, saves = {}, saveMap = {} },
     readBackupsRevision = 0,
     command = nil,
@@ -629,7 +632,14 @@ local function writeReport()
     local nowMs = getTimestampMs()
     local player = tryGet(getPlayer, nil)
     local liveSave = state.lastLiveSave or {}
+    local playerState = readPlayerState(player)
     local infection = INFECTION.read(player)
+
+    if playerState == PLAYER_STATE_DEAD and state.reportedPlayerState ~= PLAYER_STATE_DEAD then
+        state.diedAtMs = nowMs
+        -- The watcher drops a scheduled backup of a dead character without a word.
+        state.indicator = nil
+    end
 
     writeLines(MOD_FILE_NAME, {
         "protocol=" .. PROTOCOL_VERSION,
@@ -638,7 +648,7 @@ local function writeReport()
         "sessionId=" .. state.sessionId,
         "gameMode=" .. toSingleLine(tryGet(readGameMode, "")),
         "saveName=" .. toSingleLine(tryGet(function() return getWorld():getWorld() end, "")),
-        "playerState=" .. readPlayerState(player),
+        "playerState=" .. playerState,
         "infection=" .. infection,
         "gameVersion=" .. toSingleLine(tryGet(function() return getCore():getVersion() end, "")),
         "gameDateText=" .. tryGet(readGameDateText, ""),
@@ -664,7 +674,15 @@ local function writeReport()
     })
 
     state.lastReportMs = nowMs
+    state.reportedPlayerState = playerState
     state.reportedInfection = infection
+end
+
+-- Must run in every frame, since the game can save a dead character seconds before it raises OnPlayerDeath.
+local function followPlayerState()
+    if state.isActive and readPlayerState(tryGet(getPlayer, nil)) ~= state.reportedPlayerState then
+        writeReport()
+    end
 end
 
 -- The game writes the character up to a second after a live save has asked for it, so a bite in between must be known before the copy.
@@ -1673,6 +1691,7 @@ local function pollWatcher(nowMs)
     if valueMap then
         rememberWatcherVersion(valueMap.watcherVersion or "")
         state.helperUpdateState = valueMap.updateState or ""
+        state.isHelperUpdatedByHand = valueMap[UPDATE_KEY] == FALSE_VALUE
         rememberWatcherAnswer(valueMap, nowMs)
         state.hasWatcherStopped = valueMap.stopped == TRUE_VALUE
         state.lastHeartbeatMs = math.max(state.lastHeartbeatMs, readNumber(valueMap, "heartbeatUnixMs") or 0)
@@ -1742,6 +1761,7 @@ end
 local function onTick()
     local nowMs = getTimestampMs()
     noteFrame(nowMs)
+    followPlayerState()
     advanceFirstPicture(nowMs)
 
     -- Runs before the polling, so the frame that took a request does not also write the first part.
@@ -1825,13 +1845,6 @@ local function onPostSave()
     end
     noteFullSave(getTimestampMs(), false, 0)
     writeReport()
-end
-
-local function onPlayerDeath()
-    if state.isActive then
-        state.diedAtMs = getTimestampMs()
-        writeReport()
-    end
 end
 
 local function drawNotice()
@@ -2024,6 +2037,10 @@ local function findIndicatorPicture()
     return indicatorPicture
 end
 
+local function readIndicatorHeight()
+    return tryGet(readMoodleSize, getTextManager():getFontHeight(UIFont.Small) * INDICATOR.FALLBACK_HEIGHT_IN_LINES)
+end
+
 local function drawIndicatorAt(indicator, nowMs)
     local elapsedMs, packUntilMs, alpha = readIndicatorMoment(indicator, nowMs)
     if not elapsedMs then
@@ -2043,8 +2060,7 @@ local function drawIndicatorAt(indicator, nowMs)
         return
     end
 
-    local visibleHeight = tryGet(readMoodleSize, lineHeight * INDICATOR.FALLBACK_HEIGHT_IN_LINES)
-    local place = placeIndicator(picture, visibleHeight, groundY, rightX)
+    local place = placeIndicator(picture, readIndicatorHeight(), groundY, rightX)
     local degrees, width, height, lift
     if isPacking then
         degrees, width, height = readPushPose(elapsedMs % INDICATOR.PUSH_MS)
@@ -2208,6 +2224,15 @@ function BetterSaves.getHelperUpdate()
     return state.helperUpdateState, state.releasedHelperVersion
 end
 
+function BetterSaves.isHelperUpdatedByHand()
+    return state.isHelperUpdatedByHand
+end
+
+-- Returns the room above the game's version line that Spiffo needs while a backup is made.
+function BetterSaves.getIndicatorRoom()
+    return readIndicatorHeight() + INDICATOR.HOP_HEIGHT
+end
+
 function BetterSaves.isBusy()
     return isBusy()
 end
@@ -2304,7 +2329,7 @@ if Events.OnPostSave then
 end
 
 if Events.OnPlayerDeath then
-    Events.OnPlayerDeath.Add(onPlayerDeath)
+    Events.OnPlayerDeath.Add(followPlayerState)
 end
 
 if Events.OnPostUIDraw then

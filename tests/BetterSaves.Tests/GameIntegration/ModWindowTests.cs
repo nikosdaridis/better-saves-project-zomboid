@@ -40,18 +40,22 @@ public sealed class ModWindowTests : IDisposable
     private const string FINISH_SETUP = "Finish setup";
     private const string INSTALL_AGAIN = "Install again";
     private const string OUTDATED_LINE = "Better Saves needs an update.";
-    private const string UPDATE_BY_HAND_LINE = "Active. Version 0.2.0 is out.";
+    private const string UPDATE_BY_HAND_LINE = "Active. Helper v0.2.0 is available.";
     private const string LINK_COPIED = "Link copied. Paste it into your browser.";
     private const string LINK_NOT_COPIED = "Get the helper at github.com/nikosdaridis/better-saves-project-zomboid";
     private const string RELEASES_PAGE = "https://github.com/nikosdaridis/better-saves-project-zomboid/releases";
     private const string INSTALLER_LINK = $"{HelperUpdater.RELEASES_ADDRESS}/v{NEWER_WATCHER_VERSION}/{HelperUpdater.INSTALLER_FILE_NAME}";
-    private const string UPDATING_LINE = "Updating to 0.2.0...";
-    private const string WAITING_LINE = "Update 0.2.0 goes in when you leave this save.";
+    private const string UPDATING_LINE = "Updating to v0.2.0...";
+    private const string UNREACHABLE_LINE = "Update v0.2.0 failed: GitHub could not be reached. The next start tries again.";
+    private const string WRONG_FILE_LINE = "Update v0.2.0 failed: the file was not the right one. The next start tries again.";
+    private const string NOT_INSTALLED_LINE = "Update v0.2.0 failed: Windows did not install it. The next start tries again.";
+    private const string WAITING_LINE = "Update v0.2.0 goes in when you leave this save.";
     private const string ACTIVE = "Active";
     private const string UPDATE_START = "Updat";
     private const string MENU_BUTTON_TITLE = "Better Saves";
     private const string MENU_BUTTON_SETUP_TITLE = "Better Saves: finish setup";
     private const string PAUSE_MENU_BUTTON_TITLE = "Better Saves: backups";
+    private const string NEW_HELPER_BUTTON_TITLE = "Better Saves: new helper";
 
     // Twice the BORDER_SPACING of BetterSavesWindow.lua.
     private const int MENU_BUTTON_TITLE_PADDING = 20;
@@ -117,6 +121,9 @@ public sealed class ModWindowTests : IDisposable
     // The red, green and blue of BetterSavesWindow.lua's COLOR.TEXT and COLOR.WARNING.
     private const string TEXT_COLOR = "0.9 0.9 0.9";
     private const string WARNING_COLOR = "1 0.6 0.3";
+
+    // The TITLE_COLOR of BetterSavesUpdate.lua, with full opacity.
+    private const string NEWS_COLOR = "0.6 0.8 1 1";
 
     // Too long for its place in the window at any text size.
     private const string LONG_CHARACTER_NAME = "Maximilian Alexander Featherstonehaugh-Worthington of Muldraugh";
@@ -1221,9 +1228,9 @@ public sealed class ModWindowTests : IDisposable
     [InlineData(HelperUpdateState.None, OUTDATED_LINE)]
     [InlineData(HelperUpdateState.Fetching, UPDATING_LINE)]
     [InlineData(HelperUpdateState.Installing, UPDATING_LINE)]
-    [InlineData(HelperUpdateState.Unreachable, "Update 0.2.0 failed: GitHub could not be reached. The next start of the game tries again.")]
-    [InlineData(HelperUpdateState.WrongFile, "Update 0.2.0 failed: the file was not the right one. The next start of the game tries again.")]
-    [InlineData(HelperUpdateState.NotInstalled, "Update 0.2.0 failed: Windows did not install it. The next start of the game tries again.")]
+    [InlineData(HelperUpdateState.Unreachable, UNREACHABLE_LINE)]
+    [InlineData(HelperUpdateState.WrongFile, WRONG_FILE_LINE)]
+    [InlineData(HelperUpdateState.NotInstalled, NOT_INSTALLED_LINE)]
     public void AHelperThatIsTooOldForTheModSaysHowItsUpdateGoes(HelperUpdateState updateState, string expectedLine)
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
@@ -1236,6 +1243,101 @@ public sealed class ModWindowTests : IDisposable
         Assert.Equal(MENU_BUTTON_TITLE, ReadMenuScreenButtonTitle());
         Assert.False(IsWindowControlVisible(SETUP_BUTTON));
         Assert.False(IsWindowButtonUsable(RESTORE_BUTTON));
+    }
+
+    [Theory]
+    [InlineData(HelperUpdateState.Unreachable, UNREACHABLE_LINE, true)]
+    [InlineData(HelperUpdateState.WrongFile, WRONG_FILE_LINE, false)]
+    [InlineData(HelperUpdateState.NotInstalled, NOT_INSTALLED_LINE, true)]
+    public void AnUpdateThatFailedHasTheButtonForTheLinkUnlessItWouldBringTheSameWrongFile(HelperUpdateState updateState, string expectedLine, bool isLinkOffered)
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        _mod.EnterMainMenu();
+        Announce(updateState: updateState);
+        AdvanceAndTickInMenu();
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal($"{ACTIVE}. {expectedLine}", ReadStatusLine(_mod));
+        Assert.Equal(isLinkOffered, IsWindowControlVisible(LINK_BUTTON));
+
+        if (isLinkOffered)
+        {
+            ClickWindowButton(LINK_BUTTON);
+
+            Assert.Equal(INSTALLER_LINK, ReadClipboard());
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheMenuSaysThatANewerHelperIsOutWhichThePlayerFetches(bool isInSave)
+    {
+        ReleaseModWithHelper(NEWER_WATCHER_VERSION);
+        if (isInSave)
+        {
+            _mod.StartGame();
+        }
+        else
+        {
+            _mod.EnterMainMenu();
+        }
+        double usualWidth = ReadBox(_mod, MENU_BUTTON).Width;
+        ShowMenuBeside(NEWER_WATCHER_VERSION);
+        ButtonLook usualLook = ReadMenuScreenButtonLook();
+        string usualColor = ReadMenuScreenButtonColor();
+
+        Assert.Equal(new ButtonLook(isInSave ? PAUSE_MENU_BUTTON_TITLE : MENU_BUTTON_TITLE, IsWarning: false), usualLook);
+
+        ShowMenuBeside(REQUIRED_WATCHER_VERSION);
+
+        Assert.Equal(new ButtonLook(NEW_HELPER_BUTTON_TITLE, IsWarning: false), ReadMenuScreenButtonLook());
+        Assert.Equal(NEWS_COLOR, ReadMenuScreenButtonColor());
+        Assert.Equal(usualWidth, ReadBox(_mod, MENU_BUTTON).Width);
+        Assert.False(IsWindowOpen());
+
+        ClickMenuScreenButton();
+        DrawFrame();
+
+        Assert.Equal(UPDATE_BY_HAND_LINE, ReadStatusLine(_mod));
+        Assert.True(IsWindowButtonUsable(LINK_BUTTON));
+
+        ShowMenuBeside(NEWER_WATCHER_VERSION);
+
+        Assert.Equal(usualLook, ReadMenuScreenButtonLook());
+        Assert.Equal(usualColor, ReadMenuScreenButtonColor());
+
+        void ShowMenuBeside(string watcherVersion)
+        {
+            Announce(watcherVersion: watcherVersion, isUpdatedByHand: true);
+            if (isInSave)
+            {
+                AdvanceAndTick();
+            }
+            else
+            {
+                AdvanceAndTickInMenu();
+            }
+            DrawFrame();
+        }
+    }
+
+    [Fact]
+    public void ThePauseMenuButtonIsMadeForItsLongestTitle()
+    {
+        _mod.StartGame();
+
+        double titleWidth = _mod.Evaluate($"return getTextManager():MeasureStringX(UIFont.Small, '{NEW_HELPER_BUTTON_TITLE}')").Number;
+        Box button = ReadBox(_mod, MENU_BUTTON);
+
+        Assert.Equal(titleWidth + MENU_BUTTON_TITLE_PADDING, button.Width);
+
+        AdvanceAndTick();
+        DrawFrame();
+
+        Assert.Equal(OFF_TITLE, ReadMenuScreenButtonTitle());
+        Assert.Equal(button, ReadBox(_mod, MENU_BUTTON));
     }
 
     [Fact]
@@ -1349,6 +1451,7 @@ public sealed class ModWindowTests : IDisposable
             foreach ((string button, string title) in new[]
             {
                 (MENU_BUTTON, OFF_TITLE),
+                (MENU_BUTTON, NEW_HELPER_BUTTON_TITLE),
                 (MENU_BUTTON, isInSave ? PAUSE_MENU_BUTTON_TITLE : MENU_BUTTON_SETUP_TITLE),
                 ($"{WINDOW}.{SETUP_BUTTON}", FINISH_SETUP),
                 ($"{WINDOW}.{SETUP_BUTTON}", INSTALL_AGAIN)
@@ -2109,6 +2212,8 @@ public sealed class ModWindowTests : IDisposable
         return new ButtonLook(ReadMenuScreenButtonTitle(), isWarning);
     }
 
+    private string ReadMenuScreenButtonColor() => _mod.Evaluate($"local color = {MENU_BUTTON}.textColor return table.concat({{ color.r, color.g, color.b, color.a }}, ' ')").String;
+
     private string ReadSetupButtonTitle() => _mod.Evaluate($"return {WINDOW}.{SETUP_BUTTON}.title").String;
 
     private List<string> ReadWindowRows()
@@ -2220,14 +2325,15 @@ public sealed class ModWindowTests : IDisposable
         int? commandProgressPercent = null,
         HelperUpdateState updateState = HelperUpdateState.None,
         string commandText = "",
-        bool isStopped = false)
+        bool isStopped = false,
+        bool isUpdatedByHand = false)
     {
         bool wasWritten = _channel.TryWriteAnnouncement(new WatcherAnnouncement
         {
             WatcherVersion = watcherVersion,
             HeartbeatUnixMilliseconds = _nowUnixMilliseconds,
             IsStopped = isStopped,
-            Settings = new BetterSavesOptions(),
+            Settings = new BetterSavesOptions { UpdateAutomatically = !isUpdatedByHand },
             BackupListRevision = backupListRevision,
             CommandId = commandId,
             CommandState = commandState,

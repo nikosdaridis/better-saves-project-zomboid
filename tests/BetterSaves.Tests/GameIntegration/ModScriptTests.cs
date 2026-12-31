@@ -887,6 +887,24 @@ public sealed class ModScriptTests : IDisposable
     }
 
     [Fact]
+    public void ADeathAndTheNextCharacterAreReportedInTheirFirstFrameWithoutAWordOfTheGame()
+    {
+        _mod.StartGame();
+        _mod.IsPlayerDead = true;
+        TickFrame();
+        ModReport deathReport = ReadReport();
+        TickFrame();
+        _mod.RaisePlayerDeath();
+        ModReport reportAfterTheEvent = ReadReport();
+        _mod.IsPlayerDead = false;
+        TickFrame();
+
+        Assert.Equal(PlayerState.Dead, deathReport.PlayerState);
+        Assert.Equal(deathReport.ReportUnixMilliseconds, reportAfterTheEvent.ReportUnixMilliseconds);
+        Assert.Equal(PlayerState.Alive, ReadReport().PlayerState);
+    }
+
+    [Fact]
     public void WithoutACharacterTheRequestIsAnsweredWithoutASave()
     {
         _mod.StartGame();
@@ -1155,6 +1173,31 @@ public sealed class ModScriptTests : IDisposable
         Assert.Equal(WARNING_TEXT, _mod.Draw());
         Assert.Empty(_mod.DrawnPictures);
         Assert.Empty(_mod.DrawnTexts);
+    }
+
+    [Fact]
+    public void ADeathSendsSpiffoAwayUntilABackupIsMadeAllTheSame()
+    {
+        _mod.StartGame();
+        Play();
+        Announce(requestId: 77, watcherVersion: REQUIRED_WATCHER_VERSION);
+        AdvanceAndAnswerWithLiveSave();
+        _mod.Draw();
+
+        Assert.Single(_mod.DrawnPictures);
+
+        _mod.IsPlayerDead = true;
+        TickFrame();
+        _mod.Draw();
+
+        Assert.Empty(_mod.DrawnPictures);
+
+        Announce(requestId: 77, noticeId: 9, noticeText: NOTICE_TEXT, noticeKind: ModNoticeKind.Backup, watcherVersion: REQUIRED_WATCHER_VERSION);
+        AdvanceAndTick();
+        TickFrames(SPIFFO_FRAMES_TO_SHOW);
+        _mod.Draw();
+
+        Assert.Single(_mod.DrawnPictures);
     }
 
     [Fact]

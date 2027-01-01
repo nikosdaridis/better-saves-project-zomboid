@@ -9,16 +9,9 @@ end
 
 local ON_VISIBLE_MS = 5000
 
-local TEXT = {
-    NO_BACKUPS = "Your games get no backups.",
-    PRESS_BUTTON = "Press the button below.",
-    HIDE = "Hide",
-    ON = "Better Saves is on",
-    BACKS_UP = "It backs up your games while you play.",
-}
-
 local ON_COLOR = { r = 0.55, g = 0.95, b = 0.55 }
 
+local TEXT = BetterSavesText.TEXT
 local HEALTH = BetterSaves.HEALTH
 local runGuarded = BetterSaves.runGuarded
 
@@ -47,15 +40,15 @@ local function describeOff()
     return {
         isOff = true,
         hide = function() isWarningHidden = true end,
-        title = BetterSaves.OFF_TITLE,
+        title = TEXT.OFF_TITLE,
         titleColor = BetterSavesReminder.TITLE_COLOR,
-        lines = { TEXT.NO_BACKUPS, BetterSaves.describeStart() or TEXT.PRESS_BUTTON },
+        lines = { TEXT.GAMES_WITHOUT_BACKUPS, BetterSaves.describeStart() or TEXT.PRESS_BUTTON_BELOW },
         picture = BetterSavesReminder.RESTING_SPIFFO,
     }
 end
 
 local function describeOn()
-    return { isOn = true, title = TEXT.ON, titleColor = ON_COLOR, lines = { TEXT.BACKS_UP }, picture = BetterSavesReminder.PACKING_SPIFFO }
+    return { isOn = true, title = TEXT.ON_TITLE, titleColor = ON_COLOR, lines = { TEXT.ON_LINE }, picture = BetterSavesReminder.PACKING_SPIFFO }
 end
 
 local function describeNews(newVersion)
@@ -64,7 +57,7 @@ local function describeNews(newVersion)
         hide = BetterSavesUpdate.hide,
         title = BetterSavesUpdate.describe(newVersion),
         titleColor = BetterSavesUpdate.TITLE_COLOR,
-        lines = { TEXT.PRESS_BUTTON },
+        lines = { TEXT.PRESS_BUTTON_BELOW },
     }
 end
 

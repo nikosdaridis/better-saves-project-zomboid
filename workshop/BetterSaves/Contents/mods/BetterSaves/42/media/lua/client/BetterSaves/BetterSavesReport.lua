@@ -1,4 +1,4 @@
--- Players post the report where everyone can read it, so nothing in it may name the player.
+-- Players post the report where everyone can read it, so nothing in it may name the player, and it is in English for everyone.
 
 require "BetterSaves/BetterSavesClient"
 
@@ -85,7 +85,8 @@ local function describeSettings()
     if not (intervalSeconds and newestCount and dayCount) then
         return "Settings: " .. UNKNOWN
     end
-    return "Settings: a backup every " .. BetterSaves.describeSeconds(intervalSeconds) .. ", the newest " .. toWholeNumberText(newestCount)
+    local intervalText = BetterSavesText.describeSeconds(intervalSeconds, BetterSavesText.ENGLISH)
+    return "Settings: a backup every " .. intervalText .. ", the newest " .. toWholeNumberText(newestCount)
         .. ", " .. describeDays(dayCount)
         .. (valueMap.deleteBackupsOfDeletedGames == FALSE_VALUE and ", backups of deleted games kept" or "")
         .. (valueMap.startWithWindows == FALSE_VALUE and ", not started with Windows" or "")

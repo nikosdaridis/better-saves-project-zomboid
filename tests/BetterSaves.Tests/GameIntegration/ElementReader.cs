@@ -73,6 +73,29 @@ internal static class ElementReader
         return texts;
     }
 
+    /// <summary>
+    /// Reads the buttons that are shown in the element, each with the width of its title.
+    /// </summary>
+    public static List<ButtonText> ReadButtons(ModScriptHost mod, string element) =>
+    [
+        .. mod.Evaluate(
+            $$"""
+            local lines = {}
+            for _, child in ipairs({{element}}.children) do
+                if child.Type == "ISButton" and child:isVisible() then
+                    lines[#lines + 1] = table.concat({
+                        child.title, child.tooltip or "",
+                        getTextManager():MeasureStringX(UIFont.Small, child.title), child.width,
+                    }, "{{FIELD_SEPARATOR}}")
+                end
+            end
+            return table.concat(lines, "\n")
+            """).String
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(static line => line.Split(FIELD_SEPARATOR))
+            .Select(static fields => new ButtonText(fields[0], fields[1], ToNumber(fields[2]), ToNumber(fields[3])))
+    ];
+
     private static double ToNumber(string text) => double.Parse(text, CultureInfo.InvariantCulture);
 
     private static Box ToBox(ReadOnlySpan<double> numbers) => new(numbers[0], numbers[1], numbers[2], numbers[3]);
@@ -82,6 +105,8 @@ internal static class ElementReader
 /// The owner is the element that drew the text.
 /// </summary>
 internal sealed record ElementText(string Text, string OwnerType, Box Box, Box Owner);
+
+internal sealed record ButtonText(string Title, string Tooltip, double TitleWidth, double Width);
 
 internal sealed record Box(double X, double Y, double Width, double Height)
 {

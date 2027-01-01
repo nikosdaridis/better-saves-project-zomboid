@@ -62,6 +62,7 @@ public sealed class ModRatingTests : IDisposable
     private readonly SaveIdentity _otherIdentity = new(TestWorkspace.GAME_MODE, OTHER_SAVE_NAME);
     private readonly List<BackupListing> _backups = [];
     private UserInterfaceScreen? _screen;
+    private GameTranslation? _translation;
     private ModScriptHost _mod;
     private string _forename = ModScriptHost.CHARACTER_FORENAME;
     private string _factsAtDeath = FACTS_AT_DEATH;
@@ -92,6 +93,8 @@ public sealed class ModRatingTests : IDisposable
         TheHelperIsTooOld,
         AControllerIsUsed
     }
+
+    public static TheoryData<string> Languages => new(GameTranslation.Languages);
 
     private string RatingFilePath => Path.Combine(_workspace.Paths.ModChannelDirectoryPath, "rating.txt");
 
@@ -678,16 +681,35 @@ public sealed class ModRatingTests : IDisposable
         GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
         _screen = new UserInterfaceScreen(screenWidth, screenHeight, fonts);
         MakeCardDue();
-        AssertCardFits(expectedStart: "Better Saves keeps ");
+        AssertCardFits("Better Saves keeps ");
 
         _forename = LONG_FORENAME;
         GoBack(isAfterDeath: true);
         Play(MINUTES_THAT_COUNT);
-        AssertCardFits(expectedStart: "Better Saves brought Maximilian");
-        Assert.True(ReadBox(_mod, CARD).X > screenWidth * 0.2, $"The card begins at {ReadBox(_mod, CARD).X}, over the game's menu.");
+        AssertCardFits("Better Saves brought Maximilian");
+        AssertCardIsBesideTheMenu();
 
         ClickCard(RATE_BUTTON);
-        AssertCardFits(expectedStart: "Thank you!");
+        AssertCardFits("Thank you!");
+    }
+
+    [InstalledGameTheory]
+    [MemberData(nameof(Languages))]
+    public void InEveryLanguageEverythingFitsInTheCardAndTheCardOnTheScreen(string language)
+    {
+        _screen = InstalledGame.ReadScreen(InstalledGame.NARROWEST_COMMON_SCREEN, language);
+        _translation = GameTranslation.Read(language);
+        MakeCardDue();
+        AssertCardFits(FindText("ASK_FOR_LIKE"));
+
+        // The mod keeps the name of a character that a go-back has saved in its file.
+        File.WriteAllText(RatingFilePath, DUE_CARD.Value.Rating.Replace("characterName=", $"characterName={LONG_FORENAME}", StringComparison.Ordinal));
+        LoadSave();
+        AssertCardFits("Maximilian");
+        AssertCardIsBesideTheMenu();
+
+        ClickCard(RATE_BUTTON);
+        AssertCardFits(FindText("THANKS"));
     }
 
     [Fact]
@@ -770,7 +792,7 @@ public sealed class ModRatingTests : IDisposable
         new(DateTime.ParseExact(localTime, LOCAL_TIME_FORMAT, CultureInfo.InvariantCulture), LOCAL_TIME_OFFSET);
 
     private ModScriptHost LoadScripts() =>
-        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: _screen)
+        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: _screen, translation: _translation)
         {
             LocalTimeOffset = LOCAL_TIME_OFFSET,
             CharacterForename = _forename,
@@ -958,10 +980,19 @@ public sealed class ModRatingTests : IDisposable
 
     private string ReadTooltip(string buttonName) => _mod.Evaluate($"return {CARD}.{buttonName}.tooltip").String;
 
-    private void AssertCardFits(string expectedStart)
+    private string FindText(string key) => _mod.Evaluate($"return BetterSavesText.TEXT.{key}").String;
+
+    private void AssertCardIsBesideTheMenu()
+    {
+        double cardLeft = ReadBox(_mod, CARD).X;
+
+        Assert.True(cardLeft > _mod.ScreenWidth * 0.2, $"The card begins at {cardLeft}, over the game's menu.");
+    }
+
+    private void AssertCardFits(string expectedText)
     {
         OpenPauseMenu();
-        Assert.StartsWith(expectedStart, ReadCard(), StringComparison.Ordinal);
+        Assert.Contains(expectedText, ReadCard(), StringComparison.Ordinal);
 
         Box card = ReadBox(_mod, CARD);
         Box screen = new(0, 0, _mod.ScreenWidth, _mod.ScreenHeight);

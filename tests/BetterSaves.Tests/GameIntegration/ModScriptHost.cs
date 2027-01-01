@@ -146,6 +146,7 @@ internal sealed class ModScriptHost
     private readonly HashSet<string> _loadedScriptFileNames = [];
     private readonly Table? _optionsScreen;
     private readonly Table _mainScreen;
+    private readonly GameTranslation? _translation;
 
     private long _worldClockUnixMilliseconds;
 
@@ -156,9 +157,11 @@ internal sealed class ModScriptHost
         string? gameModOptionsScriptPath = null,
         bool hasUserInterface = false,
         UserInterfaceScreen? screen = null,
-        bool hasModStorage = false)
+        bool hasModStorage = false,
+        GameTranslation? translation = null)
     {
         _luaDirectoryPath = luaDirectoryPath;
+        _translation = translation;
 
         _modStorageDirectoryPath = Path.Combine(Path.GetDirectoryName(luaDirectoryPath) ?? luaDirectoryPath, MOD_STORAGE_DIRECTORY_NAME, MOD_ID.ToLowerInvariant());
         _modStorage = CreateModStorage();
@@ -610,6 +613,7 @@ internal sealed class ModScriptHost
         globals.Set("getFileReader", DynValue.NewCallback((_, arguments) => OpenReader(arguments[0].String, arguments[CREATE_IF_MISSING_ARGUMENT_INDEX].CastToBool())));
         globals.Set("getModFileReader", DynValue.NewCallback((_, arguments) => OpenModFileReader(arguments[0].String, arguments[MOD_FILE_NAME_ARGUMENT_INDEX].String)));
         globals.Set("getText", DynValue.NewCallback((_, arguments) => arguments[0]));
+        globals.Set("getTextOrNull", DynValue.NewCallback((_, arguments) => ModTexts.FindTranslation(_translation, arguments)));
         globals.Set("luautils", DynValue.NewTable(CreateLuaUtilities()));
         globals.Set("getFileWriter", DynValue.NewCallback((_, arguments) => OpenWriter(arguments[0].String)));
 
@@ -1181,7 +1185,13 @@ internal sealed record UserInterfaceScreen(int Width, int Height, GameFonts? Fon
 
 internal sealed record GameFonts(FontMetrics Small, FontMetrics Medium);
 
-internal sealed record FontMetrics(int LineHeight, IReadOnlyDictionary<int, int> CharacterWidthMap);
+internal sealed record FontMetrics(int LineHeight, IReadOnlyDictionary<int, int> CharacterWidthMap)
+{
+    /// <summary>
+    /// The game gives no room to a letter that its font lacks.
+    /// </summary>
+    public int Measure(string text) => text.Sum(letter => CharacterWidthMap.GetValueOrDefault(letter));
+}
 
 internal enum ModOptionsPage
 {

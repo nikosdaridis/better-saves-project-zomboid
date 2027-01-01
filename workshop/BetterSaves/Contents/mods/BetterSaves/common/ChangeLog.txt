@@ -32,3 +32,6 @@ The game tells you when a new version of the helper is available, unless the hel
 Start and Stop in the Windows Start menu no longer show a message when they work.
 A backup made just as your survivor dies is no longer kept, because it looked fine but held a dead survivor.
 [ ------ ]
+[ 1.0.6 ]
+The mod is now in all 28 languages of the game.
+[ ------ ]

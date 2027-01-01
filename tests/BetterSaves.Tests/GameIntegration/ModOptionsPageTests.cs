@@ -27,7 +27,7 @@ public sealed class ModOptionsPageTests : IDisposable
     private readonly TestWorkspace _workspace = new();
     private readonly string _luaDirectoryPath;
     private readonly ModChannel _channel;
-    private readonly ModScriptHost _mod;
+    private ModScriptHost _mod;
     private long _nowUnixMilliseconds = START_UNIX_MILLISECONDS;
 
     public ModOptionsPageTests()
@@ -104,6 +104,41 @@ public sealed class ModOptionsPageTests : IDisposable
         string tooltip = _mod.Evaluate($"return PZAPI.ModOptions.Dict.BetterSaves.dict.{ModProtocol.DELETE_BACKUPS_OF_DELETED_GAMES_KEY}.tooltip").String;
 
         Assert.StartsWith($"{new WatcherTimings().DeletedGameBackupLifetime.TotalDays} days after ", tooltip, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NothingOnThePageAndNoWordAboutItIsOnlyInEnglish()
+    {
+        _mod = CreateMod(translation: GameTranslation.CreateMarked());
+        StartSaveWithOptionsScreen(new BetterSavesOptions());
+        string page = _mod.Evaluate(
+            """
+            local texts = {}
+            for _, item in ipairs(PZAPI.ModOptions.Dict.BetterSaves.data) do
+                texts[#texts + 1] = item.name
+                texts[#texts + 1] = item.tooltip
+            end
+            return table.concat(texts, "\n")
+            """).String;
+
+        Assert.All(page.Split('\n'), static text => AssertIsMarked(text));
+
+        _mod.MoveSlider(ModProtocol.BACKUP_INTERVAL_KEY, CHOSEN_INTERVAL_SECONDS);
+        _mod.PressApply();
+        AssertIsMarked(_mod.Draw());
+
+        AdvanceAndTick(SETTINGS_ANSWER_TIMEOUT_MILLISECONDS);
+        AssertIsMarked(_mod.Draw());
+
+        BetterSavesOptions takenSettings = ReadChange().ApplyTo(new BetterSavesOptions());
+        Assert.Equal(CHOSEN_INTERVAL_SECONDS, takenSettings.BackupIntervalSeconds);
+        Announce(takenSettings);
+        AdvanceAndTick();
+        AssertIsMarked(_mod.Draw());
+
+        Announce(takenSettings, noticeId: 7, noticeText: "Better Saves: BACKUP FAILED. See the watcher log.", noticeKind: ModNoticeKind.Warning);
+        AdvanceAndTick();
+        AssertIsMarked(_mod.Draw());
     }
 
     [Fact]
@@ -604,8 +639,14 @@ public sealed class ModOptionsPageTests : IDisposable
         Assert.False(modAfterRestart.ReadTickBox(ModProtocol.SHOW_NOTICES_KEY).OptionValue);
     }
 
-    private ModScriptHost CreateMod(ModOptionsPage optionsPage = ModOptionsPage.StandIn, string? gameModOptionsScriptPath = null) =>
-        new(_luaDirectoryPath, () => _nowUnixMilliseconds, optionsPage, gameModOptionsScriptPath);
+    private static void AssertIsMarked(string? text)
+    {
+        Assert.NotNull(text);
+        Assert.DoesNotContain(GameTranslation.RemoveMarkedTexts(text), static letter => char.IsLetter(letter));
+    }
+
+    private ModScriptHost CreateMod(ModOptionsPage optionsPage = ModOptionsPage.StandIn, string? gameModOptionsScriptPath = null, GameTranslation? translation = null) =>
+        new(_luaDirectoryPath, () => _nowUnixMilliseconds, optionsPage, gameModOptionsScriptPath, translation: translation);
 
     /// <summary>
     /// The game writes the lines of mods that are not loaded without a line break.

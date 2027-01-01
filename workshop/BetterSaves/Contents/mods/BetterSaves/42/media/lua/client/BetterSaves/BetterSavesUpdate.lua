@@ -7,7 +7,6 @@ if not BetterSaves then
 end
 
 local FILE_NAME = "BetterSaves/update.txt"
-local TITLE = "Better Saves helper v%s is available"
 
 -- By then a helper that updates itself has begun.
 local FIRST_LOOK_WAIT_MS = 10000
@@ -60,7 +59,7 @@ function BetterSavesUpdate.getVersion()
 end
 
 function BetterSavesUpdate.describe(version)
-    return string.format(TITLE, version)
+    return BetterSavesText.fill(BetterSavesText.TEXT.NEW_HELPER_TITLE, version)
 end
 
 -- Holds until the next version is out.

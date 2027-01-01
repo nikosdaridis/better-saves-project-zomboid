@@ -1,8 +1,14 @@
 -- Every key here is also in ModProtocol.cs.
 
+require "BetterSaves/BetterSavesText"
+
 BetterSaves = BetterSaves or {}
 
-local MOD_VERSION = "1.0.5"
+local TEXT = BetterSavesText.TEXT
+local fill = BetterSavesText.fill
+local toWholeNumberText = BetterSavesText.toWholeNumberText
+
+local MOD_VERSION = "1.0.6"
 local PROTOCOL_VERSION = 1
 
 local REQUIRED_WATCHER_VERSION = "0.1.0"
@@ -158,9 +164,6 @@ local RESULT_SKIPPED_NO_PLAYER = "skipped:noplayer"
 local RESULT_FAILED_NO_SAVE_FUNCTION = "failed:nosavefunction"
 local RESULT_FAILED_PREFIX = "failed:"
 
-local SETTINGS_SENT_TEXT = "Better Saves: sending the new settings..."
-local SETTINGS_NOT_TAKEN_TEXT = "Better Saves has NOT taken the new settings. They apply once it runs."
-
 -- A script may hold two hundred names of its own and a function may reach sixty of them, so what belongs
 -- together is kept in one table.
 
@@ -172,40 +175,6 @@ local STAGE = { SENT = "sent", WORKING = "working", LEAVING = "leaving", DONE = 
 
 local HEALTH = { PROTECTED = "protected", CHECKING = "checking", MISSING = "missing", STOPPED = "stopped", OUTDATED = "outdated" }
 
-local TEXT = {
-    BACKUP_SENT = "Asking for a backup...",
-    BACKUP_WORKING = "Making the backup...",
-    BACKUP_DONE = "The backup is made.",
-    RESTORE_SENT = "Asking for the backup...",
-    RESTORE_WORKING = "Checking and unpacking the backup...",
-    RESTORE_LEAVING = "Backup ready. Going to the main menu...",
-    RESTORE_WAITING = "Backup ready. It goes in place once the game closes the save.",
-    RESTORE_LEAVE_YOURSELF = "Backup ready. Quit to the main menu to put it in place.",
-    RESTORE_DONE = "The backup is in place.",
-    RESTORE_LOADING = "The backup is in place. Loading it...",
-    RESTORE_NOTICE = "Better Saves: you are playing the backup you went back to.",
-    FOLDER_SENT = "Asking Better Saves to open the folder...",
-    FOLDER_DONE = "Opened in File Explorer",
-    DELETE_SENT = "Deleting the backups...",
-    DELETE_DONE = "The backups are in the Recycle Bin.",
-    DELETE_CUT_OFF = "Better Saves stopped before it had finished.",
-    BACKING_UP = "Backing up...",
-    BACKED_UP = "Backed up",
-    NOT_ANSWERING = "Better Saves is not answering. Nothing was changed.",
-    WAITING_FOR_BUSY = "Finishing a backup first. Yours is next.",
-    BUSY_TOO_LONG = "Better Saves was busy for too long. Nothing was changed.",
-    STOPPED_WORKING = "Better Saves stopped before it had finished. Nothing was changed.",
-    WORKING_TOO_LONG = "Better Saves did not finish in time. Nothing was changed.",
-    RESTORE_NOT_FINISHED = "The backup was not put in place in time. Nothing was changed.",
-    BUSY = "Better Saves is still busy with the last thing you asked for.",
-    NO_SAVE_LOADED = "No save is loaded.",
-    COMMAND_FAILED = "It did not work. Nothing was changed.",
-    AGE_NOW = "just now",
-    AGE_MINUTES = " min ago",
-    AGE_HOURS = " h ago",
-    AGE_DAYS = " d ago",
-}
-
 local COMMAND_LINE_MAP = {
     [COMMAND.BACKUP_NOW] = { sent = TEXT.BACKUP_SENT, working = TEXT.BACKUP_WORKING, done = TEXT.BACKUP_DONE },
     [COMMAND.RESTORE] = { sent = TEXT.RESTORE_SENT, working = TEXT.RESTORE_WORKING, done = TEXT.RESTORE_DONE },
@@ -213,8 +182,8 @@ local COMMAND_LINE_MAP = {
     [COMMAND.DELETE_BACKUPS] = { sent = TEXT.DELETE_SENT, working = TEXT.DELETE_SENT, done = TEXT.DELETE_DONE, cutOff = TEXT.DELETE_CUT_OFF },
 }
 
--- Package.wxs puts the entry into the Start menu.
-local START_ENTRY = { HOW_TO_START = "Open Better Saves - Start in the Windows Start menu.", FIRST_WATCHER_VERSION = "1.0.1" }
+-- An older one put no entry into the Start menu.
+local FIRST_WATCHER_VERSION_WITH_START_ENTRY = "1.0.1"
 
 local MOD_OPTIONS_ID = "BetterSaves"
 local MOD_OPTIONS_TITLE = "Better Saves"
@@ -230,35 +199,35 @@ local UPDATE_KEY = "updateAutomatically"
 local SETTING_DEFINITIONS = {
     {
         key = BACKUP_INTERVAL_KEY, kind = SETTING_KIND_NUMBER, fallback = 60, minimum = 30, maximum = 300, step = 10,
-        label = "Seconds between backups",
+        label = TEXT.OPTION_INTERVAL,
     },
     {
         key = "maxBackupCount", kind = SETTING_KIND_NUMBER, fallback = 50, minimum = 20, maximum = 200, step = 1,
-        label = "Newest backups kept per save",
+        label = TEXT.OPTION_NEWEST,
     },
     {
         key = "dailyBackupCount", kind = SETTING_KIND_NUMBER, fallback = 7, minimum = 0, maximum = 30, step = 1,
-        label = "Older real days with a backup each",
+        label = TEXT.OPTION_DAILY,
     },
     {
         key = "deleteBackupsOfDeletedGames", kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Delete backups of deleted games",
-        tooltip = "30 days after you delete the game on the Load screen.",
+        label = TEXT.OPTION_DELETED,
+        tooltip = TEXT.OPTION_DELETED_HOVER,
     },
     {
         key = "showNotices", kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Show Spiffo while a backup is made",
-        tooltip = "Warnings always show.",
+        label = TEXT.OPTION_SPIFFO,
+        tooltip = TEXT.OPTION_SPIFFO_HOVER,
     },
     {
         key = "startWithWindows", kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Start the helper with Windows",
-        tooltip = "Off, open Better Saves - Start in the Windows Start menu before you play.",
+        label = TEXT.OPTION_WINDOWS,
+        tooltip = TEXT.OPTION_WINDOWS_HOVER,
     },
     {
         key = UPDATE_KEY, kind = SETTING_KIND_FLAG, fallback = true,
-        label = "Update the helper automatically",
-        tooltip = "Off, Better Saves only tells you when a new version is available.",
+        label = TEXT.OPTION_UPDATE,
+        tooltip = TEXT.OPTION_UPDATE_HOVER,
     },
 }
 
@@ -324,11 +293,6 @@ local state = {
 }
 
 local settingOptionMap = {}
-
--- Whole numbers go out without a decimal point or an exponent, whatever the game's number formatting does.
-local function toWholeNumberText(value)
-    return tostring(math.floor(value + 0.5))
-end
 
 local function toSingleLine(text)
     return (string.gsub(tostring(text), "[\r\n]", " "))
@@ -773,7 +737,7 @@ local function sendSettingsChange()
     state.wasSettingsDelayWarned = false
 
     writeSettingsFile()
-    showNotice(SETTINGS_SENT_TEXT, false, true)
+    showNotice(TEXT.SETTINGS_SENT, false, true)
 end
 
 local function findGreatestCommonDivisor(first, second)
@@ -818,23 +782,11 @@ local function showOnOptionsPage(definition, value)
     end)
 end
 
-local function describeSeconds(seconds)
-    local minutes = math.floor(seconds / 60)
-    local remainingSeconds = seconds - minutes * 60
-    if minutes == 0 then
-        return toWholeNumberText(remainingSeconds) .. " s"
-    end
-    if remainingSeconds == 0 then
-        return toWholeNumberText(minutes) .. " min"
-    end
-    return toWholeNumberText(minutes) .. " min " .. toWholeNumberText(remainingSeconds) .. " s"
-end
-
-local function describeSettings(valueMap)
+-- Takes the name of a text and the texts of a language.
+local function describeSettings(name, texts, valueMap)
     local intervalSeconds = readNumber(valueMap, BACKUP_INTERVAL_KEY)
-
-    return "Better Saves: settings saved. Backup every " .. (intervalSeconds and describeSeconds(intervalSeconds) or "?")
-        .. ", keeping " .. (valueMap.maxBackupCount or "?") .. "."
+    local intervalText = intervalSeconds and BetterSavesText.describeSeconds(intervalSeconds, texts) or "?"
+    return fill(texts[name], intervalText, valueMap.maxBackupCount or "?")
 end
 
 local function syncSettings(valueMap)
@@ -862,7 +814,7 @@ local function syncSettings(valueMap)
 
     if state.isSettingsAnswerAwaited then
         state.isSettingsAnswerAwaited = false
-        showNotice(describeSettings(valueMap), false, true)
+        showNotice(describeSettings("SETTINGS_SAVED", TEXT, valueMap), false, true)
     end
 
     if valueMap[SAVE_GAME_KEY] == FALSE_VALUE and not state.hasTurnedGameSavesOn then
@@ -881,7 +833,7 @@ local function warnWhenSettingsAreNotTaken(nowMs)
         return
     end
     state.wasSettingsDelayWarned = true
-    showNotice(SETTINGS_NOT_TAKEN_TEXT, true, true)
+    showNotice(TEXT.SETTINGS_NOT_TAKEN, true, true)
 end
 
 local function performFullSave()
@@ -1167,6 +1119,13 @@ local function handleRequest(valueMap, nowMs)
     answerRequest(requestId)
 end
 
+local function translateNotice(noticeText, valueMap)
+    if noticeText == describeSettings("BACKUPS_ON", BetterSavesText.ENGLISH, valueMap) then
+        return describeSettings("BACKUPS_ON", TEXT, valueMap)
+    end
+    return BetterSavesText.translateHelperLine(noticeText)
+end
+
 local function handleNotice(valueMap, nowMs)
     local noticeId = readNumber(valueMap, "noticeId") or 0
     if noticeId == 0 or noticeId == state.shownNoticeId then
@@ -1192,7 +1151,7 @@ local function handleNotice(valueMap, nowMs)
     if not isWarning and isAnswerToPlayerVisible() then
         return
     end
-    showNotice(noticeText, isWarning)
+    showNotice(translateNotice(noticeText, valueMap), isWarning)
 end
 
 local function readLoadedSaveKey()
@@ -1337,13 +1296,13 @@ local function describeAge(unixMs, nowMs)
         return TEXT.AGE_NOW
     end
     if minutes < MINUTES_PER_HOUR then
-        return toWholeNumberText(minutes) .. TEXT.AGE_MINUTES
+        return fill(TEXT.AGE_MINUTES, minutes)
     end
     local hours = math.floor(minutes / MINUTES_PER_HOUR)
     if hours < HOURS_PER_DAY then
-        return toWholeNumberText(hours) .. TEXT.AGE_HOURS
+        return fill(TEXT.AGE_HOURS, hours)
     end
-    return toWholeNumberText(math.floor(hours / HOURS_PER_DAY)) .. TEXT.AGE_DAYS
+    return BetterSavesText.count("AGE_DAYS", math.floor(hours / HOURS_PER_DAY))
 end
 
 local function parseVersion(text)
@@ -1649,7 +1608,7 @@ local function followCommand(nowMs)
             finishCommand(STAGE.DONE, readCommandLines(command.kind).done)
         end
     elseif commandState == COMMAND_STATE.FAILED then
-        finishCommand(STAGE.FAILED, answer.commandText ~= "" and answer.commandText or TEXT.COMMAND_FAILED)
+        finishCommand(STAGE.FAILED, answer.commandText ~= "" and BetterSavesText.translateHelperLine(answer.commandText) or TEXT.COMMAND_FAILED)
     elseif readWatcherSilenceMs(nowMs) > COMMAND_WAIT.SILENCE_MS then
         finishCommand(STAGE.FAILED, readCommandLines(command.kind).cutOff or TEXT.STOPPED_WORKING)
     elseif commandState == COMMAND_STATE.READY then
@@ -2115,13 +2074,9 @@ BetterSaves.STAGE = STAGE
 BetterSaves.COMMAND = COMMAND
 BetterSaves.TROUBLE = { DEAD = "dead", BITTEN = "bitten", INFECTED = "infected" }
 
-BetterSaves.OFF_TITLE = "Better Saves is off"
-BetterSaves.HOW_TO_START = START_ENTRY.HOW_TO_START
-
 BetterSaves.runGuarded = runGuarded
 BetterSaves.tryGet = tryGet
 BetterSaves.toWholeNumberText = toWholeNumberText
-BetterSaves.describeSeconds = describeSeconds
 BetterSaves.readValues = readValues
 BetterSaves.readNumber = readNumber
 
@@ -2205,7 +2160,7 @@ end
 
 -- Returns nil for a helper from before the entry in the Start menu.
 function BetterSaves.describeStart()
-    return not isOlderVersion(state.watcherVersion, START_ENTRY.FIRST_WATCHER_VERSION) and START_ENTRY.HOW_TO_START or nil
+    return not isOlderVersion(state.watcherVersion, FIRST_WATCHER_VERSION_WITH_START_ENTRY) and TEXT.HOW_TO_START or nil
 end
 
 function BetterSaves.warn(text)

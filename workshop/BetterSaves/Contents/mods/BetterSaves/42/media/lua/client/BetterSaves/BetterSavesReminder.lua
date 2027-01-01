@@ -31,12 +31,7 @@ local COLOR = {
     LINE = { r = 0.9, g = 0.9, b = 0.9, a = 1 },
 }
 
-local TEXT = {
-    NOT_SET_UP = "Better Saves is not set up",
-    NO_BACKUPS = "This game gets no backups.",
-    OPEN_WINDOW = "Open Better Saves in the pause menu.",
-}
-
+local TEXT = BetterSavesText.TEXT
 local HEALTH = BetterSaves.HEALTH
 local runGuarded = BetterSaves.runGuarded
 local tryGet = BetterSaves.tryGet
@@ -64,7 +59,7 @@ local function describeWarning(title, wayBack)
     return {
         title = title,
         titleColor = COLOR.TITLE,
-        lines = { TEXT.NO_BACKUPS, wayBack },
+        lines = { TEXT.GAME_WITHOUT_BACKUPS, wayBack },
         spiffo = BetterSavesReminder.RESTING_SPIFFO,
         visibleMs = SIGN.WARNING_VISIBLE_MS,
     }
@@ -84,7 +79,7 @@ end
 local function describe()
     local health = BetterSaves.getHealth()
     if health == HEALTH.STOPPED then
-        return describeWarning(BetterSaves.OFF_TITLE, BetterSaves.describeStart() or TEXT.OPEN_WINDOW)
+        return describeWarning(TEXT.OFF_TITLE, BetterSaves.describeStart() or TEXT.OPEN_WINDOW)
     end
     if health == HEALTH.MISSING then
         return describeWarning(TEXT.NOT_SET_UP, TEXT.OPEN_WINDOW)
@@ -96,7 +91,7 @@ end
 -- News wait for the button in the pause menu, and only a warning is worth a plain line.
 local function warnWithoutSign(message)
     if not message.newVersion then
-        BetterSaves.warn(message.title .. ". " .. table.concat(message.lines, " "))
+        BetterSaves.warn(BetterSavesText.fill(TEXT.TITLE_AND_LINE, message.title, table.concat(message.lines, " ")))
     end
 end
 

@@ -140,6 +140,8 @@ public sealed class ModWindowTests : IDisposable
     private readonly ModScriptHost _mod;
     private long _nowUnixMilliseconds = START_UNIX_MILLISECONDS;
 
+    public static TheoryData<string> Languages => new(GameTranslation.Languages);
+
     public ModWindowTests()
     {
         _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
@@ -826,64 +828,14 @@ public sealed class ModWindowTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsTheWindowFitsTheScreenAndEveryTextFitsItsPlace(string textSize, int screenWidth, int screenHeight)
-    {
-        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
-        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
+    public void WithTheGamesOwnFontsTheWindowFitsTheScreenAndEveryTextFitsItsPlace(string textSize, int screenWidth, int screenHeight) =>
+        AssertWindowFits(InstalledGame.ReadScreen(textSize, screenWidth, screenHeight));
 
-        (bool isInSave, SaveAbsence? absence, string place)[] places =
-        [
-            (true, null, "in a save"),
-            (false, null, "in the main menu"),
-            (false, DeletedIn(new TimeSpan(28, 23, 0, 0)), "in the main menu with a deleted game")
-        ];
-
-        foreach ((bool isInSave, SaveAbsence? absence, string place) in places)
-        {
-            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave, absence: absence);
-            Box window = ReadBox(mod, WINDOW);
-            double margin = ReadBox(mod, $"{WINDOW}.{LIST}").X - window.X;
-            Box insideMargins = new(window.X + margin, window.Y + margin, window.Width - margin * 2, window.Height - margin * 2);
-            List<Box> shownControls = [.. WINDOW_CONTROLS.Where(control => mod.Evaluate($"return {WINDOW}.{control}:isVisible()").Boolean).Select(control => ReadBox(mod, $"{WINDOW}.{control}"))];
-
-            Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(window), $"{place}: the window {window} is not all on the screen.");
-            Assert.InRange(mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number, PICTURE_MINIMUM_SIDE, double.MaxValue);
-            Assert.All(shownControls, control => Assert.True(insideMargins.Contains(control), $"{place}: the control at {control} is outside the margins of the window {insideMargins}."));
-            Assert.All(shownControls, control => Assert.False(shownControls.Exists(other => !ReferenceEquals(other, control) && other.Overlaps(control)), $"{place}: the control at {control} runs into another one."));
-
-            List<ElementText> texts = ReadDrawnTexts(mod);
-            Assert.Equal(absence is not null, texts.Exists(static text => text.Text == "Game deleted. Its backups will be deleted in 28 days 23 hours."));
-            Assert.True(window.IsOnWholeDots, $"{place}: the window stands between dots, at {window}.");
-            Assert.All(texts, text => Assert.True(text.Box.IsOnWholeDots, $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
-
-            List<ElementText> rowTexts = [.. texts.Where(static text => text.OwnerType == LIST_TYPE)];
-            foreach (ElementText text in texts.Where(static text => text.OwnerType != LIST_TYPE))
-            {
-                Assert.True(insideMargins.Contains(text.Box), $"{place}: \"{text.Text}\" at {text.Box} is outside the margins of the window {insideMargins}.");
-                Assert.False(shownControls.Exists(control => control.Overlaps(text.Box)), $"{place}: \"{text.Text}\" at {text.Box} runs into a button or the list.");
-            }
-
-            foreach (ElementText text in rowTexts)
-            {
-                // On the right the list keeps two margins free for its scroll bar.
-                Box rowRoom = text.Owner with { Width = text.Owner.Width - margin * 2 };
-                Assert.True(text.Box.X >= rowRoom.X - Box.TOLERANCE && text.Box.Right <= rowRoom.Right + Box.TOLERANCE, $"{place}: \"{text.Text}\" at {text.Box} is outside its row {rowRoom}.");
-            }
-            for (int first = 0; first < rowTexts.Count; first++)
-            {
-                for (int second = first + 1; second < rowTexts.Count; second++)
-                {
-                    Box firstBox = rowTexts[first].Box;
-                    Box secondBox = rowTexts[second].Box;
-                    bool isSideBySide = firstBox.Y < secondBox.Bottom && secondBox.Y < firstBox.Bottom;
-                    double gap = Math.Max(secondBox.X - firstBox.Right, firstBox.X - secondBox.Right);
-                    Assert.True(!isSideBySide || gap >= margin - Box.TOLERANCE, $"{place}: \"{rowTexts[first].Text}\" and \"{rowTexts[second].Text}\" are {gap} dots apart.");
-                }
-            }
-
-            Assert.Empty(mod.ReportedProblems);
-        }
-    }
+    [InstalledGameTheory]
+    [MemberData(nameof(Languages))]
+    public void InEveryLanguageTheWindowFitsTheScreenAndEveryTextFitsItsPlace(string language) => Assert.All(
+        InstalledGame.COMMON_SCREENS,
+        screen => AssertWindowFits(InstalledGame.ReadScreen(screen, language), GameTranslation.Read(language)));
 
     [InstalledGameTheory]
     [InlineData("1x", 1920, 1080)]
@@ -916,50 +868,79 @@ public sealed class ModWindowTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsNoLineUnderTheTitleIsCutOff(string textSize, int screenWidth, int screenHeight)
+    public void WithTheGamesOwnFontsNoLineUnderTheTitleIsCutOff(string textSize, int screenWidth, int screenHeight) =>
+        AssertNoStatusLineIsCutOff(InstalledGame.ReadScreen(textSize, screenWidth, screenHeight));
+
+    [InstalledGameTheory]
+    [MemberData(nameof(Languages))]
+    public void InEveryLanguageNoLineUnderTheTitleIsCutOff(string language) =>
+        AssertNoStatusLineIsCutOff(InstalledGame.ReadScreen(InstalledGame.NARROWEST_COMMON_SCREEN, language), GameTranslation.Read(language));
+
+    [Fact]
+    public void NoTextOfTheWindowIsOnlyInEnglish()
     {
-        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
-        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
+        UserInterfaceScreen screen = new(ModScriptHost.SCREEN_WIDTH, ModScriptHost.SCREEN_HEIGHT, Fonts: null);
 
-        (string? workshopId, string? releasedHelperVersion, string oldHelperIsOffLine)[] copies =
-        [
-            (null, NEWER_WATCHER_VERSION, INSTALL_AGAIN_LINE),
-            (string.Empty, NEWER_WATCHER_VERSION, GET_AGAIN_LINE),
-            (string.Empty, null, GET_AGAIN_LINE)
-        ];
-
-        foreach ((string? workshopId, string? releasedHelperVersion, string oldHelperIsOffLine) in copies)
+        foreach ((bool isInSave, SaveAbsence? absence) in new (bool, SaveAbsence?)[] { (true, null), (false, null), (false, DeletedIn(new TimeSpan(28, 23, 0, 0))) })
         {
-            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: releasedHelperVersion);
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave, releasedHelperVersion: NEWER_WATCHER_VERSION, absence: absence, translation: GameTranslation.CreateMarked());
 
-            foreach (string watcherVersion in new[] { REQUIRED_WATCHER_VERSION, TOO_OLD_WATCHER_VERSION })
+            foreach (string watcherVersion in new[] { TOO_OLD_WATCHER_VERSION, REQUIRED_WATCHER_VERSION })
             {
                 foreach (HelperUpdateState updateState in Enum.GetValues<HelperUpdateState>())
                 {
                     Announce(backupListRevision: 5, watcherVersion: watcherVersion, updateState: updateState);
-                    AssertStatusLineIsWhole(mod, watcherVersion == REQUIRED_WATCHER_VERSION ? ACTIVE : string.Empty);
+                    AssertShowsNoEnglish(mod);
                 }
             }
 
+            mod.Evaluate($"{WINDOW}.{(absence is null ? RESTORE_BUTTON : DELETE_BUTTON)}:forceClick()");
+            AssertIsMarked(mod.Evaluate($"return TestUi.findOpen('{MOD_QUESTION}').text").String);
+            mod.Evaluate($"TestUi.findOpen('{MOD_QUESTION}'):answer('{YES}')");
+            long commandId = _channel.TryReadCommand()?.CommandId ?? throw new InvalidOperationException("The mod has sent no command.");
+
+            foreach (ModCommandState commandState in Enum.GetValues<ModCommandState>())
+            {
+                Announce(backupListRevision: 5, commandId: commandId, commandState: commandState, commandText: "That backup no longer exists.");
+                AssertShowsNoEnglish(mod);
+            }
+
             Announce(backupListRevision: 5, isStopped: true);
-            AssertStatusLineIsWhole(mod, oldHelperIsOffLine);
-            Announce(backupListRevision: 5, watcherVersion: WATCHER_VERSION_WITH_START_ENTRY, isStopped: true);
-            AssertStatusLineIsWhole(mod, START_AGAIN_LINE);
-
-            mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
-            AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
-
-            // A helper that the player has to update shows the button for the link in both kinds of copies.
-            Announce(backupListRevision: 5, watcherVersion: TOO_OLD_WATCHER_VERSION);
-            AssertStatusLineIsWhole(mod, workshopId is null ? REPORT_COPIED : REPORT_COPIED_FOR_GITHUB);
-            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
-            AssertStatusLineIsWhole(mod, LINK_COPIED);
+            AssertShowsNoEnglish(mod);
             Assert.Empty(mod.ReportedProblems);
-
-            mod.Evaluate("Clipboard = nil");
-            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
-            AssertStatusLineIsWhole(mod, LINK_NOT_COPIED);
         }
+    }
+
+    [Fact]
+    public void NoButtonOnAScreenOfTheGameIsOnlyInEnglish()
+    {
+        ModScriptHost mod = CreateMarkedMod();
+        mod.EnterMainMenu();
+        AssertIsMarked(mod.Evaluate($"return {LOAD_SCREEN}.betterSavesButton.title").String);
+
+        mod = CreateMarkedMod();
+        mod.StartGame();
+        WriteBackupList(revision: 5, Listing(_workspace.Identity, minutesAgo: 3));
+        Announce(backupListRevision: 5);
+        _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+        mod.Tick();
+        mod.IsPlayerDead = true;
+        mod.RaisePlayerDeath();
+        mod.Evaluate("TestUi.showDeathScreenButtons() TestUi.drawFrame()");
+        string titles = mod.Evaluate(
+            """
+            local titles = {}
+            for _, element in ipairs(TestUi.openElements) do
+                titles[#titles + 1] = element.Type == "ISButton" and element.title or nil
+            end
+            return table.concat(titles, "\n")
+            """).String;
+
+        Assert.NotEmpty(titles);
+        AssertIsMarked(titles);
+        Assert.Empty(mod.ReportedProblems);
+
+        ModScriptHost CreateMarkedMod() => new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, translation: GameTranslation.CreateMarked());
     }
 
     [InstalledGameFact]
@@ -1480,17 +1461,18 @@ public sealed class ModWindowTests : IDisposable
     }
 
     [Theory]
-    [InlineData(null, $"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}")]
-    [InlineData(TOO_OLD_WATCHER_VERSION, OUTDATED_LINE)]
-    [InlineData(REQUIRED_WATCHER_VERSION, UPDATE_BY_HAND_LINE)]
-    public void InACopyThatIsNotFromTheWorkshopAButtonCopiesTheLinkToTheInstaller(string? watcherVersion, string expectedLine)
+    [InlineData(null, false, $"{MISSING_START} {STEPS_WITHOUT_A_WORKSHOP_PAGE}")]
+    [InlineData(TOO_OLD_WATCHER_VERSION, false, OUTDATED_LINE)]
+    [InlineData(REQUIRED_WATCHER_VERSION, false, UPDATE_BY_HAND_LINE)]
+    [InlineData(REQUIRED_WATCHER_VERSION, true, GET_AGAIN_LINE)]
+    public void InACopyThatIsNotFromTheWorkshopAButtonCopiesTheLinkToTheInstaller(string? watcherVersion, bool isStopped, string expectedLine)
     {
         ReleaseModWithHelper(NEWER_WATCHER_VERSION);
         _mod.Evaluate("TestUi.workshopId = ''");
         _mod.EnterMainMenu();
         if (watcherVersion is not null)
         {
-            Announce(watcherVersion: watcherVersion);
+            Announce(watcherVersion: watcherVersion, isStopped: isStopped);
         }
         AdvanceAndTickInMenu();
         ClickMenuScreenButton();
@@ -2406,6 +2388,149 @@ public sealed class ModWindowTests : IDisposable
 
     private sealed record ButtonLook(string Title, bool IsWarning);
 
+    private void AssertWindowFits(UserInterfaceScreen screen, GameTranslation? translation = null)
+    {
+        (bool isInSave, SaveAbsence? absence, string place)[] places =
+        [
+            (true, null, "in a save"),
+            (false, null, "in the main menu"),
+            (false, DeletedIn(new TimeSpan(28, 23, 0, 0)), "in the main menu with a deleted game")
+        ];
+
+        foreach ((bool isInSave, SaveAbsence? absence, string place) in places)
+        {
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave, absence: absence, translation: translation);
+            Box window = ReadBox(mod, WINDOW);
+            double margin = ReadBox(mod, $"{WINDOW}.{LIST}").X - window.X;
+            Box insideMargins = new(window.X + margin, window.Y + margin, window.Width - margin * 2, window.Height - margin * 2);
+            List<Box> shownControls = [.. WINDOW_CONTROLS.Where(control => mod.Evaluate($"return {WINDOW}.{control}:isVisible()").Boolean).Select(control => ReadBox(mod, $"{WINDOW}.{control}"))];
+
+            Assert.True(new Box(0, 0, screen.Width, screen.Height).Contains(window), $"{place}: the window {window} is not all on the screen.");
+            Assert.InRange(mod.Evaluate($"return {WINDOW}.layout.pictureSide").Number, PICTURE_MINIMUM_SIDE, double.MaxValue);
+            Assert.All(shownControls, control => Assert.True(insideMargins.Contains(control), $"{place}: the control at {control} is outside the margins of the window {insideMargins}."));
+            Assert.All(shownControls, control => Assert.False(shownControls.Exists(other => !ReferenceEquals(other, control) && other.Overlaps(control)), $"{place}: the control at {control} runs into another one."));
+            Assert.All(
+                ReadButtons(mod, WINDOW).Concat(ReadButtons(mod, "MainScreen.instance")),
+                button => Assert.True(button.TitleWidth + MENU_BUTTON_TITLE_PADDING <= button.Width, $"{place}: \"{button.Title}\" is wider than its button."));
+
+            List<ElementText> texts = ReadDrawnTexts(mod);
+            string deletedLine = mod.Evaluate(
+                """
+                local count, fill, texts = BetterSavesText.count, BetterSavesText.fill, BetterSavesText.TEXT
+                return fill(texts.DELETED_IN, fill(texts.LEFT_BOTH, count("LEFT_DAYS", 28), count("LEFT_HOURS", 23)))
+                """).String;
+            Assert.Equal(absence is not null, texts.Exists(text => text.Text == deletedLine));
+            Assert.True(window.IsOnWholeDots, $"{place}: the window stands between dots, at {window}.");
+            Assert.All(texts, text => Assert.True(text.Box.IsOnWholeDots, $"{place}: \"{text.Text}\" stands between dots, at {text.Box}."));
+
+            List<ElementText> rowTexts = [.. texts.Where(static text => text.OwnerType == LIST_TYPE)];
+            foreach (ElementText text in texts.Where(static text => text.OwnerType != LIST_TYPE))
+            {
+                Assert.True(insideMargins.Contains(text.Box), $"{place}: \"{text.Text}\" at {text.Box} is outside the margins of the window {insideMargins}.");
+                Assert.False(shownControls.Exists(control => control.Overlaps(text.Box)), $"{place}: \"{text.Text}\" at {text.Box} runs into a button or the list.");
+            }
+
+            foreach (ElementText text in rowTexts)
+            {
+                // On the right the list keeps two margins free for its scroll bar.
+                Box rowRoom = text.Owner with { Width = text.Owner.Width - margin * 2 };
+                Assert.True(text.Box.X >= rowRoom.X - Box.TOLERANCE && text.Box.Right <= rowRoom.Right + Box.TOLERANCE, $"{place}: \"{text.Text}\" at {text.Box} is outside its row {rowRoom}.");
+            }
+            for (int first = 0; first < rowTexts.Count; first++)
+            {
+                for (int second = first + 1; second < rowTexts.Count; second++)
+                {
+                    Box firstBox = rowTexts[first].Box;
+                    Box secondBox = rowTexts[second].Box;
+                    bool isSideBySide = firstBox.Y < secondBox.Bottom && secondBox.Y < firstBox.Bottom;
+                    double gap = Math.Max(secondBox.X - firstBox.Right, firstBox.X - secondBox.Right);
+                    Assert.True(!isSideBySide || gap >= margin - Box.TOLERANCE, $"{place}: \"{rowTexts[first].Text}\" and \"{rowTexts[second].Text}\" are {gap} dots apart.");
+                }
+            }
+
+            Assert.Empty(mod.ReportedProblems);
+        }
+    }
+
+    /// <summary>
+    /// Lets the mod look at what the helper said last, in the marked language.
+    /// </summary>
+    private void AssertShowsNoEnglish(ModScriptHost mod)
+    {
+        _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
+        mod.Tick();
+        mod.FrontEndTick();
+        mod.Evaluate("TestUi.drawFrame()");
+
+        Assert.All(ReadDrawnTexts(mod), static text => AssertIsMarked(text.Text));
+        Assert.All(ReadButtons(mod, WINDOW), static button => AssertIsMarked($"{button.Title} {button.Tooltip}"));
+        AssertIsMarked(mod.Evaluate($"return {MENU_BUTTON}.title").String);
+    }
+
+    /// <summary>
+    /// Outside of the marks may stand only names, of which a long one can be cut off, and the game's sign for a new line.
+    /// </summary>
+    private static void AssertIsMarked(string text)
+    {
+        string[] names = [MENU_BUTTON_TITLE, CHARACTER_NAME, TestWorkspace.SAVE_NAME, TestWorkspace.GAME_MODE];
+        string rest = GameTranslation.RemoveMarkedTexts(text).Replace("<LINE>", string.Empty, StringComparison.Ordinal);
+        string restWithoutNames = names.Aggregate(rest, static (current, name) => current.Replace(name, string.Empty, StringComparison.Ordinal));
+
+        Assert.True(
+            LONG_CHARACTER_NAME.StartsWith(rest.TrimEnd('.'), StringComparison.Ordinal) || !restWithoutNames.Any(char.IsLetter),
+            $"\"{rest}\" is in English in every language, in: {text}");
+    }
+
+    private void AssertNoStatusLineIsCutOff(UserInterfaceScreen screen, GameTranslation? translation = null)
+    {
+        (string? workshopId, string? releasedHelperVersion, string oldHelperIsOffKey)[] copies =
+        [
+            (null, NEWER_WATCHER_VERSION, "PRESS_INSTALL_AGAIN"),
+            (string.Empty, NEWER_WATCHER_VERSION, "GET_HELPER_AGAIN"),
+            (string.Empty, null, "GET_HELPER_AGAIN")
+        ];
+
+        foreach ((string? workshopId, string? releasedHelperVersion, string oldHelperIsOffKey) in copies)
+        {
+            ModScriptHost mod = OpenWindowOnScreen(screen, isInSave: false, workshopId, releasedHelperVersion: releasedHelperVersion, translation: translation);
+            string active = FindText("ACTIVE");
+            string reportCopied = FindText(workshopId is null ? "REPORT_COPIED" : "REPORT_COPIED_FOR_GITHUB");
+
+            foreach (string watcherVersion in new[] { REQUIRED_WATCHER_VERSION, TOO_OLD_WATCHER_VERSION })
+            {
+                foreach (HelperUpdateState updateState in Enum.GetValues<HelperUpdateState>())
+                {
+                    Announce(backupListRevision: 5, watcherVersion: watcherVersion, updateState: updateState);
+                    AssertStatusLineIsWhole(mod, watcherVersion == REQUIRED_WATCHER_VERSION ? active : string.Empty);
+                }
+            }
+
+            Announce(backupListRevision: 5, isStopped: true);
+            AssertStatusLineIsWhole(mod, DescribeOff(oldHelperIsOffKey));
+            Announce(backupListRevision: 5, watcherVersion: WATCHER_VERSION_WITH_START_ENTRY, isStopped: true);
+            AssertStatusLineIsWhole(mod, DescribeOff("HOW_TO_START"));
+
+            mod.Evaluate($"{WINDOW}.{REPORT_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, reportCopied);
+
+            // A helper that the player has to update shows the button for the link in both kinds of copies.
+            Announce(backupListRevision: 5, watcherVersion: TOO_OLD_WATCHER_VERSION);
+            AssertStatusLineIsWhole(mod, reportCopied);
+            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, FindText("LINK_COPIED"));
+            Assert.Empty(mod.ReportedProblems);
+
+            mod.Evaluate("Clipboard = nil");
+            mod.Evaluate($"{WINDOW}.{LINK_BUTTON}:forceClick()");
+            AssertStatusLineIsWhole(mod, FindText("LINK_NOT_COPIED").Split('%')[0]);
+
+            string FindText(string key) => mod.Evaluate($"return BetterSavesText.TEXT.{key}").String;
+
+            string DescribeOff(string wayBackKey) =>
+                mod.Evaluate($"local texts = BetterSavesText.TEXT return BetterSavesText.fill(texts.TITLE_AND_LINE, texts.OFF_TITLE, texts.{wayBackKey})").String;
+        }
+    }
+
     private void AssertStatusLineIsWhole(ModScriptHost mod, string expectedStart)
     {
         _nowUnixMilliseconds += POLL_STEP_MILLISECONDS;
@@ -2443,9 +2568,10 @@ public sealed class ModWindowTests : IDisposable
         string watcherVersion = REQUIRED_WATCHER_VERSION,
         string? releasedHelperVersion = null,
         SaveAbsence? absence = null,
-        BackupListing[]? olderListings = null)
+        BackupListing[]? olderListings = null,
+        GameTranslation? translation = null)
     {
-        ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen);
+        ModScriptHost mod = new(_luaDirectoryPath, () => _nowUnixMilliseconds, hasUserInterface: true, screen: screen, translation: translation);
         if (workshopId is not null)
         {
             mod.Evaluate($"TestUi.workshopId = '{workshopId}'");

@@ -40,7 +40,12 @@ public sealed class ModReportTests : IDisposable
     public ModReportTests()
     {
         _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
-        _mod = new ModScriptHost(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true)
+        // A report is in English whatever the player's language is.
+        _mod = new ModScriptHost(
+            Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME),
+            () => _now.ToUnixTimeMilliseconds(),
+            hasUserInterface: true,
+            translation: GameTranslation.CreateMarked())
         {
             LocalTimeOffset = LOCAL_TIME_OFFSET
         };

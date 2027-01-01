@@ -89,6 +89,8 @@ public sealed class ModReminderTests : IDisposable
     private bool _isHelperUpdatedByHand;
     private HelperUpdateState _updateState;
 
+    public static TheoryData<string> Languages => new(GameTranslation.Languages);
+
     public ModReminderTests()
     {
         _channel = new ModChannel(_workspace.Paths.ModChannelDirectoryPath);
@@ -240,38 +242,8 @@ public sealed class ModReminderTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsTheSignStandsAboveTheVersionLineAndHoldsAllItDraws(string textSize, int screenWidth, int screenHeight)
-    {
-        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
-        _mod = LoadScripts(new UserInterfaceScreen(screenWidth, screenHeight, fonts));
-
-        foreach (bool hasPicture in new[] { true, false })
-        {
-            _mod.HasSpiffoPicture = hasPicture;
-            ShowSign();
-            _mod.Draw();
-            Box sign = ToBox(_mod.DrawnShapes[0]);
-            List<Box> contents = [.. _mod.DrawnTexts.Select((text, index) => MeasureText(text, index == 0 ? MEDIUM_FONT : SMALL_FONT))];
-
-            Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(sign), $"The sign {sign} is not all on the screen.");
-            Assert.True(sign.IsOnWholeDots, $"The sign stands between dots, at {sign}.");
-            Assert.Equal(screenWidth - VERSION_LINE_RIGHT_MARGIN, sign.Right);
-            Assert.Equal(screenHeight - VERSION_LINE_BOTTOM_MARGIN - fonts.Small.LineHeight, sign.Bottom);
-            Assert.All(_mod.DrawnShapes, shape => Assert.True(sign.Contains(ToBox(shape)), $"The border at {ToBox(shape)} is outside the sign {sign}."));
-            Assert.Equal(hasPicture ? 1 : 0, _mod.DrawnPictures.Count);
-            if (hasPicture)
-            {
-                DrawnPicture picture = _mod.DrawnPictures[0];
-                Assert.Equal(ModScriptHost.RESTING_SPIFFO_PICTURE_PATH, picture.PicturePath);
-                contents.Add(FindVisibleBox(RESTING_SPIFFO, new Box(picture.TopLeft.X, picture.TopLeft.Y, picture.Width, picture.Height)));
-            }
-            Assert.All(contents, content => Assert.True(sign.Contains(content), $"{content} is outside the sign {sign}."));
-            Assert.All(contents, content => Assert.False(contents.Exists(other => !ReferenceEquals(other, content) && other.Overlaps(content)), $"{content} runs into something else in the sign."));
-
-            StartHelper();
-            Play(LOOK_INTERVAL);
-        }
-    }
+    public void WithTheGamesOwnFontsTheSignStandsAboveTheVersionLineAndHoldsAllItDraws(string textSize, int screenWidth, int screenHeight) =>
+        AssertSignFits(InstalledGame.ReadScreen(textSize, screenWidth, screenHeight));
 
     [Fact]
     public void AGameThatDrawsAnotherWayGetsAPlainLineInPlaceOfTheSign()
@@ -463,18 +435,8 @@ public sealed class ModReminderTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsEverythingFitsInTheCardAndTheCardOnTheScreen(string textSize, int screenWidth, int screenHeight)
-    {
-        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
-        _mod = LoadScripts(new UserInterfaceScreen(screenWidth, screenHeight, fonts));
-        StopHelper();
-        EnterMainMenu();
-        AssertCardFits(OFF_CARD, RESTING_SPIFFO, ModScriptHost.RESTING_SPIFFO_PICTURE_PATH);
-
-        StartHelper();
-        WaitInMenu(LOOK_INTERVAL);
-        AssertCardFits(ON_CARD, PACKING_SPIFFO, ModScriptHost.SPIFFO_PICTURE_PATH);
-    }
+    public void WithTheGamesOwnFontsEverythingFitsInTheCardAndTheCardOnTheScreen(string textSize, int screenWidth, int screenHeight) =>
+        AssertCardsFit(InstalledGame.ReadScreen(textSize, screenWidth, screenHeight));
 
     [Fact]
     public void AMenuThatTheGameHasChangedIsTriedOnceAndCostsTheCardAndNothingElse()
@@ -825,26 +787,85 @@ public sealed class ModReminderTests : IDisposable
     [InlineData("3x", 1366, 768)]
     [InlineData("4x", 3840, 2160)]
     [InlineData("4x", 1280, 720)]
-    public void WithTheGamesOwnFontsTheNewsFitAndStandAboveSpiffo(string textSize, int screenWidth, int screenHeight)
+    public void WithTheGamesOwnFontsTheNewsFitAndStandAboveSpiffo(string textSize, int screenWidth, int screenHeight) =>
+        AssertNewsFit(InstalledGame.ReadScreen(textSize, screenWidth, screenHeight));
+
+    [InstalledGameTheory]
+    [MemberData(nameof(Languages))]
+    public void InEveryLanguageTheSignsAndTheCardsFit(string language)
     {
-        GameFonts fonts = InstalledGame.ReadFonts(textSize) ?? throw new InvalidOperationException("The game was not found.");
-        UserInterfaceScreen screen = new(screenWidth, screenHeight, fonts);
-        ReleaseHelper(NEWER_VERSION, screen);
+        UserInterfaceScreen screen = InstalledGame.ReadScreen(InstalledGame.NARROWEST_COMMON_SCREEN, language);
+        GameTranslation translation = GameTranslation.Read(language);
+
+        AssertSignFits(screen, translation);
+        AssertCardsFit(screen, translation);
+        AssertNewsFit(screen, translation);
+    }
+
+    private void AssertSignFits(UserInterfaceScreen screen, GameTranslation? translation = null)
+    {
+        _mod = LoadScripts(screen, translation);
+
+        foreach (bool hasPicture in new[] { true, false })
+        {
+            _mod.HasSpiffoPicture = hasPicture;
+            ShowSign();
+            _mod.Draw();
+            Box sign = ToBox(_mod.DrawnShapes[0]);
+            Assert.Equal(FindText("OFF_TITLE"), _mod.DrawnTexts[0].Text);
+            List<Box> contents = [.. _mod.DrawnTexts.Select((text, index) => MeasureText(text, index == 0 ? MEDIUM_FONT : SMALL_FONT))];
+
+            Assert.True(new Box(0, 0, screen.Width, screen.Height).Contains(sign), $"The sign {sign} is not all on the screen.");
+            Assert.True(sign.IsOnWholeDots, $"The sign stands between dots, at {sign}.");
+            Assert.Equal(screen.Width - VERSION_LINE_RIGHT_MARGIN, sign.Right);
+            Assert.Equal(screen.Height - VERSION_LINE_BOTTOM_MARGIN - MeasureHeight(SMALL_FONT), sign.Bottom);
+            Assert.All(_mod.DrawnShapes, shape => Assert.True(sign.Contains(ToBox(shape)), $"The border at {ToBox(shape)} is outside the sign {sign}."));
+            Assert.Equal(hasPicture ? 1 : 0, _mod.DrawnPictures.Count);
+            if (hasPicture)
+            {
+                DrawnPicture picture = _mod.DrawnPictures[0];
+                Assert.Equal(ModScriptHost.RESTING_SPIFFO_PICTURE_PATH, picture.PicturePath);
+                contents.Add(FindVisibleBox(RESTING_SPIFFO, new Box(picture.TopLeft.X, picture.TopLeft.Y, picture.Width, picture.Height)));
+            }
+            Assert.All(contents, content => Assert.True(sign.Contains(content), $"{content} is outside the sign {sign}."));
+            Assert.All(contents, content => Assert.False(contents.Exists(other => !ReferenceEquals(other, content) && other.Overlaps(content)), $"{content} runs into something else in the sign."));
+
+            StartHelper();
+            Play(LOOK_INTERVAL);
+        }
+    }
+
+    private void AssertCardsFit(UserInterfaceScreen screen, GameTranslation? translation = null)
+    {
+        _mod = LoadScripts(screen, translation);
+        StopHelper();
+        EnterMainMenu();
+        AssertCardFits(JoinTexts("OFF_TITLE", "GAMES_WITHOUT_BACKUPS", "HOW_TO_START", "HIDE"), RESTING_SPIFFO, ModScriptHost.RESTING_SPIFFO_PICTURE_PATH);
+
+        StartHelper();
+        WaitInMenu(LOOK_INTERVAL);
+        AssertCardFits(JoinTexts("ON_TITLE", "ON_LINE"), PACKING_SPIFFO, ModScriptHost.SPIFFO_PICTURE_PATH);
+    }
+
+    private void AssertNewsFit(UserInterfaceScreen screen, GameTranslation? translation = null)
+    {
+        ReleaseHelper(NEWER_VERSION, screen, translation);
         StartHelperThatIsUpdatedByHand();
         EnterMainMenu();
-        AssertCardFits(NEWS_CARD);
+        string title = _mod.Evaluate($"return BetterSavesUpdate.describe('{NEWER_VERSION}')").String;
+        AssertCardFits($"{title}\n{JoinTexts("PRESS_BUTTON_BELOW", "HIDE")}");
 
-        _mod = LoadScripts(screen);
+        _mod = LoadScripts(screen, translation);
         _mod.MoodleSizeOption = LARGEST_MOODLE_SIZE_OPTION;
         ShowNewsSign();
         _mod.Draw();
         Box sign = ToBox(_mod.DrawnShapes[0]);
         List<Box> contents = [.. _mod.DrawnTexts.Select((text, index) => MeasureText(text, index == 0 ? MEDIUM_FONT : SMALL_FONT))];
-        double spiffoBottom = screenHeight - VERSION_LINE_BOTTOM_MARGIN - fonts.Small.LineHeight;
+        double spiffoBottom = screen.Height - VERSION_LINE_BOTTOM_MARGIN - MeasureHeight(SMALL_FONT);
 
-        Assert.True(new Box(0, 0, screenWidth, screenHeight).Contains(sign), $"The sign {sign} is not all on the screen.");
+        Assert.True(new Box(0, 0, screen.Width, screen.Height).Contains(sign), $"The sign {sign} is not all on the screen.");
         Assert.True(sign.IsOnWholeDots, $"The sign stands between dots, at {sign}.");
-        Assert.Equal(screenWidth - VERSION_LINE_RIGHT_MARGIN, sign.Right);
+        Assert.Equal(screen.Width - VERSION_LINE_RIGHT_MARGIN, sign.Right);
         Assert.True(sign.Bottom < spiffoBottom - LARGEST_MOODLE_SIZE, $"The sign ends at {sign.Bottom}, where Spiffo stands from {spiffoBottom - LARGEST_MOODLE_SIZE} on.");
         Assert.Equal(2, contents.Count);
         Assert.All(contents, content => Assert.True(sign.Contains(content), $"{content} is outside the sign {sign}."));
@@ -852,8 +873,20 @@ public sealed class ModReminderTests : IDisposable
         Assert.False(contents[0].Overlaps(contents[1]));
     }
 
-    private ModScriptHost LoadScripts(UserInterfaceScreen? screen = null) =>
-        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: screen)
+    private string FindText(string key) => _mod.Evaluate($"return BetterSavesText.TEXT.{key}").String;
+
+    private string JoinTexts(params ReadOnlySpan<string> keys)
+    {
+        List<string> texts = new(keys.Length);
+        foreach (string key in keys)
+        {
+            texts.Add(FindText(key));
+        }
+        return string.Join('\n', texts);
+    }
+
+    private ModScriptHost LoadScripts(UserInterfaceScreen? screen = null, GameTranslation? translation = null) =>
+        new(Path.Combine(_workspace.Paths.ZomboidUserPath, LUA_DIRECTORY_NAME), () => _now.ToUnixTimeMilliseconds(), hasUserInterface: true, screen: screen, translation: translation)
         {
             ModDirectoryPath = ReleasedModDirectoryPath
         };
@@ -863,12 +896,12 @@ public sealed class ModReminderTests : IDisposable
     /// <summary>
     /// Loads the scripts anew, since they read the file of the release only once.
     /// </summary>
-    private void ReleaseHelper(string helperVersion, UserInterfaceScreen? screen = null)
+    private void ReleaseHelper(string helperVersion, UserInterfaceScreen? screen = null, GameTranslation? translation = null)
     {
         string releaseFilePath = Path.Combine(ReleasedModDirectoryPath, RELEASE_FILE_PATH);
         Directory.CreateDirectory(Path.GetDirectoryName(releaseFilePath) ?? ReleasedModDirectoryPath);
         File.WriteAllText(releaseFilePath, MakeRelease.GetReleaseFileContent(helperVersion, RELEASE_FINGERPRINT, RELEASE_REPOSITORY));
-        _mod = LoadScripts(screen);
+        _mod = LoadScripts(screen, translation);
     }
 
     private void StartHelperThatIsUpdatedByHand()
@@ -1051,10 +1084,11 @@ public sealed class ModReminderTests : IDisposable
 
     private Box MeasureText(DrawnText text, string font)
     {
-        double width = _mod.Evaluate($"return getTextManager():MeasureStringX('{font}', '{text.Text}')").Number;
-        double height = _mod.Evaluate($"return getTextManager():getFontHeight('{font}')").Number;
-        return new Box(text.Place.X, text.Place.Y, width, height);
+        double width = _mod.Evaluate($"return getTextManager():MeasureStringX('{font}', [[{text.Text}]])").Number;
+        return new Box(text.Place.X, text.Place.Y, width, MeasureHeight(font));
     }
+
+    private double MeasureHeight(string font) => _mod.Evaluate($"return getTextManager():getFontHeight('{font}')").Number;
 
     /// <summary>
     /// The file of a picture has a transparent edge around the part that shows.

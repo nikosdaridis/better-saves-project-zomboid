@@ -29,22 +29,6 @@ local PLAYER_STATE_DEAD = "dead"
 -- The word of BackupNaming.cs for a backup made right before a restore.
 local WHY_BEFORE_GO_BACK = "prerestore"
 
-local TEXT = {
-    BROUGHT_BACK = "Better Saves brought %s back.",
-    KEEPS_ONE = "Better Saves keeps 1 backup of your saves.",
-    KEEPS_MANY = "Better Saves keeps %s backups of your saves.",
-    ASK = "A like on Steam helps other players find it.",
-    RATE = "Like on Steam",
-    RATE_HOVER = "Opens the mod's page on Steam.",
-    LATER = "Later",
-    LATER_HOVER = "Asks again after a go-back, in two weeks or later.",
-    NEVER = "No, thanks",
-    NEVER_HOVER = "Never asks again.",
-    THANKS = "Thank you!",
-    OPEN_IN_STEAM = "The mod's page is open in Steam.",
-    OPEN_IN_BROWSER = "The mod's page is open in your browser.",
-}
-
 local PICTURE = {
     PATH = "media/ui/BetterSaves/logo-with-thumb.png", WIDTH = 123, HEIGHT = 139,
     VISIBLE_LEFT = 0, VISIBLE_TOP = 0, VISIBLE_RIGHT = 123, VISIBLE_BOTTOM = 139,
@@ -54,7 +38,9 @@ local BORDER_SPACING = BetterSavesWindow.BORDER_SPACING
 local PADDING = BetterSavesCard.PADDING
 local LONGEST_TITLE_SHARE_OF_SCREEN = 0.4
 
+local TEXT = BetterSavesText.TEXT
 local HEALTH = BetterSaves.HEALTH
+local fill = BetterSavesText.fill
 local runGuarded = BetterSaves.runGuarded
 local measureText = BetterSavesWindow.measureText
 local fitText = BetterSavesWindow.fitText
@@ -267,9 +253,10 @@ end
 
 local function describeRescue()
     -- A long name is cut, so that the card stays clear of the game's menu on the left.
-    local titleWidth = math.max(measureText(TEXT.KEEPS_ONE, UIFont.Medium), math.floor(getCore():getScreenWidth() * LONGEST_TITLE_SHARE_OF_SCREEN))
-    local nameWidth = titleWidth - measureText(string.format(TEXT.BROUGHT_BACK, ""), UIFont.Medium)
-    return string.format(TEXT.BROUGHT_BACK, fitText(rating.characterName, nameWidth, UIFont.Medium))
+    local usualTitle = BetterSavesText.count("KEEPS", 1)
+    local titleWidth = math.max(measureText(usualTitle, UIFont.Medium), math.floor(getCore():getScreenWidth() * LONGEST_TITLE_SHARE_OF_SCREEN))
+    local nameWidth = titleWidth - measureText(fill(TEXT.BROUGHT_BACK, ""), UIFont.Medium)
+    return fill(TEXT.BROUGHT_BACK, fitText(rating.characterName, nameWidth, UIFont.Medium))
 end
 
 local function describeBackups()
@@ -277,15 +264,12 @@ local function describeBackups()
     for _, save in ipairs(BetterSaves.getSaves()) do
         backupCount = backupCount + #save.backups
     end
-    if backupCount == 0 then
-        return nil
-    end
-    return backupCount == 1 and TEXT.KEEPS_ONE or string.format(TEXT.KEEPS_MANY, BetterSaves.toWholeNumberText(backupCount))
+    return backupCount > 0 and BetterSavesText.count("KEEPS", backupCount) or nil
 end
 
 local function describeQuestion()
     local title = rating.characterName ~= "" and describeRescue() or describeBackups()
-    return title and { title = title, detail = TEXT.ASK, isQuestion = true } or nil
+    return title and { title = title, detail = TEXT.ASK_FOR_LIKE, isQuestion = true } or nil
 end
 
 -- A controller cannot reach a button in the corner of the menu.

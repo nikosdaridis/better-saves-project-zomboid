@@ -35,7 +35,8 @@ local function measureText(font, text)
     end
     local width = 0
     for index = 1, #text do
-        width = width + (characterWidths[string.byte(text, index)] or 0)
+        -- MoonSharp has this one of its own, since its string.byte knows no letters above 255.
+        width = width + (characterWidths[string.unicode(text, index)] or 0)
     end
     return width
 end

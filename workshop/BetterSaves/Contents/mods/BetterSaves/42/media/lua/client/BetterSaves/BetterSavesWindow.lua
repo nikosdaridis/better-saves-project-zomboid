@@ -9,6 +9,7 @@ if not (BetterSaves and BetterSavesUpdate and ISPanel and ISButton and ISScrolli
 end
 
 local MOD_ID = "BetterSaves"
+local MOD_NAME = "Better Saves"
 -- The game opens only a few sites, and refuses any other such as github.com without a word.
 local WORKSHOP_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/?id="
 local DISCUSSIONS_PAGE_START = "https://steamcommunity.com/sharedfiles/filedetails/discussions/"
@@ -56,15 +57,18 @@ local TIME = {
     HOURS_PER_DAY = 24,
 }
 
-local MONTH_NAMES = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" }
+local MONTH_COUNT = 12
 
--- Each of these is the widest text of its kind, so no row is ever cut.
-local TIME_TEMPLATE = "2026-12-28 23:59"
-local GAME_DATE_TEMPLATE = "28 %s 1993, 23:59"
-local TROUBLE_TEMPLATE = TROUBLE.INFECTED
-local FACTS_TEMPLATE = "999 days, 9999 kills, critical injuries"
-local TOTAL_TEMPLATE = "250 backups, 999 MB"
-local WIDEST_AGES_MS = { 0, 59 * TIME.MILLISECONDS_PER_MINUTE, 23 * TIME.MILLISECONDS_PER_HOUR, 999 * TIME.MILLISECONDS_PER_DAY }
+-- Each of these makes the widest text of its kind, so no row is ever cut.
+local WIDEST = {
+    TIME_TEXT = "2026-12-28 23:59",
+    GAME_DATE_FORMAT = "1993-%s-28 23:59",
+    AGES_MS = { 0, 59 * TIME.MILLISECONDS_PER_MINUTE, 23 * TIME.MILLISECONDS_PER_HOUR, 999 * TIME.MILLISECONDS_PER_DAY },
+    HOURS_SURVIVED = 999 * TIME.HOURS_PER_DAY,
+    KILLS = 9999,
+    BACKUP_COUNT = 250,
+    TOTAL_BYTES = 999 * SIZE.BYTES_PER_MEGABYTE,
+}
 
 local COLOR = {
     TEXT = { r = 0.9, g = 0.9, b = 0.9 },
@@ -77,80 +81,38 @@ local COLOR = {
 
 local TROUBLE_COLOR = { [TROUBLE.DEAD] = COLOR.DEAD, [TROUBLE.BITTEN] = COLOR.WARNING, [TROUBLE.INFECTED] = COLOR.WARNING }
 
-local TEXT = {
-    TITLE = "Better Saves",
-    TITLE_FOR_SAVE = "Better Saves: backups of ",
-    PAUSE_MENU_BUTTON = "Better Saves: backups",
-    MAIN_MENU_BUTTON = "Better Saves",
-    MAIN_MENU_BUTTON_SETUP = "Better Saves: finish setup",
-    NEW_HELPER_BUTTON = "Better Saves: new helper",
-    LOAD_SCREEN_BUTTON = "Backups",
-    DEATH_BUTTON = "Go back to a backup",
-    BACK_UP_NOW = "Back up now",
-    RESTORE = "Go back to this backup",
-    OPEN_FOLDER = "Open folder",
-    WORKSHOP_PAGE = "Workshop page",
-    WORKSHOP_PAGE_HOVER = "Like the mod, ask for help, see what is new.",
-    REPORT_PROBLEM = "Report a problem",
-    REPORT_PROBLEM_HOVER = "Copies a report for you to paste.",
-    REPORT_COPIED = "Report copied. Paste it into the thread Report a problem.",
-    REPORT_COPIED_FOR_GITHUB = "Report copied. Paste it on GitHub.",
-    REPORT_NOT_COPIED = "The report could not be copied.",
-    CLOSE = "Close",
-    FINISH_SETUP = "Finish setup",
-    INSTALL_AGAIN = "Install again",
-    COPY_LINK = "Copy link",
-    LINK_COPIED = "Link copied. Paste it into your browser.",
-    LINK_NOT_COPIED = "Get the helper at " .. PROJECT_ADDRESS,
-    SWITCH_ON = "Switch on in all of them",
-    NO_BACKUPS = "No backups of this save yet",
-    NO_SAVES = "No backups yet",
-    PICK_A_BACKUP = "Pick a backup on the left.",
-    NO_PICTURE = "No picture",
-    PICTURE_OLDER = "Picture %s older",
-    SPAN_SECONDS = " s",
-    SPAN_MINUTES = " min",
-    SPAN_HOURS = " h",
-    SPAN_DAYS = " d",
-    ROW_GAME_DATE_UNKNOWN = "No in-game date",
-    TROUBLE_MARK = "  (%s)",
-    CUT_OFF = "...",
-    CONFIRM_RESTORE = "Go back to the backup from %s?",
-    CONFIRM_KEPT = "Your save as it is now is kept as a backup.",
-    CONFIRM_BROUGHT_BACK = "This brings the game back.",
-    CONFIRM_TROUBLE = "The character is %s in this backup.",
-    DELETE_NOW = "Delete now",
-    CONFIRM_DELETE = "Delete all %s backups of this game? They go to the Recycle Bin.",
-    CONFIRM_DELETE_ONE = "Delete the only backup of this game? It goes to the Recycle Bin.",
-    DELETED_IN = "Game deleted. Its backups will be deleted in %s.",
-    DELETED_SOON = "Game deleted. Its backups will be deleted soon.",
-    ONE_DAY = "1 day",
-    DAYS = "%s days",
-    ONE_HOUR = "1 hour",
-    HOURS = "%s hours",
-    ONE_KILL = "1 kill",
-    KILLS = "%s kills",
-    ONE_BACKUP = "1 backup",
-    BACKUPS = "%s backups",
-    MEGABYTES = " MB",
-    GIGABYTES = " GB",
-    LIST_SEPARATOR = ", ",
-    SAVES_WITHOUT_MOD = "Better Saves is switched off in %s of your saves.",
-    SAVES_SWITCHED_ON = "Better Saves is switched on in %s more of your saves.",
-    WINDOWS_ONLY = "Better Saves needs Windows.",
-    OFF = BetterSaves.OFF_TITLE .. ". ",
-    PERCENT = "%s%%  ",
-    SECONDS = "  (%s s)",
+local TEXT = BetterSavesText.TEXT
+local fill = BetterSavesText.fill
+local count = BetterSavesText.count
+
+local LINK_NOT_COPIED_TEXT = fill(TEXT.LINK_NOT_COPIED, PROJECT_ADDRESS)
+local CUT_OFF_MARK = "..."
+local IN_BRACKETS = "  (%s)"
+
+local TROUBLE_NAME_MAP = { [TROUBLE.DEAD] = TEXT.DEAD, [TROUBLE.BITTEN] = TEXT.BITTEN, [TROUBLE.INFECTED] = TEXT.INFECTED }
+local TROUBLE_LINE_MAP = { [TROUBLE.DEAD] = TEXT.CONFIRM_DEAD, [TROUBLE.BITTEN] = TEXT.CONFIRM_BITTEN, [TROUBLE.INFECTED] = TEXT.CONFIRM_INFECTED }
+
+-- The keys are the words that BetterSavesClient.lua puts behind a character's name.
+local CONDITION_NAME_MAP = {
+    healthy = TEXT.HEALTHY,
+    ["a little hurt"] = TEXT.LITTLE_HURT,
+    injured = TEXT.INJURED,
+    ["severe injuries"] = TEXT.SEVERE_INJURIES,
+    ["critical injuries"] = TEXT.CRITICAL_INJURIES,
 }
+
+local function describeOff(wayBack)
+    return fill(TEXT.TITLE_AND_LINE, TEXT.OFF_TITLE, wayBack)
+end
 
 local function describeHealth(hasWorkshopPage)
     -- The keys are the words of BetterSaves.HEALTH.
     return {
-        protected = "Active",
-        checking = "Looking for the Better Saves helper...",
-        missing = "One step left. " .. (hasWorkshopPage and "Press Finish setup, then download the helper." or "Get the helper."),
-        stopped = TEXT.OFF .. (hasWorkshopPage and "Press Install again." or "Get the helper again."),
-        outdated = "Better Saves needs an update.",
+        protected = TEXT.ACTIVE,
+        checking = TEXT.LOOKING_FOR_HELPER,
+        missing = hasWorkshopPage and TEXT.SETUP_LEFT or TEXT.SETUP_LEFT_WITHOUT_PAGE,
+        stopped = describeOff(hasWorkshopPage and TEXT.PRESS_INSTALL_AGAIN or TEXT.GET_HELPER_AGAIN),
+        outdated = TEXT.NEEDS_UPDATE,
     }
 end
 
@@ -158,34 +120,33 @@ local UPDATE = { WAITING = "waiting", INSTALLING = "installing", BY_HAND = "byHa
 
 -- The keys are the words for an update in ModProtocol.cs.
 local UPDATE_LINE = {
-    fetching = "Updating to v%s...",
-    waiting = "Update v%s goes in when you leave this save.",
-    installing = "Updating to v%s...",
-    unreachable = "Update v%s failed: GitHub could not be reached. The next start tries again.",
-    ["wrong-file"] = "Update v%s failed: the file was not the right one. The next start tries again.",
-    ["not-installed"] = "Update v%s failed: Windows did not install it. The next start tries again.",
+    fetching = TEXT.UPDATE_FETCHING,
+    waiting = TEXT.UPDATE_WAITING,
+    installing = TEXT.UPDATE_FETCHING,
+    unreachable = TEXT.UPDATE_UNREACHABLE,
+    ["wrong-file"] = TEXT.UPDATE_WRONG_FILE,
+    ["not-installed"] = TEXT.UPDATE_NOT_INSTALLED,
 }
-local UPDATE_BY_HAND_LINE = "Helper v%s is available."
 
 -- After a wrong file the link would bring the same file again.
 local HAS_LINK = { [UPDATE.BY_HAND] = true, unreachable = true, ["not-installed"] = true }
 
 -- The keys are the words for a save that is gone in ModProtocol.cs, and each line is for backups that stay.
 local ABSENCE = {
-    deleted = { mark = "  (deleted)", line = "Game deleted. Its backups stay." },
-    gone = { mark = "  (gone)", line = "This save is gone. Its backups stay." },
+    deleted = { mark = "  " .. TEXT.DELETED_MARK, line = TEXT.DELETED_LINE },
+    gone = { mark = "  " .. TEXT.GONE_MARK, line = TEXT.GONE_LINE },
 }
 
 -- The keys are words of BackupNaming.cs.
 local ROW_TAG = {
-    gamesave = "the game saved",
-    sessionend = "on quitting",
-    manual = "you asked",
-    prerestore = "before going back",
-    full = "complete",
-    closed = "complete",
-    live = "live save",
-    hot = "no full save",
+    gamesave = TEXT.TAG_GAME_SAVED,
+    sessionend = TEXT.TAG_QUITTING,
+    manual = TEXT.TAG_ASKED,
+    prerestore = TEXT.TAG_BEFORE_GOING_BACK,
+    full = TEXT.TAG_COMPLETE,
+    closed = TEXT.TAG_COMPLETE,
+    live = TEXT.TAG_LIVE,
+    hot = TEXT.TAG_NO_FULL_SAVE,
 }
 
 local runGuarded = BetterSaves.runGuarded
@@ -199,11 +160,11 @@ local function describeUpdates(healthLineMap, version)
         return lineMap
     end
     for updateState, line in pairs(UPDATE_LINE) do
-        local updateLine = string.format(line, version)
-        lineMap[HEALTH.PROTECTED][updateState] = healthLineMap.protected .. ". " .. updateLine
+        local updateLine = fill(line, version)
+        lineMap[HEALTH.PROTECTED][updateState] = fill(TEXT.TITLE_AND_LINE, healthLineMap.protected, updateLine)
         lineMap[HEALTH.OUTDATED][updateState] = updateLine
     end
-    lineMap[HEALTH.PROTECTED][UPDATE.BY_HAND] = healthLineMap.protected .. ". " .. string.format(UPDATE_BY_HAND_LINE, version)
+    lineMap[HEALTH.PROTECTED][UPDATE.BY_HAND] = fill(TEXT.TITLE_AND_LINE, healthLineMap.protected, fill(TEXT.NEW_HELPER_LINE, version))
     return lineMap
 end
 
@@ -213,7 +174,7 @@ end
 
 local function measureWidest(texts, font)
     local widest = 0
-    for _, text in ipairs(texts) do
+    for _, text in pairs(texts) do
         widest = math.max(widest, measureText(text, font))
     end
     return widest
@@ -223,7 +184,7 @@ local function fitText(text, width, font)
     if measureText(text, font) <= width then
         return text
     end
-    local roomWidth = width - measureText(TEXT.CUT_OFF, font)
+    local roomWidth = width - measureText(CUT_OFF_MARK, font)
     local fittingLength = 0
     local tooLongLength = #text
     while tooLongLength - fittingLength > 1 do
@@ -234,7 +195,7 @@ local function fitText(text, width, font)
             tooLongLength = length
         end
     end
-    return string.sub(text, 1, fittingLength) .. TEXT.CUT_OFF
+    return string.sub(text, 1, fittingLength) .. CUT_OFF_MARK
 end
 
 local function isHealthy(health)
@@ -338,11 +299,11 @@ end
 
 local function toGameDate(gameDateText)
     local year, month, day, clock = string.match(gameDateText, "^(%d+)%-(%d+)%-(%d+) (%d+:%d+)$")
-    local monthName = month and MONTH_NAMES[tonumber(month)]
+    local monthName = month and TEXT["MONTH_" .. tostring(tonumber(month))]
     if not monthName then
         return gameDateText
     end
-    return tostring(tonumber(day)) .. " " .. monthName .. " " .. year .. ", " .. clock
+    return fill(TEXT.GAME_DATE, tostring(tonumber(day)), monthName, year, clock)
 end
 
 -- A backup without a full save says so first, whatever it was made for.
@@ -355,13 +316,13 @@ end
 
 local function describeSpan(milliseconds)
     if milliseconds < TIME.MILLISECONDS_PER_MINUTE then
-        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_SECOND)) .. TEXT.SPAN_SECONDS
+        return fill(TEXT.SPAN_SECONDS, math.floor(milliseconds / TIME.MILLISECONDS_PER_SECOND))
     elseif milliseconds < TIME.MILLISECONDS_PER_HOUR then
-        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_MINUTE)) .. TEXT.SPAN_MINUTES
+        return fill(TEXT.SPAN_MINUTES, math.floor(milliseconds / TIME.MILLISECONDS_PER_MINUTE))
     elseif milliseconds < TIME.MILLISECONDS_PER_DAY then
-        return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_HOUR)) .. TEXT.SPAN_HOURS
+        return fill(TEXT.SPAN_HOURS, math.floor(milliseconds / TIME.MILLISECONDS_PER_HOUR))
     end
-    return tostring(math.floor(milliseconds / TIME.MILLISECONDS_PER_DAY)) .. TEXT.SPAN_DAYS
+    return count("SPAN_DAYS", math.floor(milliseconds / TIME.MILLISECONDS_PER_DAY))
 end
 
 local function describePictureOlder(backup)
@@ -369,15 +330,11 @@ local function describePictureOlder(backup)
     if backup.picture == "" or backup.pictureUnixMs <= 0 or olderMs < PICTURE.OLDER_FROM_MS then
         return nil
     end
-    return string.format(TEXT.PICTURE_OLDER, describeSpan(olderMs))
+    return fill(TEXT.PICTURE_OLDER, describeSpan(olderMs))
 end
 
 local function isAbsent(save)
     return save ~= nil and save.absence ~= nil and ABSENCE[save.absence] ~= nil
-end
-
-local function describeCount(count, oneText, manyText)
-    return count == 1 and oneText or string.format(manyText, tostring(count))
 end
 
 -- Rounded up to a whole hour, so it never says that no time is left.
@@ -386,14 +343,11 @@ local function describeTimeLeft(milliseconds)
     local days = math.floor(hours / TIME.HOURS_PER_DAY)
     hours = hours - days * TIME.HOURS_PER_DAY
 
-    local parts = {}
-    if days > 0 then
-        parts[#parts + 1] = describeCount(days, TEXT.ONE_DAY, TEXT.DAYS)
+    if days == 0 then
+        return count("LEFT_HOURS", hours)
     end
-    if hours > 0 then
-        parts[#parts + 1] = describeCount(hours, TEXT.ONE_HOUR, TEXT.HOURS)
-    end
-    return table.concat(parts, " ")
+    local daysText = count("LEFT_DAYS", days)
+    return hours > 0 and fill(TEXT.LEFT_BOTH, daysText, count("LEFT_HOURS", hours)) or daysText
 end
 
 local function describeAbsence(save)
@@ -401,27 +355,33 @@ local function describeAbsence(save)
         return ABSENCE[save.absence].line, COLOR.TEXT
     end
     local leftMs = save.backupsDeletedUnixMs - getTimestampMs()
-    return leftMs > 0 and string.format(TEXT.DELETED_IN, describeTimeLeft(leftMs)) or TEXT.DELETED_SOON, COLOR.WARNING
+    return leftMs > 0 and fill(TEXT.DELETED_IN, describeTimeLeft(leftMs)) or TEXT.DELETED_SOON, COLOR.WARNING
 end
 
 local function describeFacts(facts, isDead)
     local days = math.floor(facts.hoursSurvived / TIME.HOURS_PER_DAY)
-    local parts = {
-        days > 0 and describeCount(days, TEXT.ONE_DAY, TEXT.DAYS) or describeCount(facts.hoursSurvived, TEXT.ONE_HOUR, TEXT.HOURS),
-        describeCount(facts.kills, TEXT.ONE_KILL, TEXT.KILLS),
-    }
-    if not isDead then
-        parts[#parts + 1] = facts.condition
+    local survivedText = days > 0 and count("DAYS", days) or count("HOURS", facts.hoursSurvived)
+    local text = fill(TEXT.LIST, survivedText, count("KILLS", facts.kills))
+    if isDead then
+        return text
     end
-    return table.concat(parts, TEXT.LIST_SEPARATOR)
+    return fill(TEXT.LIST, text, CONDITION_NAME_MAP[facts.condition] or facts.condition)
 end
 
 local function describeSize(bytes)
-    local size, unit = bytes / SIZE.BYTES_PER_MEGABYTE, TEXT.MEGABYTES
+    local size, sizeText = bytes / SIZE.BYTES_PER_MEGABYTE, TEXT.SIZE_MB
     if size >= SIZE.GIGABYTES_FROM_MEGABYTES then
-        size, unit = size / SIZE.MEGABYTES_PER_GIGABYTE, TEXT.GIGABYTES
+        size, sizeText = size / SIZE.MEGABYTES_PER_GIGABYTE, TEXT.SIZE_GB
     end
-    return (size < SIZE.WHOLE_FROM and string.format("%.1f", size) or BetterSaves.toWholeNumberText(size)) .. unit
+    if size >= SIZE.WHOLE_FROM then
+        return fill(sizeText, size)
+    end
+    local numberText = string.gsub(string.format("%.1f", size), "%.", TEXT.DECIMAL_SIGN)
+    return fill(sizeText, numberText)
+end
+
+local function describeTotal(backupCount, totalBytes)
+    return fill(TEXT.LIST, count("BACKUPS", backupCount), describeSize(totalBytes))
 end
 
 local function buildRow(backup, characterLineWidth, pictureLineWidth)
@@ -429,7 +389,8 @@ local function buildRow(backup, characterLineWidth, pictureLineWidth)
     local gameDate = backup.gameDateText ~= "" and toGameDate(backup.gameDateText) or nil
     local characterLine = nil
     if backup.characterName ~= "" then
-        characterLine = fitText(backup.characterName .. (trouble and TEXT.LIST_SEPARATOR .. trouble or ""), characterLineWidth)
+        characterLine = trouble and fill(TEXT.LIST, backup.characterName, TROUBLE_NAME_MAP[trouble]) or backup.characterName
+        characterLine = fitText(characterLine, characterLineWidth)
     end
     local factsLine = backup.facts and fitText(describeFacts(backup.facts, trouble == TROUBLE.DEAD), characterLineWidth) or nil
     local pictureOlderLine = describePictureOlder(backup)
@@ -441,7 +402,7 @@ local function buildRow(backup, characterLineWidth, pictureLineWidth)
         backup = backup,
         file = backup.file,
         color = trouble and TROUBLE_COLOR[trouble] or COLOR.TEXT,
-        gameDateLine = (gameDate or TEXT.ROW_GAME_DATE_UNKNOWN) .. (trouble and string.format(TEXT.TROUBLE_MARK, trouble) or ""),
+        gameDateLine = (gameDate or TEXT.NO_GAME_DATE) .. (trouble and string.format(IN_BRACKETS, TROUBLE_NAME_MAP[trouble]) or ""),
         characterLine = characterLine,
         factsLine = factsLine,
         pictureOlderLine = pictureOlderLine,
@@ -468,35 +429,46 @@ end
 local function measureRowWidth()
     local nowMs = getTimestampMs()
     local ages = {}
-    for index, ageMs in ipairs(WIDEST_AGES_MS) do
+    for index, ageMs in ipairs(WIDEST.AGES_MS) do
         ages[index] = BetterSaves.describeAge(nowMs - ageMs)
     end
-    local widestMark = string.format(TEXT.TROUBLE_MARK, TROUBLE_TEMPLATE)
-    local gameDates = { TEXT.ROW_GAME_DATE_UNKNOWN .. widestMark }
-    for _, monthName in ipairs(MONTH_NAMES) do
-        gameDates[#gameDates + 1] = string.format(GAME_DATE_TEMPLATE, monthName) .. widestMark
-    end
-    local tags = {}
-    for _, tag in pairs(ROW_TAG) do
-        tags[#tags + 1] = tag
+    local gameDates = { TEXT.NO_GAME_DATE }
+    for month = 1, MONTH_COUNT do
+        gameDates[#gameDates + 1] = toGameDate(string.format(WIDEST.GAME_DATE_FORMAT, tostring(month)))
     end
 
-    local firstLineWidth = measureText(TIME_TEMPLATE) + BORDER_SPACING + measureWidest(ages)
-    local secondLineWidth = measureWidest(gameDates, UIFont.Medium) + BORDER_SPACING + measureWidest(tags)
+    local troubleWidth = measureWidest(TROUBLE_NAME_MAP, UIFont.Medium) + measureText(string.format(IN_BRACKETS, ""), UIFont.Medium)
+    local firstLineWidth = measureText(WIDEST.TIME_TEXT) + BORDER_SPACING + measureWidest(ages)
+    local secondLineWidth = measureWidest(gameDates, UIFont.Medium) + troubleWidth + BORDER_SPACING + measureWidest(ROW_TAG)
     return ROW_PADDING * 2 + math.max(firstLineWidth, secondLineWidth) + SCROLL_BAR_ROOM
 end
 
-local function findWiderText(firstText, secondText)
-    return measureText(firstText) > measureText(secondText) and firstText or secondText
+local function measureFactsWidth()
+    local factsLines = {}
+    for condition in pairs(CONDITION_NAME_MAP) do
+        factsLines[#factsLines + 1] = describeFacts({ hoursSurvived = WIDEST.HOURS_SURVIVED, kills = WIDEST.KILLS, condition = condition }, false)
+    end
+    return measureWidest(factsLines)
+end
+
+local function findWidestText(texts)
+    local widestText, widestWidth = "", 0
+    for _, text in ipairs(texts) do
+        local width = measureText(text)
+        if width > widestWidth then
+            widestText, widestWidth = text, width
+        end
+    end
+    return widestText
 end
 
 local function measureStatusWidth(healthLineMap, updateLineMap, hasWorkshopPage)
-    local setupTitle = hasWorkshopPage and findWiderText(TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN) or TEXT.COPY_LINK
+    local setupTitle = hasWorkshopPage and findWidestText({ TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN }) or TEXT.COPY_LINK
     local linesWithSetup = {
-        healthLineMap.missing, healthLineMap.stopped, TEXT.OFF .. BetterSaves.HOW_TO_START,
+        healthLineMap.missing, healthLineMap.stopped, describeOff(TEXT.HOW_TO_START),
         hasWorkshopPage and TEXT.REPORT_COPIED or TEXT.REPORT_COPIED_FOR_GITHUB,
     }
-    local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, TEXT.LINK_NOT_COPIED }
+    local linesWithLink = { healthLineMap.outdated, TEXT.LINK_COPIED, LINK_NOT_COPIED_TEXT }
     local linesWithoutButton = { healthLineMap.protected, healthLineMap.checking, TEXT.WINDOWS_ONLY }
     for _, lineMap in pairs(updateLineMap) do
         for updateState, updateLine in pairs(lineMap) do
@@ -551,7 +523,7 @@ local function planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screen
     end
     layout.pictureSide = pictureSide
 
-    local factsWidth = math.min(measureText(FACTS_TEMPLATE), detailsRoom)
+    local factsWidth = math.min(measureFactsWidth(), detailsRoom)
     local detailsWidth = math.max(pictureSide, factsWidth, measureText(TEXT.RESTORE) + BORDER_SPACING * 2, measureText(TEXT.PICK_A_BACKUP))
     local savesWidth = hasSavesLine and (measureText(savesLine) + BORDER_SPACING * 3 + measureText(TEXT.SWITCH_ON)) or 0
     local contentWidth = math.max(rowWidth + BORDER_SPACING + detailsWidth, statusWidth, savesWidth, buttonsWidth)
@@ -593,7 +565,7 @@ function BetterSavesWindow:createChildren()
     local layout = self.layout
 
     -- It keeps the width it is made with, whichever of its two titles it shows.
-    self.setupButton = addButton(self, 0, layout.statusY, findWiderText(TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN), BetterSavesWindow.onFinishSetup)
+    self.setupButton = addButton(self, 0, layout.statusY, findWidestText({ TEXT.FINISH_SETUP, TEXT.INSTALL_AGAIN }), BetterSavesWindow.onFinishSetup)
     self.setupButton:setX(self.width - BORDER_SPACING - self.setupButton.width)
     self.linkButton = addButton(self, 0, layout.statusY, TEXT.COPY_LINK, BetterSavesWindow.onCopyLink)
     self.linkButton:setX(self.width - BORDER_SPACING - self.linkButton.width)
@@ -703,7 +675,7 @@ function BetterSavesWindow:fillList()
         -- The backup from before a bite can lie far below the ones that the list shows first.
         pcall(function() self.list:ensureVisible(math.min(self.list.selected + ROWS_BELOW_PICKED_ONE, backupCount)) end)
     end
-    self.totalLine = backupCount > 0 and describeCount(backupCount, TEXT.ONE_BACKUP, TEXT.BACKUPS) .. TEXT.LIST_SEPARATOR .. describeSize(totalBytes) or nil
+    self.totalLine = backupCount > 0 and describeTotal(backupCount, totalBytes) or nil
     self.totalWidth = self.totalLine and measureText(self.totalLine) or 0
     self.shownRevision = BetterSaves.getBackupListRevision()
     self.agesMinute = math.floor(getTimestampMs() / TIME.MILLISECONDS_PER_MINUTE)
@@ -833,7 +805,7 @@ end
 function BetterSavesWindow:drawHeader()
     if self.saveKey ~= self.titleSaveKey then
         self.titleSaveKey = self.saveKey
-        local title = self.saveKey and (TEXT.TITLE_FOR_SAVE .. toSaveName(self.saveKey)) or TEXT.TITLE
+        local title = self.saveKey and fill(TEXT.TITLE_FOR_SAVE, toSaveName(self.saveKey)) or MOD_NAME
         self.title = fitText(title, self.width - BORDER_SPACING * 2, UIFont.Medium)
     end
     self:drawText(self.title, BORDER_SPACING, BORDER_SPACING, 1, 1, 1, 1, UIFont.Medium)
@@ -845,7 +817,7 @@ end
 
 function BetterSavesWindow:drawEmptyText()
     if #self.list.items == 0 then
-        local emptyText = self.saveKey and TEXT.NO_BACKUPS or TEXT.NO_SAVES
+        local emptyText = self.saveKey and TEXT.NO_BACKUPS_OF_SAVE or TEXT.NO_BACKUPS
         self:drawText(emptyText, self.list.x + ROW_PADDING * 2, self.list.y + ROW_PADDING * 2, COLOR.MUTED.r, COLOR.MUTED.g, COLOR.MUTED.b, 1, UIFont.Small)
     end
 end
@@ -859,7 +831,7 @@ end
 -- The helper can be another one than when the window was opened.
 function BetterSavesWindow:findHealthLine()
     local howToStart = self.health == HEALTH.STOPPED and BetterSaves.describeStart() or nil
-    return howToStart and TEXT.OFF .. howToStart or self.healthLineMap[self.health]
+    return howToStart and describeOff(howToStart) or self.healthLineMap[self.health]
 end
 
 -- Only the first that holds is shown, so the order is by what matters most.
@@ -991,9 +963,9 @@ function BetterSavesWindow:describeActivity(activity)
         self.describedPercent = percent
         self.describedSeconds = seconds
         if percent then
-            self.activityLine = string.format(TEXT.PERCENT, tostring(math.floor(percent))) .. activity.text
+            self.activityLine = fill(TEXT.PERCENT, math.floor(percent)) .. "  " .. activity.text
         elseif seconds then
-            self.activityLine = activity.text .. string.format(TEXT.SECONDS, tostring(seconds))
+            self.activityLine = activity.text .. string.format(IN_BRACKETS, fill(TEXT.SPAN_SECONDS, seconds))
         else
             self.activityLine = activity.text
         end
@@ -1048,7 +1020,7 @@ end
 function BetterSavesWindow:onCopyLink()
     self:forgetLastAnswer()
     local wasCopied = runGuarded("copying the link", function() Clipboard.setClipboard(self.helperLink) end)
-    self.linkLine = wasCopied and { text = TEXT.LINK_COPIED, color = COLOR.GOOD } or { text = TEXT.LINK_NOT_COPIED, color = COLOR.WARNING }
+    self.linkLine = wasCopied and { text = TEXT.LINK_COPIED, color = COLOR.GOOD } or { text = LINK_NOT_COPIED_TEXT, color = COLOR.WARNING }
 end
 
 function BetterSavesWindow:onWorkshopPage()
@@ -1082,7 +1054,7 @@ function BetterSavesWindow:onSwitchOn()
         end
     end
     self.savesWithoutMod = {}
-    self.savesLine = string.format(TEXT.SAVES_SWITCHED_ON, tostring(switchedOnCount))
+    self.savesLine = fill(TEXT.SAVES_SWITCHED_ON, switchedOnCount)
 end
 
 function BetterSavesWindow:onBackUpNow()
@@ -1104,18 +1076,18 @@ function BetterSavesWindow:onRestorePressed()
         return
     end
 
-    local question = string.format(TEXT.CONFIRM_RESTORE, backup.timeText .. " (" .. BetterSaves.describeAge(backup.unixMs) .. ")")
+    local question = fill(TEXT.CONFIRM_RESTORE, backup.timeText .. " (" .. BetterSaves.describeAge(backup.unixMs) .. ")")
     local text = question .. " <LINE> <LINE> " .. (isAbsent(self.save) and TEXT.CONFIRM_BROUGHT_BACK or TEXT.CONFIRM_KEPT)
     local trouble = BetterSaves.findTrouble(backup)
     if trouble then
-        text = text .. " <LINE> <LINE> " .. string.format(TEXT.CONFIRM_TROUBLE, trouble)
+        text = text .. " <LINE> <LINE> " .. TROUBLE_LINE_MAP[trouble]
     end
     self:confirm(text, function() return BetterSaves.restore(backup.save, backup.file) end)
 end
 
 function BetterSavesWindow:onDeletePressed()
     local save = self.absentSave
-    local text = #save.backups == 1 and TEXT.CONFIRM_DELETE_ONE or string.format(TEXT.CONFIRM_DELETE, tostring(#save.backups))
+    local text = #save.backups == 1 and TEXT.CONFIRM_DELETE_ONLY or fill(TEXT.CONFIRM_DELETE, #save.backups)
     self:confirm(text, function() return BetterSaves.deleteBackups(save.key) end)
 end
 
@@ -1170,14 +1142,14 @@ function BetterSavesWindow:new(saveKey, fileToPick, savesWithoutMod)
     local screenWidth = getCore():getScreenWidth()
     local screenHeight = getCore():getScreenHeight()
     local isInSave = BetterSaves.getLoadedSave() ~= nil
-    local savesLine = #savesWithoutMod > 0 and string.format(TEXT.SAVES_WITHOUT_MOD, tostring(#savesWithoutMod)) or nil
+    local savesLine = #savesWithoutMod > 0 and fill(TEXT.SAVES_WITHOUT_MOD, #savesWithoutMod) or nil
     local workshopPage = findWorkshopPage()
     local healthLineMap = describeHealth(workshopPage ~= nil)
     local _, releasedHelperVersion = BetterSaves.getHelperUpdate()
     local updateLineMap = describeUpdates(healthLineMap, releasedHelperVersion)
     local statusWidth = measureStatusWidth(healthLineMap, updateLineMap, workshopPage ~= nil)
     local buttonTitles = { TEXT.BACK_UP_NOW, TEXT.REPORT_PROBLEM, TEXT.OPEN_FOLDER, TEXT.CLOSE, workshopPage and TEXT.WORKSHOP_PAGE }
-    local buttonsWidth = measureButtonRow(buttonTitles) + BORDER_SPACING + measureText(TOTAL_TEMPLATE)
+    local buttonsWidth = measureButtonRow(buttonTitles) + BORDER_SPACING + measureText(describeTotal(WIDEST.BACKUP_COUNT, WIDEST.TOTAL_BYTES))
     local layout = planLayout(isInSave, savesLine, statusWidth, buttonsWidth, screenWidth, screenHeight)
     -- Between two dots the game draws texts blurred.
     local x = math.floor((screenWidth - layout.width) / 2)
@@ -1278,7 +1250,7 @@ local function setButtonLook(button, title, color, opacity)
     button.borderColor = { r = color.r, g = color.g, b = color.b, a = opacity }
 end
 
--- The button keeps the width it is made with, so none of the other titles may be longer than the one it was made for.
+-- The button keeps the width it is made with, so it has to be made with the widest of its titles.
 local function followHealth(button, usualTitle, warningTitleMap)
     local drawButton = button.prerender
     button.prerender = function(self)
@@ -1309,10 +1281,11 @@ local function addPauseMenuButton()
         return
     end
 
-    local button = addCornerButton(mainScreen, anchorButton, findWiderText(TEXT.PAUSE_MENU_BUTTON, TEXT.NEW_HELPER_BUTTON), function()
+    local widestTitle = findWidestText({ TEXT.PAUSE_MENU_BUTTON, TEXT.NEW_HELPER_BUTTON, TEXT.OFF_TITLE })
+    local button = addCornerButton(mainScreen, anchorButton, widestTitle, function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, BetterSaves.getLoadedSave())
     end)
-    followHealth(button, TEXT.PAUSE_MENU_BUTTON, { [HEALTH.MISSING] = BetterSaves.OFF_TITLE, [HEALTH.STOPPED] = BetterSaves.OFF_TITLE })
+    followHealth(button, TEXT.PAUSE_MENU_BUTTON, { [HEALTH.MISSING] = TEXT.OFF_TITLE, [HEALTH.STOPPED] = TEXT.OFF_TITLE })
     mainScreen.betterSavesButton = button
 end
 
@@ -1326,10 +1299,11 @@ local function addMainMenuButton()
         return
     end
 
-    local button = addCornerButton(mainScreen, anchorButton, TEXT.MAIN_MENU_BUTTON_SETUP, function()
+    local widestTitle = findWidestText({ TEXT.MAIN_MENU_BUTTON_SETUP, TEXT.NEW_HELPER_BUTTON, TEXT.OFF_TITLE })
+    local button = addCornerButton(mainScreen, anchorButton, widestTitle, function()
         runGuarded("opening the Better Saves window", BetterSavesWindow.open, nil)
     end)
-    followHealth(button, TEXT.MAIN_MENU_BUTTON, { [HEALTH.MISSING] = TEXT.MAIN_MENU_BUTTON_SETUP, [HEALTH.STOPPED] = BetterSaves.OFF_TITLE })
+    followHealth(button, MOD_NAME, { [HEALTH.MISSING] = TEXT.MAIN_MENU_BUTTON_SETUP, [HEALTH.STOPPED] = TEXT.OFF_TITLE })
     mainScreen.betterSavesButton = button
 end
 

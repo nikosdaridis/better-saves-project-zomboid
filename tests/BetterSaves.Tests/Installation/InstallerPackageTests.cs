@@ -75,7 +75,7 @@ public sealed class InstallerPackageTests
     private const string RELEASED_SWITCHES_GUID = "4D63698E-32D9-4CA2-BC1C-CB782C10E226";
     private const string LICENCE_SOURCE = @"..\LICENSE";
     private const string SHORTCUT_FILE_EXTENSION = ".lnk";
-    private const string CLIENT_SCRIPT_FILE_NAME = "BetterSavesClient.lua";
+    private const string TEXT_SCRIPT_FILE_NAME = "BetterSavesText.lua";
 
     private static readonly string[] ELEMENTS_THAT_ASK_OR_REFUSE = ["UI", "UIRef", "Dialog", "DialogRef", "WixUI", "Launch"];
 
@@ -188,9 +188,9 @@ public sealed class InstallerPackageTests
     [Fact]
     public void TheGameNamesTheEntryThatStartsTheWatcherAsTheStartMenuDoes()
     {
-        string clientScript = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, CLIENT_SCRIPT_FILE_NAME));
+        string textScript = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, TEXT_SCRIPT_FILE_NAME));
 
-        Assert.Contains($"\"Open {InstallerSources.ReadAttribute(FindSwitch(ProgramRoles.START_OPTION), NAME_ATTRIBUTE)} in the Windows Start menu.\"", clientScript, StringComparison.Ordinal);
+        Assert.Contains($"\"Open {InstallerSources.ReadAttribute(FindSwitch(ProgramRoles.START_OPTION), NAME_ATTRIBUTE)} in the Windows Start menu.\"", textScript, StringComparison.Ordinal);
     }
 
     [Fact]

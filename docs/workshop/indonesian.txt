@@ -1,0 +1,45 @@
+Better Saves - Simpan Otomatis, Simpan Cepat & Backup [B42]
+
+[h1]Backup otomatis untuk save kamu, dan pemulihan langsung dari dalam game[/h1]
+Better Saves mem-backup save kamu setiap menit selama kamu bermain. Save rusak, mati listrik, crash, mod bermasalah, atau kematian hanya membuatmu kehilangan satu menit, bukan penyintasmu: pilih backup, klik satu tombol, dan lanjutkan bermain.
+
+[h2]Pemasangan (satu kali, khusus Windows)[/h2]
+[olist]
+[*]Klik [b]Langganan[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Unduh program pembantu Better Saves[/url]
+Buka file-nya.
+[*]Aktifkan mod di [b]Mods[/b], lalu mulai bermain
+[/olist]
+
+Berjalan di Build 42, diuji di 42.23. Hanya untuk pemain tunggal. Mod ini berbahasa Indonesia.
+
+[h2]Yang kamu dapatkan[/h2]
+[list]
+[*][b]Simpan otomatis dan backup[/b] setiap 60 detik, tanpa macet dan tanpa lag. 50 backup terbaru disimpan, ditambah satu per hari untuk 7 hari terakhir. Kamu yang menentukan seberapa sering dan berapa banyak.
+[*][b]Pengelola save di dalam game:[/b] menu utama, menu jeda, dan layar Buka Save menampilkan backup kamu, lengkap dengan gambar, tanggal dalam game, dan apakah karaktermu masih hidup.
+[*][b]Mati listrik atau save rusak?[/b] Bisa muncul lubang hitam di petamu. Kembalilah ke backup sebelum itu, dan markasmu utuh lagi. Kalau kamu tidak ingin membatalkan kematian, gunakan Better Saves hanya dalam kasus seperti ini.
+[*][b]Setelah mati,[/b] klik [b]Kembali ke backup[/b]. Backup terbaru saat karaktermu masih hidup sudah terpilih.
+[*][b]Tergigit?[/b] 10 backup terakhir sebelum gigitan tetap disimpan, dan setelah mati, yang terbaru di antaranya sudah terpilih.
+[*][b]Simpan cepat:[/b] klik [b]Buat backup sekarang[/b] kapan pun kamu mau.
+[*][b]Tidak ada yang hilang:[/b] setiap backup diperiksa, dan save yang kamu ganti juga disimpan sebagai backup.
+[*][b]Save yang sudah kamu punya[/b] juga bisa dipakai, dan tidak ada yang berubah di dunia game.
+[/list]
+
+[h2]Perlu diketahui[/h2]
+[list]
+[*][b]Kenapa perlu program pembantu?[/b] Mod tidak bisa menyalin file, jadi sebuah program kecil melakukannya di latar belakang.
+[*][b]Apakah terhubung ke internet?[/b] Hanya untuk memperbarui dirinya sendiri, dari rilis proyek ini di GitHub. Kamu bisa menonaktifkannya di setelan.
+[*][b]Apakah ikut berjalan saat Windows dimulai?[/b] Ya. Kamu bisa menonaktifkannya di setelan, dan menjalankan atau menghentikannya di menu Mulai. Game memberi tahu kamu saat program ini nonaktif.
+[*][b]Windows menampilkan kotak biru?[/b] Windows belum mengenal file ini. Pilih [b]info selengkapnya[/b], lalu pilih [b]tetap jalankan[/b].
+[*][b]Game tidak bisa dibuka?[/b] Buka [b]Better Saves - Go back to a backup[/b] di menu Mulai.
+[*][b]Ada yang tidak beres?[/b] Klik [b]Laporkan masalah[/b] di jendela Better Saves, lalu tempel laporannya di diskusi “Report a problem” di bagian Diskusi.
+[*][b]Kamu menghapus save?[/b] Backup-nya tetap ada selama 30 hari, jadi kamu masih bisa mengembalikannya. Untuk menghapus backup-nya lebih cepat, buka [b]Better Saves[/b] di menu utama, pilih game-nya, lalu klik [b]Hapus sekarang[/b].
+[*][b]Di mana backup-nya?[/b] Di %USERPROFILE%\BetterSaves\backups, berupa file zip biasa.
+[*][b]Bagaimana cara menghapusnya?[/b] Berhenti berlangganan, lalu copot pemasangan Better Saves di pengaturan Windows, di bagian “Aplikasi yang diinstal”. Backup kamu tetap ada.
+[/list]
+
+Ini adalah mod tidak resmi dengan kode sumber terbuka: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves di GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

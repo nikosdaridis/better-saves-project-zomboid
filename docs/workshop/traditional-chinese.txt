@@ -1,0 +1,45 @@
+Better Saves - 自動存檔備份與快速存檔 [B42]
+
+[h1]自動備份存檔，在遊戲裡就能還原[/h1]
+你玩遊戲時，Better Saves 每分鐘備份一次你的存檔。存檔損毀、突然停電、遊戲閃退、模組出錯或角色死亡，損失的只是一分鐘，而不是你的倖存者：選一個備份，按一下按鈕，繼續玩。
+
+[h2]安裝（只需一次，僅限 Windows）[/h2]
+[olist]
+[*]按[b]訂閱[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]下載 Better Saves 輔助程式[/url]
+開啟下載的檔案。
+[*]在[b]模組[/b]中啟用本模組，然後開始遊戲
+[/olist]
+
+支援 Build 42，已在 42.23 上測試。僅限單人遊戲。模組支援繁體中文。
+
+[h2]主要功能[/h2]
+[list]
+[*][b]自動存檔並備份，[/b]每 60 秒一次，不卡頓、不延遲。保留最新的 50 個備份，另外最近 7 天每天再保留一個。間隔和數量都可以自己設定。
+[*][b]遊戲內的存檔管理員：[/b]主選單、暫停選單和「載入遊戲」畫面都會列出你的備份，並附上圖片、遊戲內日期，以及角色當時是否還活著。
+[*][b]停電或存檔損毀？[/b]地圖上可能會出現黑色缺口。回到之前的備份，你的基地就會恢復完整。如果你不想撤銷角色的死亡，也可以只在這種時候使用 Better Saves。
+[*][b]角色死亡後，[/b]按[b]還原備份[/b]。角色還活著的最新備份已經自動選好。
+[*][b]被咬了？[/b]被咬之前的最後 10 個備份會保留。角色死亡後，其中最新的一個已經自動選好。
+[*][b]快速存檔：[/b]隨時可以按[b]立即備份[/b]。
+[*][b]什麼都不會遺失：[/b]每個備份都會經過檢查，被取代的存檔也會保留為備份。
+[*][b]已有的存檔[/b]同樣可以使用，而且遊戲世界裡的任何東西都不會改變。
+[/list]
+
+[h2]常見問題[/h2]
+[list]
+[*][b]為什麼需要輔助程式？[/b]模組不能複製檔案，所以由一個小程式在背景完成。
+[*][b]它會連上網路嗎？[/b]只在更新自己時連線，從本專案的 GitHub 發布頁下載。可以在選項中關閉。
+[*][b]它會隨 Windows 啟動嗎？[/b]會。可以在選項中關閉，也可以在「開始」功能表中啟動或停止它。它關閉時，遊戲會提醒你。
+[*][b]Windows 跳出藍色視窗？[/b]Windows 還不認識這個檔案。請按[b]其他資訊[/b]，再按[b]仍要執行[/b]。
+[*][b]遊戲無法啟動？[/b]在「開始」功能表中開啟 [b]Better Saves - Go back to a backup[/b]。
+[*][b]出了問題？[/b]在 Better Saves 視窗中按[b]回報問題[/b]，然後把報告貼到「討論區」的主題「Report a problem」中。
+[*][b]刪除了某個存檔？[/b]它的備份還會保留 30 天，所以仍然可以找回來。想提早刪除這些備份，可以在主選單中開啟 [b]Better Saves[/b]，選擇該存檔，再按[b]立即刪除[/b]。
+[*][b]備份在哪裡？[/b]在 %USERPROFILE%\BetterSaves\backups 資料夾中，都是一般的 zip 檔案。
+[*][b]怎麼移除？[/b]取消訂閱，然後在 Windows 設定的「已安裝的應用程式」中解除安裝 Better Saves。你的備份會保留。
+[/list]
+
+這是一個非官方的開源模組：[url=https://github.com/nikosdaridis/better-saves-project-zomboid]GitHub 上的 Better Saves[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Gravação automática, gravação rápida e cópias de segurança [B42]
+
+[h1]Cópias de segurança automáticas do teu jogo, com restauro dentro do próprio jogo[/h1]
+Enquanto jogas, o Better Saves faz a cada minuto uma cópia de segurança do teu jogo guardado. Um jogo guardado corrompido, uma falha de energia, um crash, um mod com defeito ou uma morte custam-te um minuto, não o teu sobrevivente: escolhe uma cópia, clica num botão e continua a jogar.
+
+[h2]Instalação (uma única vez, só no Windows)[/h2]
+[olist]
+[*]Clica em [b]Subscrever[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Transfere o programa auxiliar do Better Saves[/url]
+Abre o ficheiro.
+[*]Ativa o mod em [b]Mods[/b] e joga
+[/olist]
+
+Funciona com a Build 42, testado na 42.23. Só para um jogador. O mod está em português de Portugal.
+
+[h2]O que recebes[/h2]
+[list]
+[*][b]Gravação automática e cópia[/b] a cada 60 segundos, sem bloqueios nem lag. As 50 cópias mais recentes são mantidas, e mais uma por dia dos últimos 7 dias. Tu escolhes a frequência e a quantidade.
+[*][b]Um gestor de jogos guardados dentro do jogo:[/b] o menu principal, o menu de pausa e o ecrã Carregar mostram as tuas cópias, com uma imagem, a data no jogo e se a tua personagem estava viva.
+[*][b]Falha de energia ou jogo guardado corrompido?[/b] Pode deixar buracos negros no teu mapa. Volta a uma cópia anterior, e a tua base fica inteira outra vez. Se queres que as tuas mortes contem, usa o Better Saves só nestes casos.
+[*][b]Depois de uma morte,[/b] clica em [b]Voltar a uma cópia de segurança[/b]. A mais recente em que a tua personagem está viva já está selecionada.
+[*][b]Foste mordido?[/b] As últimas 10 cópias de antes da mordedura são mantidas, e depois da morte a mais recente delas já está selecionada.
+[*][b]Gravação rápida:[/b] clica em [b]Fazer uma cópia agora[/b] quando quiseres.
+[*][b]Nada se perde:[/b] cada cópia é verificada, e o jogo guardado que substituis também é mantido como cópia.
+[*][b]Os jogos guardados que já tens[/b] também funcionam, e nada muda no mundo do jogo.
+[/list]
+
+[h2]É bom saber[/h2]
+[list]
+[*][b]Porquê um programa auxiliar?[/b] Um mod não consegue copiar ficheiros, por isso um pequeno programa trata disso em segundo plano.
+[*][b]Liga-se à Internet?[/b] Só para se atualizar, a partir das versões deste projeto no GitHub. Podes desligar isso nas opções.
+[*][b]Inicia com o Windows?[/b] Sim. Podes desligar isso nas opções, e iniciar ou parar o programa no menu Iniciar. O jogo avisa-te quando o programa está desligado.
+[*][b]O Windows mostra uma caixa azul?[/b] O Windows ainda não conhece este ficheiro. Clica em [b]Mais informações[/b] e depois em [b]Executar mesmo assim[/b].
+[*][b]O jogo não arranca?[/b] Abre [b]Better Saves - Go back to a backup[/b] no menu Iniciar.
+[*][b]Algo está errado?[/b] Clica em [b]Comunicar um problema[/b] na janela do Better Saves e cola o relatório no tópico “Report a problem” em Discussões.
+[*][b]Apagaste um jogo guardado?[/b] As suas cópias mantêm-se durante 30 dias, por isso ainda o podes recuperar. Para as apagares mais cedo, abre [b]Better Saves[/b] no menu principal, escolhe o jogo e clica em [b]Apagar agora[/b].
+[*][b]Onde estão as cópias?[/b] Em %USERPROFILE%\BetterSaves\backups, como ficheiros zip normais.
+[*][b]Como o removo?[/b] Anula a subscrição e desinstala o Better Saves nas definições do Windows, em “Aplicações instaladas”. As tuas cópias ficam.
+[/list]
+
+Este é um mod não oficial e de código aberto: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves no GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Simpan Automatik, Simpan Pantas & Sandaran [B42]
+
+[h1]Sandaran automatik untuk simpanan anda, dan pemulihan terus dari dalam permainan[/h1]
+Better Saves membuat sandaran simpanan anda setiap minit semasa anda bermain. Simpanan yang rosak, bekalan elektrik terputus, permainan ranap, mod yang rosak atau kematian hanya membuatkan anda kehilangan satu minit, bukan watak anda: pilih satu sandaran, klik satu butang dan teruskan bermain.
+
+[h2]Pemasangan (sekali sahaja, untuk Windows sahaja)[/h2]
+[olist]
+[*]Klik [b]Langgan[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Muat turun program pembantu Better Saves[/url]
+Buka fail itu.
+[*]Aktifkan mod dalam [b]Mods[/b], kemudian mula bermain
+[/olist]
+
+Berfungsi dengan Build 42, diuji pada 42.23. Untuk pemain tunggal sahaja. Mod ini dalam bahasa Inggeris kerana permainan ini tiada bahasa Melayu.
+
+[h2]Perkara yang anda dapat[/h2]
+[list]
+[*][b]Simpan automatik dan sandaran[/b] setiap 60 saat, tanpa tersekat dan tanpa lag. 50 sandaran terbaharu disimpan, serta satu sehari bagi 7 hari terakhir. Anda memilih kekerapan dan bilangannya.
+[*][b]Pengurus simpanan dalam permainan:[/b] menu utama, menu jeda dan skrin Load menyenaraikan sandaran anda, dengan gambar, tarikh dalam permainan dan sama ada watak anda masih hidup.
+[*][b]Elektrik terputus atau simpanan rosak?[/b] Peta anda mungkin mempunyai ruang hitam. Kembali kepada sandaran sebelum itu, dan pangkalan anda utuh semula. Jika anda tidak mahu membatalkan kematian, gunakan Better Saves dalam keadaan begini sahaja.
+[*][b]Selepas mati,[/b] klik [b]Go back to a backup[/b] (kembali kepada sandaran). Sandaran terbaharu ketika watak anda masih hidup sudah dipilih.
+[*][b]Digigit?[/b] 10 sandaran terakhir sebelum gigitan itu kekal, dan selepas mati, yang terbaharu antaranya sudah dipilih.
+[*][b]Simpan pantas:[/b] klik [b]Back up now[/b] (buat sandaran sekarang) pada bila-bila masa.
+[*][b]Tiada apa-apa yang hilang:[/b] setiap sandaran diperiksa, dan simpanan yang anda gantikan juga disimpan sebagai sandaran.
+[*][b]Simpanan yang anda sudah ada[/b] juga boleh digunakan, dan tiada apa-apa dalam dunia permainan yang berubah.
+[/list]
+
+[h2]Perkara yang perlu diketahui[/h2]
+[list]
+[*][b]Mengapa perlu program pembantu?[/b] Mod tidak boleh menyalin fail, jadi sebuah program kecil melakukannya di latar belakang.
+[*][b]Adakah ia bersambung ke internet?[/b] Hanya untuk mengemas kini dirinya, daripada keluaran projek ini di GitHub. Anda boleh mematikannya dalam pilihan.
+[*][b]Adakah ia bermula bersama Windows?[/b] Ya. Anda boleh mematikannya dalam pilihan, dan memulakan atau menghentikannya dalam menu Mula. Permainan memberitahu anda apabila program itu dimatikan.
+[*][b]Windows memaparkan kotak biru?[/b] Windows belum mengenali fail ini. Pilih [b]maklumat lanjut[/b], kemudian pilih [b]jalankan juga[/b].
+[*][b]Permainan tidak dapat dibuka?[/b] Buka [b]Better Saves - Go back to a backup[/b] dalam menu Mula.
+[*][b]Ada yang tidak kena?[/b] Klik [b]Report a problem[/b] (laporkan masalah) dalam tetingkap Better Saves, kemudian tampal laporan itu dalam perbincangan “Report a problem” di bahagian Perbincangan.
+[*][b]Anda memadamkan permainan yang disimpan?[/b] Sandarannya kekal selama 30 hari, jadi anda masih boleh mendapatkannya semula. Untuk memadamkan sandaran itu lebih awal, buka [b]Better Saves[/b] dalam menu utama, pilih permainan itu dan klik [b]Delete now[/b] (padam sekarang).
+[*][b]Di manakah sandarannya?[/b] Dalam %USERPROFILE%\BetterSaves\backups, sebagai fail zip biasa.
+[*][b]Bagaimanakah cara membuangnya?[/b] Berhenti melanggan, kemudian nyahpasang Better Saves dalam tetapan Windows, dalam senarai apl. Sandaran anda kekal.
+[/list]
+
+Ini ialah mod tidak rasmi dengan sumber terbuka: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves di GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

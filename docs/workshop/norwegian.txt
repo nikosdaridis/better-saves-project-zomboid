@@ -1,0 +1,45 @@
+Better Saves - Autolagring, hurtiglagring og sikkerhetskopier [B42]
+
+[h1]Automatiske sikkerhetskopier av det lagrede spillet, og gjenoppretting rett i spillet[/h1]
+Better Saves tar en sikkerhetskopi av det lagrede spillet ditt hvert minutt mens du spiller. Et ødelagt lagret spill, et strømbrudd, et krasj, en defekt mod eller et dødsfall koster deg et minutt, ikke karakteren din: Velg en kopi, klikk på én knapp og spill videre.
+
+[h2]Installasjon (én gang, bare Windows)[/h2]
+[olist]
+[*]Klikk på [b]Abonner[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Last ned hjelpeprogrammet til Better Saves[/url]
+Åpne filen.
+[*]Slå på modden under [b]Mods[/b] og spill
+[/olist]
+
+Fungerer med Build 42, testet på 42.23. Kun for enkeltspiller. Modden er på norsk.
+
+[h2]Dette får du[/h2]
+[list]
+[*][b]Autolagring og sikkerhetskopiering[/b] hvert 60. sekund, uten hakking og uten forsinkelser. De 50 nyeste kopiene beholdes, og i tillegg én per dag for de siste 7 dagene. Du bestemmer hvor ofte og hvor mange.
+[*][b]En oversikt over lagrede spill inne i spillet:[/b] Hovedmenyen, pausemenyen og Last-skjermen viser sikkerhetskopiene dine, med et bilde, datoen i spillet og om karakteren din var i live.
+[*][b]Strømbrudd eller ødelagt lagret spill?[/b] Det kan etterlate svarte hull i kartet ditt. Gå tilbake til en tidligere kopi, og basen din er hel igjen. Hvis du vil at dødsfallene dine skal telle, bruker du Better Saves bare i slike tilfeller.
+[*][b]Etter et dødsfall[/b] klikker du på [b]Gå tilbake til en sikkerhetskopi[/b]. Den nyeste der karakteren din er i live, er allerede valgt.
+[*][b]Bitt?[/b] De siste 10 kopiene fra før bittet beholdes, og etter dødsfallet er den nyeste av dem allerede valgt.
+[*][b]Hurtiglagring:[/b] Klikk på [b]Sikkerhetskopier nå[/b] når du vil.
+[*][b]Ingenting går tapt:[/b] Hver kopi kontrolleres, og det lagrede spillet du erstatter, beholdes også som en kopi.
+[*][b]Lagrede spill du allerede har,[/b] fungerer også, og ingenting i spillverdenen endres.
+[/list]
+
+[h2]Greit å vite[/h2]
+[list]
+[*][b]Hvorfor et hjelpeprogram?[/b] En mod kan ikke kopiere filer, så et lite program gjør det i bakgrunnen.
+[*][b]Går det på nett?[/b] Bare for å oppdatere seg selv, fra utgivelsene til dette prosjektet på GitHub. Det kan du slå av i alternativene.
+[*][b]Starter det med Windows?[/b] Ja. Det kan du slå av i alternativene, og du kan starte eller stoppe det i Start-menyen. Spillet sier fra når programmet er av.
+[*][b]Viser Windows et blått vindu?[/b] Windows kjenner ikke filen ennå. Klikk på [b]Mer informasjon[/b] og deretter på [b]Kjør likevel[/b].
+[*][b]Starter ikke spillet?[/b] Åpne [b]Better Saves - Go back to a backup[/b] i Start-menyen.
+[*][b]Er noe galt?[/b] Klikk på [b]Rapporter et problem[/b] i vinduet til Better Saves, og lim inn rapporten i tråden «Report a problem» under Diskusjoner.
+[*][b]Sletter du et lagret spill?[/b] Sikkerhetskopiene beholdes i 30 dager, så du kan fortsatt få det tilbake. Vil du slette dem før, åpner du [b]Better Saves[/b] i hovedmenyen, velger spillet og klikker på [b]Slett nå[/b].
+[*][b]Hvor er sikkerhetskopiene?[/b] I %USERPROFILE%\BetterSaves\backups, som vanlige zip-filer.
+[*][b]Hvordan fjerner jeg det?[/b] Avslutt abonnementet, og avinstaller Better Saves i innstillingene i Windows, under «Installerte apper». Sikkerhetskopiene dine blir liggende.
+[/list]
+
+Dette er en uoffisiell mod med åpen kildekode: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves på GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

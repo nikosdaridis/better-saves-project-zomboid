@@ -1,0 +1,45 @@
+Better Saves - Autosave, Schnellspeichern & Backups [B42]
+
+[h1]Automatische Backups deines Spielstands, Wiederherstellung direkt im Spiel[/h1]
+Better Saves sichert deinen Spielstand jede Minute, während du spielst. Ein beschädigter Spielstand, ein Stromausfall, ein Absturz, eine defekte Mod oder ein Tod kostet dich eine Minute, nicht deinen Überlebenden: Wähle ein Backup, klicke auf einen Button und spiel weiter.
+
+[h2]Einrichtung (einmalig, nur Windows)[/h2]
+[olist]
+[*]Klicke auf [b]Abonnieren[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Lade das Hilfsprogramm von Better Saves herunter[/url]
+Öffne die Datei.
+[*]Aktiviere die Mod unter [b]Mods[/b] und spiel los
+[/olist]
+
+Funktioniert mit Build 42, getestet mit 42.23. Nur Einzelspieler. Die Mod ist auf Deutsch.
+
+[h2]Das bekommst du[/h2]
+[list]
+[*][b]Automatisches Speichern und Sichern[/b] alle 60 Sekunden, ohne Ruckler und ohne Lag. Die neuesten 50 Backups bleiben, dazu eines pro Tag für die letzten 7 Tage. Du bestimmst, wie oft und wie viele.
+[*][b]Ein Spielstand-Manager im Spiel:[/b] Hauptmenü, Pausenmenü und der Bildschirm „Spielstand laden“ zeigen deine Backups, mit Bild, Datum im Spiel und der Angabe, ob dein Charakter am Leben war.
+[*][b]Stromausfall oder beschädigter Spielstand?[/b] Das kann schwarze Löcher in deiner Karte hinterlassen. Kehre zu einem früheren Backup zurück, und deine Basis ist wieder intakt. Wenn deine Tode zählen sollen, nutze Better Saves nur in solchen Fällen.
+[*][b]Nach einem Tod[/b] klickst du auf [b]Zu einem Backup zurückkehren[/b]. Das neueste, in dem dein Charakter lebt, ist schon ausgewählt.
+[*][b]Gebissen?[/b] Die letzten 10 Backups aus der Zeit vor dem Biss bleiben, und nach dem Tod ist das neueste davon schon ausgewählt.
+[*][b]Schnellspeichern:[/b] Klicke auf [b]Jetzt sichern[/b], wann immer du willst.
+[*][b]Nichts geht verloren:[/b] Jedes Backup wird geprüft, und auch der Spielstand, den du ersetzt, bleibt als Backup erhalten.
+[*][b]Spielstände, die du schon hast,[/b] funktionieren auch, und in der Spielwelt ändert sich nichts.
+[/list]
+
+[h2]Gut zu wissen[/h2]
+[list]
+[*][b]Warum ein Hilfsprogramm?[/b] Eine Mod kann keine Dateien kopieren, deshalb macht das ein kleines Programm im Hintergrund.
+[*][b]Geht es ins Internet?[/b] Nur um sich selbst zu aktualisieren, aus den Releases dieses Projekts auf GitHub. Das kannst du in den Einstellungen ausschalten.
+[*][b]Startet es mit Windows?[/b] Ja. Das kannst du in den Einstellungen ausschalten, und im Startmenü kannst du es starten oder beenden. Das Spiel sagt dir Bescheid, wenn das Programm aus ist.
+[*][b]Windows zeigt ein blaues Fenster?[/b] Windows kennt die Datei noch nicht. Klicke auf [b]Weitere Informationen[/b] und dann auf [b]Trotzdem ausführen[/b].
+[*][b]Das Spiel startet nicht?[/b] Öffne [b]Better Saves - Go back to a backup[/b] im Startmenü.
+[*][b]Etwas stimmt nicht?[/b] Klicke im Fenster von Better Saves auf [b]Problem melden[/b] und füge den Bericht unter „Diskussionen“ in das Thema „Report a problem“ ein.
+[*][b]Du löschst einen Spielstand?[/b] Seine Backups bleiben 30 Tage, du kannst ihn also noch zurückholen. Um sie früher zu löschen, öffne [b]Better Saves[/b] im Hauptmenü, wähle den Spielstand und klicke auf [b]Jetzt löschen[/b].
+[*][b]Wo sind die Backups?[/b] In %USERPROFILE%\BetterSaves\backups, als normale Zip-Dateien.
+[*][b]Wie entferne ich es?[/b] Klicke auf „Abbestellen“ und deinstalliere Better Saves dann in den Windows-Einstellungen unter „Installierte Apps“. Deine Backups bleiben.
+[/list]
+
+Dies ist eine inoffizielle Open-Source-Mod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves auf GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Automatické ukládání, rychlé uložení a zálohy [B42]
+
+[h1]Automatické zálohy uložené pozice a jejich obnovení přímo ve hře[/h1]
+Better Saves zálohuje tvoji uloženou pozici každou minutu, zatímco hraješ. Poškozená pozice, výpadek proudu, pád hry, rozbitý mod nebo smrt tě stojí minutu, ne tvého přeživšího: vyber zálohu, klikni na jedno tlačítko a hraj dál.
+
+[h2]Instalace (jednorázová, jen pro Windows)[/h2]
+[olist]
+[*]Klikni na [b]Odebírat[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Stáhni pomocný program Better Saves[/url]
+Otevři soubor.
+[*]Zapni mod v nabídce [b]Mody[/b] a hraj
+[/olist]
+
+Funguje s Build 42, vyzkoušeno na 42.23. Jen pro jednoho hráče. Mod je v češtině.
+
+[h2]Co získáš[/h2]
+[list]
+[*][b]Automatické ukládání a zálohování[/b] každých 60 sekund, bez záseků a bez lagů. Zůstává 50 nejnovějších záloh a k nim jedna denně za posledních 7 dní. Jak často a kolik, to určuješ ty.
+[*][b]Správce uložených pozic ve hře:[/b] hlavní menu, menu pauzy a obrazovka Načíst ukazují tvoje zálohy s obrázkem, datem ve hře a údajem, jestli postava žila.
+[*][b]Výpadek proudu nebo poškozená pozice?[/b] Na mapě mohou zůstat černé díry. Vrať se k dřívější záloze a tvoje základna bude zase celá. Jestli chceš, aby smrt platila, používej Better Saves jen v takových případech.
+[*][b]Po smrti[/b] klikni na [b]Vrátit se k záloze[/b]. Nejnovější záloha, ve které tvoje postava žije, je už vybraná.
+[*][b]Pokousání?[/b] Posledních 10 záloh z doby před pokousáním zůstává a po smrti je nejnovější z nich už vybraná.
+[*][b]Rychlé uložení:[/b] klikni na [b]Zálohovat teď[/b], kdykoli chceš.
+[*][b]Nic se neztratí:[/b] každá záloha se kontroluje a pozice, kterou nahradíš, zůstane taky jako záloha.
+[*][b]Uložené pozice, které už máš,[/b] fungují taky a v herním světě se nic nemění.
+[/list]
+
+[h2]Dobré vědět[/h2]
+[list]
+[*][b]Proč pomocný program?[/b] Mod neumí kopírovat soubory, a tak to dělá malý program na pozadí.
+[*][b]Připojuje se k internetu?[/b] Jen aby se aktualizoval, a to z vydání tohoto projektu na GitHubu. Můžeš to vypnout v možnostech.
+[*][b]Spouští se s Windows?[/b] Ano. Můžeš to vypnout v možnostech a v nabídce Start ho můžeš spustit nebo zastavit. Když je program vypnutý, hra ti to řekne.
+[*][b]Windows ukazuje modré okno?[/b] Windows tento soubor ještě nezná. Klikni na [b]Další informace[/b] a pak na [b]Přesto spustit[/b].
+[*][b]Hra se nespustí?[/b] Otevři [b]Better Saves - Go back to a backup[/b] v nabídce Start.
+[*][b]Něco nefunguje?[/b] Klikni v okně Better Saves na [b]Nahlásit problém[/b] a vlož hlášení v sekci Diskuze do vlákna „Report a problem“.
+[*][b]Smažeš uloženou hru?[/b] Její zálohy zůstanou 30 dní, takže ji ještě můžeš vrátit. Chceš-li je smazat dřív, otevři [b]Better Saves[/b] v hlavním menu, vyber hru a klikni na [b]Smazat teď[/b].
+[*][b]Kde jsou zálohy?[/b] V %USERPROFILE%\BetterSaves\backups jako obyčejné soubory zip.
+[*][b]Jak ho odstraním?[/b] Klikni na „Zrušit odběr“ a pak odinstaluj Better Saves v nastavení Windows v části „Nainstalované aplikace“. Tvoje zálohy zůstanou.
+[/list]
+
+Tohle je neoficiální mod s otevřeným kódem: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves na GitHubu[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

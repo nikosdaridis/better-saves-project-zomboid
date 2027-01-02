@@ -1,0 +1,45 @@
+Better Saves - Salvataggio automatico, salvataggio rapido e backup [B42]
+
+[h1]Backup automatici del tuo salvataggio, da ripristinare direttamente dal gioco[/h1]
+Better Saves fa un backup del tuo salvataggio ogni minuto mentre giochi. Un salvataggio corrotto, un blackout, un crash, una mod difettosa o una morte ti costano un minuto, non il tuo sopravvissuto: scegli un backup, premi un pulsante e continua a giocare.
+
+[h2]Installazione (una volta sola, solo per Windows)[/h2]
+[olist]
+[*]Premi [b]Sottoscrivi[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Scarica il programma di supporto di Better Saves[/url]
+Apri il file.
+[*]Attiva la mod in [b]Elenco mod[/b] e gioca
+[/olist]
+
+Funziona con la Build 42, testata con la 42.23. Solo per giocatore singolo. La mod è in italiano.
+
+[h2]Cosa ottieni[/h2]
+[list]
+[*][b]Salvataggio automatico e backup[/b] ogni 60 secondi, senza blocchi e senza lag. Restano i 50 backup più recenti, più uno al giorno per gli ultimi 7 giorni. Scegli tu ogni quanto e quanti.
+[*][b]Un gestore dei salvataggi nel gioco:[/b] il menu principale, il menu di pausa e la schermata Carica elencano i tuoi backup, con un'immagine, la data nel gioco e lo stato del tuo personaggio, vivo o morto.
+[*][b]Blackout o salvataggio corrotto?[/b] Può lasciare buchi neri nella tua mappa. Torna a un backup precedente e la tua base sarà di nuovo intatta. Se vuoi che le tue morti contino, usa Better Saves solo in questi casi.
+[*][b]Dopo una morte,[/b] premi [b]Torna a un backup[/b]. Il più recente in cui il tuo personaggio è vivo è già selezionato.
+[*][b]Un morso?[/b] Gli ultimi 10 backup precedenti al morso restano, e dopo la morte il più recente di questi è già selezionato.
+[*][b]Salvataggio rapido:[/b] premi [b]Crea un backup ora[/b] quando vuoi.
+[*][b]Niente va perso:[/b] ogni backup viene controllato, e anche il salvataggio che sostituisci viene conservato come backup.
+[*][b]Anche i salvataggi che hai già[/b] funzionano, e nel mondo di gioco non cambia nulla.
+[/list]
+
+[h2]Buono a sapersi[/h2]
+[list]
+[*][b]Perché un programma di supporto?[/b] Una mod non può copiare file, quindi lo fa un piccolo programma in background.
+[*][b]Si collega a Internet?[/b] Solo per aggiornarsi, dalle versioni di questo progetto su GitHub. Puoi disattivare gli aggiornamenti nelle opzioni.
+[*][b]Si avvia con Windows?[/b] Sì. Puoi disattivare l'avvio nelle opzioni, e avviare o fermare il programma dal menu Start. Il gioco ti avvisa quando il programma non è attivo.
+[*][b]Windows mostra una finestra blu?[/b] Windows non conosce ancora questo file. Premi [b]Ulteriori informazioni[/b], poi [b]Esegui comunque[/b].
+[*][b]Il gioco non si avvia?[/b] Apri [b]Better Saves - Go back to a backup[/b] nel menu Start.
+[*][b]Qualcosa non va?[/b] Premi [b]Segnala un problema[/b] nella finestra di Better Saves, poi incolla il rapporto nella discussione “Report a problem” in Discussioni.
+[*][b]Elimini una partita?[/b] I suoi backup restano per 30 giorni, quindi puoi ancora recuperarla. Per eliminarli prima, apri [b]Better Saves[/b] nel menu principale, scegli la partita e premi [b]Elimina ora[/b].
+[*][b]Dove sono i backup?[/b] In %USERPROFILE%\BetterSaves\backups, come semplici file zip.
+[*][b]Come lo rimuovo?[/b] Annulla la sottoscrizione, poi disinstalla Better Saves nelle impostazioni di Windows, in “App installate”. I tuoi backup restano.
+[/list]
+
+Questa è una mod non ufficiale e open source: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves su GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Autoguardado, guardado rápido y copias de seguridad [B42]
+
+[h1]Copias de seguridad automáticas de tu partida, y restauración dentro del juego[/h1]
+Better Saves hace una copia de tu partida cada minuto mientras juegas. Una partida dañada, un corte de luz, un cierre inesperado, un mod roto o una muerte te cuestan un minuto, no tu sobreviviente: elige una copia, haz clic en un botón y sigue jugando.
+
+[h2]Instalación (una sola vez, solo en Windows)[/h2]
+[olist]
+[*]Haz clic en [b]Suscribirse[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Descarga el programa auxiliar de Better Saves[/url]
+Abre el archivo.
+[*]Activa el mod en [b]Mods[/b] y juega
+[/olist]
+
+Funciona con Build 42, probado en la 42.23. Solo para un jugador. El mod está en español, con textos propios para México, Argentina y Chile.
+
+[h2]Qué incluye[/h2]
+[list]
+[*][b]Autoguardado y copia[/b] cada 60 segundos, sin tirones ni lag. Se conservan las 50 copias más recientes, y además una por día de los últimos 7 días. Tú eliges cada cuánto y cuántas.
+[*][b]Un administrador de partidas guardadas dentro del juego:[/b] el menú principal, el menú de pausa y la pantalla Cargar muestran tus copias, con una imagen, la fecha en el juego y si tu personaje estaba vivo.
+[*][b]¿Corte de luz o partida dañada?[/b] Puede dejar huecos negros en tu mapa. Vuelve a una copia anterior y tu base volverá a estar intacta. Si quieres que tus muertes cuenten, usa Better Saves solo en estos casos.
+[*][b]Después de morir,[/b] haz clic en [b]Volver a una copia de seguridad[/b]. Ya está elegida la más reciente en la que tu personaje está vivo.
+[*][b]¿Te mordieron?[/b] Las últimas 10 copias de antes de la mordedura se conservan, y después de morir ya está elegida la más reciente de ellas.
+[*][b]Guardado rápido:[/b] haz clic en [b]Hacer una copia ahora[/b] cuando quieras.
+[*][b]No se pierde nada:[/b] cada copia se revisa, y la partida que reemplazas también se conserva como copia.
+[*][b]Las partidas que ya tienes[/b] también sirven, y nada cambia en el mundo del juego.
+[/list]
+
+[h2]Es bueno saberlo[/h2]
+[list]
+[*][b]¿Por qué un programa auxiliar?[/b] Un mod no puede copiar archivos, así que lo hace un pequeño programa en segundo plano.
+[*][b]¿Se conecta a internet?[/b] Solo para actualizarse, desde las versiones de este proyecto en GitHub. Puedes desactivarlo en las opciones.
+[*][b]¿Se inicia con Windows?[/b] Sí. Puedes desactivarlo en las opciones, e iniciarlo o detenerlo en el menú Inicio. El juego te avisa cuando está apagado.
+[*][b]¿Windows muestra un cuadro azul?[/b] Windows todavía no conoce este archivo. Haz clic en [b]Más información[/b] y luego en [b]Ejecutar de todas formas[/b].
+[*][b]¿El juego no abre?[/b] Abre [b]Better Saves - Go back to a backup[/b] en el menú Inicio.
+[*][b]¿Algo anda mal?[/b] Haz clic en [b]Reportar un problema[/b] en la ventana de Better Saves y pega el reporte en el hilo “Report a problem” de Discusiones.
+[*][b]¿Borras una partida?[/b] Sus copias se conservan 30 días, así que todavía puedes recuperarla. Para borrarlas antes, abre [b]Better Saves[/b] en el menú principal, elige la partida y haz clic en [b]Borrar ahora[/b].
+[*][b]¿Dónde están las copias?[/b] En %USERPROFILE%\BetterSaves\backups, como archivos zip normales.
+[*][b]¿Cómo lo quito?[/b] Cancela la suscripción y desinstala Better Saves en la configuración de Windows, en Aplicaciones. Tus copias se quedan.
+[/list]
+
+Es un mod no oficial y de código abierto: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves en GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Autozapis, szybki zapis i kopie zapasowe [B42]
+
+[h1]Automatyczne kopie zapasowe twojego zapisu i przywracanie ich prosto w grze[/h1]
+Better Saves co minutę robi kopię zapasową twojego zapisu, gdy grasz. Uszkodzony zapis, brak prądu, awaria gry, zepsuty mod albo śmierć kosztują cię minutę, a nie ocalałego: wybierz kopię, kliknij jeden przycisk i graj dalej.
+
+[h2]Instalacja (jednorazowa, tylko Windows)[/h2]
+[olist]
+[*]Kliknij [b]Zasubskrybuj[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Pobierz program pomocniczy Better Saves[/url]
+Otwórz plik.
+[*]Włącz mod w menu [b]Mody[/b] i graj
+[/olist]
+
+Działa z Build 42, przetestowano na 42.23. Tylko dla jednego gracza. Mod jest po polsku.
+
+[h2]Co dostajesz[/h2]
+[list]
+[*][b]Autozapis i kopia[/b] co 60 sekund, bez przycięć i lagów. Zostaje 50 najnowszych kopii i dodatkowo po jednej z każdego z ostatnich 7 dni. Ty decydujesz, jak często i ile.
+[*][b]Menedżer zapisów w grze:[/b] menu główne, menu pauzy i ekran wczytywania pokazują twoje kopie z obrazkiem, datą w grze i informacją, czy postać żyła.
+[*][b]Brak prądu albo uszkodzony zapis?[/b] Na mapie mogą zostać czarne dziury. Wróć do wcześniejszej kopii, a twoja baza znów będzie cała. Jeśli chcesz, żeby śmierć była ostateczna, używaj Better Saves tylko w takich przypadkach.
+[*][b]Po śmierci[/b] kliknij [b]Wróć do kopii zapasowej[/b]. Najnowsza kopia, w której twoja postać żyje, jest już wybrana.
+[*][b]Ugryzienie?[/b] Ostatnie 10 kopii sprzed ugryzienia zostaje, a po śmierci najnowsza z nich jest już wybrana.
+[*][b]Szybki zapis:[/b] kliknij [b]Utwórz kopię teraz[/b], kiedy tylko chcesz.
+[*][b]Nic nie ginie:[/b] każda kopia jest sprawdzana, a zapis, który zastępujesz, też zostaje jako kopia.
+[*][b]Zapisy, które już masz,[/b] też działają, a w świecie gry nic się nie zmienia.
+[/list]
+
+[h2]Warto wiedzieć[/h2]
+[list]
+[*][b]Po co program pomocniczy?[/b] Mod nie może kopiować plików, więc robi to mały program działający w tle.
+[*][b]Czy łączy się z internetem?[/b] Tylko po to, by się zaktualizować, z wydań tego projektu na GitHubie. Możesz to wyłączyć w opcjach.
+[*][b]Czy uruchamia się razem z Windows?[/b] Tak. Możesz to wyłączyć w opcjach, a w menu Start możesz go uruchomić lub zatrzymać. Gra informuje, gdy program jest wyłączony.
+[*][b]Windows pokazuje niebieskie okno?[/b] Windows jeszcze nie zna tego pliku. Kliknij [b]Więcej informacji[/b], a potem [b]Uruchom mimo to[/b].
+[*][b]Gra się nie uruchamia?[/b] Otwórz [b]Better Saves - Go back to a backup[/b] w menu Start.
+[*][b]Coś nie działa?[/b] Kliknij [b]Zgłoś problem[/b] w oknie Better Saves i wklej raport w wątku „Report a problem” w Dyskusjach.
+[*][b]Usuwasz zapisaną grę?[/b] Jej kopie zostają przez 30 dni, więc nadal możesz ją odzyskać. Aby usunąć je wcześniej, otwórz [b]Better Saves[/b] w menu głównym, wybierz grę i kliknij [b]Usuń teraz[/b].
+[*][b]Gdzie są kopie?[/b] W %USERPROFILE%\BetterSaves\backups, jako zwykłe pliki zip.
+[*][b]Jak to usunąć?[/b] Kliknij „Usuń subskrypcję”, a potem odinstaluj Better Saves w ustawieniach Windows, w sekcji „Zainstalowane aplikacje”. Twoje kopie zostaną.
+[/list]
+
+To nieoficjalny mod o otwartym kodzie: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves na GitHubie[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

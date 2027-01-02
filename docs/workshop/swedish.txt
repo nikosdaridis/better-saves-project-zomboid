@@ -1,0 +1,45 @@
+Better Saves - Autosparning, snabbsparning och säkerhetskopior [B42]
+
+[h1]Automatiska säkerhetskopior av din sparfil, och återställning inne i spelet[/h1]
+Better Saves säkerhetskopierar din sparfil varje minut medan du spelar. En skadad sparfil, ett strömavbrott, en krasch, en trasig modd eller ett dödsfall kostar dig en minut, inte din överlevare: välj en kopia, klicka på en knapp och spela vidare.
+
+[h2]Installation (en gång, endast Windows)[/h2]
+[olist]
+[*]Klicka på [b]Abonnera[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Ladda ner hjälpprogrammet till Better Saves[/url]
+Öppna filen.
+[*]Aktivera modden under [b]Mods[/b] och spela
+[/olist]
+
+Fungerar med Build 42, testad på 42.23. Endast för en spelare. Modden är på engelska, eftersom spelet inte finns på svenska.
+
+[h2]Det här får du[/h2]
+[list]
+[*][b]Autosparning och säkerhetskopiering[/b] var 60:e sekund, utan hack och utan lagg. De 50 senaste kopiorna behålls, och dessutom en per dag för de senaste 7 dagarna. Du väljer hur ofta och hur många.
+[*][b]En sparfilshanterare i spelet:[/b] huvudmenyn, pausmenyn och skärmen Load visar dina kopior, med en bild, datumet i spelet och om din karaktär levde.
+[*][b]Strömavbrott eller skadad sparfil?[/b] Det kan lämna svarta hål i din karta. Gå tillbaka till en tidigare kopia, så är din bas hel igen. Vill du att dina dödsfall ska räknas, använder du Better Saves bara i sådana fall.
+[*][b]Efter ett dödsfall[/b] klickar du på [b]Go back to a backup[/b] (gå tillbaka till en säkerhetskopia). Den senaste där din karaktär lever är redan vald.
+[*][b]Biten?[/b] De 10 sista kopiorna från före bettet behålls, och efter dödsfallet är den senaste av dem redan vald.
+[*][b]Snabbsparning:[/b] klicka på [b]Back up now[/b] (säkerhetskopiera nu) när du vill.
+[*][b]Inget går förlorat:[/b] varje kopia kontrolleras, och sparfilen som du ersätter behålls också som en kopia.
+[*][b]Sparfiler som du redan har[/b] fungerar också, och inget i spelvärlden ändras.
+[/list]
+
+[h2]Bra att veta[/h2]
+[list]
+[*][b]Varför ett hjälpprogram?[/b] En modd kan inte kopiera filer, så ett litet program gör det i bakgrunden.
+[*][b]Går det ut på nätet?[/b] Bara för att uppdatera sig självt, från det här projektets versioner på GitHub. Det kan du stänga av i inställningarna.
+[*][b]Startar det med Windows?[/b] Ja. Det kan du stänga av i inställningarna, och du kan starta eller stoppa det i Start-menyn. Spelet säger till när programmet är avstängt.
+[*][b]Visar Windows en blå ruta?[/b] Windows känner inte till filen ännu. Klicka på [b]Mer information[/b] och sedan på [b]Kör ändå[/b].
+[*][b]Startar inte spelet?[/b] Öppna [b]Better Saves - Go back to a backup[/b] i Start-menyn.
+[*][b]Är något fel?[/b] Klicka på [b]Report a problem[/b] (rapportera ett problem) i fönstret Better Saves och klistra in rapporten i tråden ”Report a problem” under Diskussioner.
+[*][b]Tar du bort ett sparat spel?[/b] Dess säkerhetskopior finns kvar i 30 dagar, så du kan fortfarande få tillbaka det. Vill du ta bort dem tidigare öppnar du [b]Better Saves[/b] i huvudmenyn, väljer spelet och klickar på [b]Delete now[/b] (ta bort nu).
+[*][b]Var finns säkerhetskopiorna?[/b] I %USERPROFILE%\BetterSaves\backups, som vanliga zip-filer.
+[*][b]Hur tar jag bort det?[/b] Klicka på ”Sluta abonnera” och avinstallera sedan Better Saves i Windows inställningar, under ”Installerade appar”. Dina säkerhetskopior finns kvar.
+[/list]
+
+Det här är en inofficiell modd med öppen källkod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves på GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

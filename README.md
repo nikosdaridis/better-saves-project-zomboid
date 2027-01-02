@@ -25,7 +25,7 @@ One time, Windows only:
 
 1. Press **Subscribe** on the **[Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3865082558)**,
    and switch the mod on in the game's **Mods** screen.
-2. **[Download the Better Saves helper](https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.1/BetterSavesSetup.msi)**
+2. **[Download the Better Saves helper](https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi)**
    and open the file.
 3. Play. The Better Saves window says **Active**.
 

@@ -1,0 +1,45 @@
+Better Saves - Otomatik kayıt, hızlı kayıt ve yedekleme [B42]
+
+[h1]Kaydınızın otomatik yedekleri, oyunun içinden geri yükleme[/h1]
+Better Saves, siz oynarken kaydınızı her dakika yedekler. Bozuk bir kayıt, bir elektrik kesintisi, bir çökme, hatalı bir mod ya da bir ölüm karakterinize değil, yalnızca bir dakikanıza mal olur: bir yedek seçin, tek bir düğmeye basın ve oynamaya devam edin.
+
+[h2]Kurulum (bir kez, yalnızca Windows)[/h2]
+[olist]
+[*][b]Abone Ol[/b] düğmesine basın
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Better Saves yardımcı programını indirin[/url]
+Dosyayı açın.
+[*]Modu [b]Modlar[/b] bölümünde etkinleştirin ve oynayın
+[/olist]
+
+Build 42 ile çalışır, 42.23 sürümünde denendi. Yalnızca tek oyunculu. Mod Türkçedir.
+
+[h2]Neler sunuyor[/h2]
+[list]
+[*][b]Otomatik kayıt ve yedek:[/b] her 60 saniyede bir, donma ve gecikme olmadan. En yeni 50 yedek saklanır, ayrıca son 7 günün her biri için bir yedek kalır. Ne sıklıkta ve kaç tane olacağını siz seçersiniz.
+[*][b]Oyunun içinde bir kayıt yöneticisi:[/b] ana menü, duraklatma menüsü ve Yükle ekranı yedeklerinizi bir resimle, oyundaki tarihle ve karakterinizin hayatta olup olmadığıyla birlikte gösterir.
+[*][b]Elektrik mi kesildi, kayıt mı bozuldu?[/b] Haritanızda siyah boşluklar kalabilir. Daha önceki bir yedeğe dönün, üssünüz yeniden eksiksiz olur. Ölümleriniz geçerli olsun istiyorsanız Better Saves'i yalnızca böyle durumlarda kullanın.
+[*][b]Öldükten sonra:[/b] [b]Bir yedeğe dön[/b] düğmesine basın. Karakterinizin hayatta olduğu en yeni yedek zaten seçilidir.
+[*][b]Isırıldınız mı?[/b] Isırıktan önceki son 10 yedek saklanır ve ölümden sonra bunların en yenisi zaten seçilidir.
+[*][b]Hızlı kayıt:[/b] istediğiniz zaman [b]Şimdi yedekle[/b] düğmesine basın.
+[*][b]Hiçbir şey kaybolmaz:[/b] her yedek denetlenir, değiştirdiğiniz kayıt da yedek olarak saklanır.
+[*][b]Zaten var olan kayıtlarınız[/b] da çalışır ve oyun dünyasında hiçbir şey değişmez.
+[/list]
+
+[h2]Bilmekte yarar var[/h2]
+[list]
+[*][b]Neden bir yardımcı program?[/b] Bir mod dosya kopyalayamaz, bu yüzden bunu arka planda küçük bir program yapar.
+[*][b]İnternete bağlanıyor mu?[/b] Yalnızca kendini güncellemek için, bu projenin GitHub'daki sürümlerinden. Bunu ayarlardan kapatabilirsiniz.
+[*][b]Windows ile birlikte mi başlıyor?[/b] Evet. Bunu ayarlardan kapatabilir, programı Başlat menüsünden başlatabilir veya durdurabilirsiniz. Program kapalı olduğunda oyun size bildirir.
+[*][b]Windows mavi bir pencere mi gösteriyor?[/b] Windows bu dosyayı henüz tanımıyor. Önce [b]Ek bilgi[/b], sonra [b]Yine de çalıştır[/b] seçeneğine tıklayın.
+[*][b]Oyun başlamıyor mu?[/b] Başlat menüsünde [b]Better Saves - Go back to a backup[/b] öğesini açın.
+[*][b]Bir sorun mu var?[/b] Better Saves penceresinde [b]Sorun bildir[/b] düğmesine basın, sonra raporu Tartışmalar bölümündeki “Report a problem” konusuna yapıştırın.
+[*][b]Kayıtlı bir oyunu mu sildiniz?[/b] Yedekleri 30 gün daha saklanır, yani oyunu hâlâ geri getirebilirsiniz. Yedekleri daha önce silmek için ana menüde [b]Better Saves[/b] penceresini açın, oyunu seçin ve [b]Şimdi sil[/b] düğmesine basın.
+[*][b]Yedekler nerede?[/b] %USERPROFILE%\BetterSaves\backups klasöründe, sıradan zip dosyaları olarak.
+[*][b]Nasıl kaldırırım?[/b] Abonelikten çıkın, sonra Windows ayarlarındaki “Yüklü uygulamalar” bölümünden Better Saves'i kaldırın. Yedekleriniz kalır.
+[/list]
+
+Bu, resmî olmayan, açık kaynaklı bir moddur: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]GitHub'da Better Saves[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

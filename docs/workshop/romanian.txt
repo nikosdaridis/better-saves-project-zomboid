@@ -1,0 +1,45 @@
+Better Saves - Salvare automată, salvare rapidă și copii de rezervă [B42]
+
+[h1]Copii de rezervă automate ale salvării tale, restaurate chiar din joc[/h1]
+Better Saves face o copie de rezervă a salvării tale în fiecare minut în timp ce joci. O salvare coruptă, o pană de curent, o închidere neașteptată, un mod defect sau o moarte te costă un minut, nu supraviețuitorul: alege o copie, apasă pe un buton și joacă mai departe.
+
+[h2]Instalare (o singură dată, doar pe Windows)[/h2]
+[olist]
+[*]Apasă pe [b]Abonează-te[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Descarcă programul auxiliar Better Saves[/url]
+Deschide fișierul.
+[*]Activează modul în [b]Moduri[/b] și joacă
+[/olist]
+
+Funcționează cu Build 42, testat pe 42.23. Doar pentru un singur jucător. Modul este în limba română.
+
+[h2]Ce primești[/h2]
+[list]
+[*][b]Salvare automată și copie de rezervă[/b] la fiecare 60 de secunde, fără blocaje și fără lag. Se păstrează cele mai noi 50 de copii, plus câte una pe zi din ultimele 7 zile. Tu alegi cât de des și câte.
+[*][b]Un manager de salvări în joc:[/b] meniul principal, meniul de pauză și ecranul Încarcă îți arată copiile, cu o imagine, data din joc și dacă personajul tău era în viață.
+[*][b]Pană de curent sau salvare coruptă?[/b] Poate lăsa găuri negre pe hartă. Întoarce-te la o copie mai veche, iar baza ta va fi din nou intactă. Dacă vrei ca morțile tale să conteze, folosește Better Saves doar în astfel de cazuri.
+[*][b]După o moarte,[/b] apasă pe [b]Întoarce-te la o copie de rezervă[/b]. Cea mai nouă copie în care personajul tău este în viață este deja aleasă.
+[*][b]Mușcat?[/b] Ultimele 10 copii de dinainte de mușcătură rămân, iar după moarte cea mai nouă dintre ele este deja aleasă.
+[*][b]Salvare rapidă:[/b] apasă pe [b]Fă o copie acum[/b] oricând vrei.
+[*][b]Nimic nu se pierde:[/b] fiecare copie este verificată, iar salvarea pe care o înlocuiești se păstrează și ea ca o copie de rezervă.
+[*][b]Salvările pe care le ai deja[/b] funcționează și ele, iar în lumea jocului nu se schimbă nimic.
+[/list]
+
+[h2]Bine de știut[/h2]
+[list]
+[*][b]De ce un program auxiliar?[/b] Un mod nu poate copia fișiere, așa că face asta un mic program în fundal.
+[*][b]Se conectează la internet?[/b] Doar ca să se actualizeze, din versiunile acestui proiect de pe GitHub. Poți dezactiva asta în opțiuni.
+[*][b]Pornește odată cu Windows?[/b] Da. Poți dezactiva asta în opțiuni, iar din meniul Start poți porni sau opri programul. Jocul îți spune când programul este oprit.
+[*][b]Windows arată o fereastră albastră?[/b] Windows nu cunoaște încă acest fișier. Alege să vezi [b]mai multe informații[/b], apoi să [b]rulezi fișierul oricum[/b].
+[*][b]Jocul nu pornește?[/b] Deschide [b]Better Saves - Go back to a backup[/b] din meniul Start.
+[*][b]Ceva nu merge?[/b] Apasă pe [b]Raportează o problemă[/b] în fereastra Better Saves, apoi lipește raportul în discuția „Report a problem” din secțiunea Discuții.
+[*][b]Ștergi un joc salvat?[/b] Copiile lui rămân 30 de zile, așa că îl poți încă recupera. Ca să le ștergi mai devreme, deschide [b]Better Saves[/b] în meniul principal, alege jocul și apasă pe [b]Șterge acum[/b].
+[*][b]Unde sunt copiile?[/b] În %USERPROFILE%\BetterSaves\backups, ca fișiere zip obișnuite.
+[*][b]Cum îl elimin?[/b] Dezabonează-te, apoi dezinstalează Better Saves din setările Windows, de la „Aplicații instalate”. Copiile tale rămân.
+[/list]
+
+Acesta este un mod neoficial, cu sursă deschisă: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves pe GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

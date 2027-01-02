@@ -1,0 +1,45 @@
+Better Saves - Autogem, hurtiggem og backup [B42]
+
+[h1]Automatiske backups af dit gemte spil, og gendannelse inde i spillet[/h1]
+Better Saves laver backup af dit gemte spil hvert minut, mens du spiller. Et ødelagt gemt spil, et strømsvigt, et nedbrud, en defekt mod eller et dødsfald koster dig et minut, ikke din overlevende: Vælg en backup, klik på én knap, og spil videre.
+
+[h2]Installation (én gang, kun Windows)[/h2]
+[olist]
+[*]Klik på [b]Abonner[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Hent hjælpeprogrammet til Better Saves[/url]
+Åbn filen.
+[*]Slå modden til under [b]Mods[/b], og spil
+[/olist]
+
+Virker med Build 42, testet på 42.23. Kun til singleplayer. Modden er på dansk.
+
+[h2]Det får du[/h2]
+[list]
+[*][b]Autogem og backup[/b] hvert 60. sekund, uden hakken og uden lag. De nyeste 50 backups beholdes, plus én om dagen for de sidste 7 dage. Du bestemmer, hvor ofte og hvor mange.
+[*][b]En oversigt over gemte spil inde i spillet:[/b] Hovedmenuen, pausemenuen og skærmen Indlæs viser dine backups med et billede, datoen i spillet, og om din karakter var i live.
+[*][b]Strømsvigt eller ødelagt gemt spil?[/b] Det kan efterlade sorte huller i dit kort. Gå tilbage til en tidligere backup, og din base er hel igen. Hvis dine dødsfald skal tælle, så brug kun Better Saves i den slags tilfælde.
+[*][b]Efter et dødsfald[/b] klikker du på [b]Gå tilbage til en backup[/b]. Den nyeste, hvor din karakter er i live, er allerede valgt.
+[*][b]Bidt?[/b] De sidste 10 backups fra før biddet beholdes, og efter dødsfaldet er den nyeste af dem allerede valgt.
+[*][b]Hurtiggem:[/b] Klik på [b]Lav backup nu[/b], når du vil.
+[*][b]Intet går tabt:[/b] Hver backup kontrolleres, og det gemte spil, du erstatter, beholdes også som en backup.
+[*][b]Gemte spil, du allerede har,[/b] virker også, og intet i spilverdenen ændrer sig.
+[/list]
+
+[h2]Godt at vide[/h2]
+[list]
+[*][b]Hvorfor et hjælpeprogram?[/b] En mod kan ikke kopiere filer, så det gør et lille program i baggrunden.
+[*][b]Går det på nettet?[/b] Kun for at opdatere sig selv fra dette projekts udgivelser på GitHub. Det kan du slå fra i indstillingerne.
+[*][b]Starter det med Windows?[/b] Ja. Det kan du slå fra i indstillingerne, og du kan starte eller stoppe det i menuen Start. Spillet siger til, når hjælpeprogrammet er slukket.
+[*][b]Viser Windows et blåt vindue?[/b] Windows kender ikke filen endnu. Klik på [b]Flere oplysninger[/b] og derefter på [b]Kør alligevel[/b].
+[*][b]Starter spillet ikke?[/b] Åbn [b]Better Saves - Go back to a backup[/b] i menuen Start.
+[*][b]Er der noget galt?[/b] Klik på [b]Rapporter et problem[/b] i vinduet Better Saves, og indsæt rapporten i tråden ”Report a problem” under Diskussioner.
+[*][b]Sletter du et gemt spil?[/b] Dets backups beholdes i 30 dage, så du stadig kan få det tilbage. Vil du slette dem før, så åbn [b]Better Saves[/b] i hovedmenuen, vælg spillet, og klik på [b]Slet nu[/b].
+[*][b]Hvor ligger mine backups?[/b] I %USERPROFILE%\BetterSaves\backups som almindelige zip-filer.
+[*][b]Hvordan fjerner jeg det?[/b] Klik på ”Opsig abonnement”, og afinstaller så Better Saves i indstillingerne i Windows under ”Installerede apps”. Dine backups beholdes.
+[/list]
+
+Dette er en uofficiel open source-mod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves på GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

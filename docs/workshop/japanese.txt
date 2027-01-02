@@ -1,0 +1,45 @@
+Better Saves - オートセーブ、クイックセーブ、自動バックアップ [B42]
+
+[h1]セーブデータを自動でバックアップし、ゲーム内で復元[/h1]
+Better Saves はプレイ中、セーブデータを毎分バックアップします。セーブデータの破損、停電、クラッシュ、MODの不具合、キャラクターの死亡で失うのは1分だけです。生存者を失うことはありません。バックアップを選び、ボタンを1つ押せば、続きをプレイできます。
+
+[h2]セットアップ（最初の1回だけ、Windows 専用）[/h2]
+[olist]
+[*]「[b]サブスクライブする[/b]」を押す
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Better Saves の補助プログラムをダウンロードする[/url]
+ダウンロードしたファイルを開く。
+[*]「[b]MOD[/b]」でこのMODを有効にして、プレイする
+[/olist]
+
+Build 42 に対応し、42.23 で動作を確認しています。シングルプレイ専用です。このMODは日本語に対応しています。
+
+[h2]できること[/h2]
+[list]
+[*][b]オートセーブとバックアップ[/b]を60秒ごとに行います。固まることも重くなることもありません。最新の50件に加えて、直近7日間は1日1件ずつ残ります。間隔と件数は自由に変えられます。
+[*][b]ゲーム内でセーブデータを管理：[/b]メインメニュー、ポーズメニュー、「ロード」画面にバックアップの一覧が表示されます。画像、ゲーム内の日付、キャラクターが生きていたかどうかも確認できます。
+[*][b]停電やセーブデータの破損？[/b]マップに黒い穴があくことがあります。その前のバックアップに戻れば、拠点は元どおりです。キャラクターの死を取り消したくない場合は、このようなときだけ Better Saves を使ってください。
+[*][b]死亡したら：[/b]「[b]バックアップに戻る[/b]」を押します。キャラクターが生きている最新のバックアップがすでに選ばれています。
+[*][b]咬まれた？[/b]咬まれる前の最後の10件は残ります。死亡後は、その中で最新のものがすでに選ばれています。
+[*][b]クイックセーブ：[/b]いつでも「[b]今すぐバックアップ[/b]」を押せます。
+[*][b]何も失われません：[/b]すべてのバックアップを検査し、置き換えるセーブデータもバックアップとして残します。
+[*][b]すでにあるセーブデータ[/b]にも使えます。ゲームの世界は何も変わりません。
+[/list]
+
+[h2]知っておきたいこと[/h2]
+[list]
+[*][b]なぜ補助プログラムが必要？[/b]MODはファイルをコピーできないため、小さなプログラムがバックグラウンドで行います。
+[*][b]インターネットに接続する？[/b]このプロジェクトの GitHub のリリースから自身を更新するときだけです。オプションでオフにできます。
+[*][b]Windows と同時に起動する？[/b]はい。オプションでオフにできます。スタート メニューから起動や停止もできます。停止しているときは、ゲームがお知らせします。
+[*][b]Windows で青いウィンドウが出た？[/b]Windows がまだ認識していないファイルだからです。「[b]詳細情報[/b]」を押してから、「[b]実行[/b]」を押してください。
+[*][b]ゲームが起動しない？[/b]スタート メニューで [b]Better Saves - Go back to a backup[/b] を開いてください。
+[*][b]何かおかしい？[/b]Better Saves のウィンドウで「[b]問題を報告[/b]」を押し、掲示板のスレッド「Report a problem」にレポートを貼り付けてください。
+[*][b]セーブデータを削除した？[/b]バックアップは30日間残るので、まだ取り戻せます。バックアップを早く削除するには、メインメニューで [b]Better Saves[/b] を開き、そのゲームを選んで「[b]今すぐ削除[/b]」を押してください。
+[*][b]バックアップの場所は？[/b]%USERPROFILE%\BetterSaves\backups に、通常の zip ファイルとして保存されます。
+[*][b]削除するには？[/b]サブスクライブを解除してから、Windows の設定の「インストール済みアプリ」で Better Saves をアンインストールしてください。バックアップは残ります。
+[/list]
+
+これは非公式のオープンソースMODです：[url=https://github.com/nikosdaridis/better-saves-project-zomboid]GitHub の Better Saves[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Sauvegarde auto, sauvegarde rapide et copies de secours [B42]
+
+[h1]Copies de secours automatiques et restauration depuis le jeu[/h1]
+Better Saves fait une copie de secours de votre sauvegarde chaque minute pendant que vous jouez. Une sauvegarde corrompue, une coupure de courant, un plantage, un mod défectueux ou une mort vous coûte une minute, pas votre survivant : choisissez une copie, cliquez sur un bouton et continuez à jouer.
+
+[h2]Installation (une seule fois, Windows uniquement)[/h2]
+[olist]
+[*]Cliquez sur [b]S'abonner[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Téléchargez le programme auxiliaire de Better Saves[/url]
+Ouvrez le fichier.
+[*]Activez le mod dans [b]Mods[/b] et jouez
+[/olist]
+
+Fonctionne avec le Build 42, testé avec la version 42.23. Solo uniquement. Le mod est en français.
+
+[h2]Ce que vous obtenez[/h2]
+[list]
+[*][b]Sauvegarde automatique et copie[/b] toutes les 60 secondes, sans blocage ni lag. Les 50 copies les plus récentes sont conservées, plus une par jour pour les 7 derniers jours. Vous choisissez la fréquence et le nombre.
+[*][b]Un gestionnaire de sauvegardes dans le jeu :[/b] le menu principal, le menu de pause et l'écran « Charger » affichent vos copies, avec une image, la date dans le jeu et l'état de votre personnage, vivant ou mort.
+[*][b]Coupure de courant ou sauvegarde corrompue ?[/b] Cela peut laisser des trous noirs dans votre carte. Revenez à une copie antérieure, et votre base est de nouveau intacte. Si vous voulez que vos morts comptent, n'utilisez Better Saves que dans ces cas-là.
+[*][b]Après une mort,[/b] cliquez sur [b]Revenir à une copie de secours[/b]. La plus récente où votre personnage est en vie est déjà sélectionnée.
+[*][b]Mordu ?[/b] Les 10 dernières copies d'avant la morsure sont conservées, et après la mort, la plus récente d'entre elles est déjà sélectionnée.
+[*][b]Sauvegarde rapide :[/b] cliquez sur [b]Créer une copie maintenant[/b] quand vous voulez.
+[*][b]Rien ne se perd :[/b] chaque copie est vérifiée, et la sauvegarde que vous remplacez est aussi conservée comme copie de secours.
+[*][b]Les sauvegardes que vous avez déjà[/b] fonctionnent aussi, et rien ne change dans le monde du jeu.
+[/list]
+
+[h2]Bon à savoir[/h2]
+[list]
+[*][b]Pourquoi un programme auxiliaire ?[/b] Un mod ne peut pas copier de fichiers, alors un petit programme s'en charge en arrière-plan.
+[*][b]Se connecte-t-il à Internet ?[/b] Uniquement pour se mettre à jour, depuis les versions de ce projet sur GitHub. Vous pouvez désactiver cela dans les options.
+[*][b]Se lance-t-il avec Windows ?[/b] Oui. Vous pouvez désactiver cela dans les options, et lancer ou arrêter le programme depuis le menu Démarrer. Le jeu vous prévient quand le programme est arrêté.
+[*][b]Windows affiche une fenêtre bleue ?[/b] Windows ne connaît pas encore ce fichier. Cliquez sur [b]Informations complémentaires[/b], puis sur [b]Exécuter quand même[/b].
+[*][b]Le jeu ne se lance pas ?[/b] Ouvrez [b]Better Saves - Go back to a backup[/b] dans le menu Démarrer.
+[*][b]Quelque chose ne va pas ?[/b] Cliquez sur [b]Signaler un problème[/b] dans la fenêtre de Better Saves, puis collez le rapport dans le sujet « Report a problem » des Discussions.
+[*][b]Vous supprimez une partie ?[/b] Ses copies sont conservées pendant 30 jours, vous pouvez donc encore la récupérer. Pour les supprimer plus tôt, ouvrez [b]Better Saves[/b] dans le menu principal, choisissez la partie et cliquez sur [b]Supprimer maintenant[/b].
+[*][b]Où sont les copies ?[/b] Dans %USERPROFILE%\BetterSaves\backups, sous forme de simples fichiers zip.
+[*][b]Comment le désinstaller ?[/b] Cliquez sur « Se désabonner », puis désinstallez Better Saves dans les paramètres de Windows, sous « Applications installées ». Vos copies restent.
+[/list]
+
+Ceci est un mod non officiel et open source : [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves sur GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

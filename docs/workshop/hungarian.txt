@@ -1,0 +1,45 @@
+Better Saves - Automatikus mentés, gyorsmentés és biztonsági másolat [B42]
+
+[h1]Automatikus biztonsági másolatok a mentésedről, visszaállítás a játékon belül[/h1]
+A Better Saves játék közben percenként biztonsági másolatot készít a mentésedről. Egy sérült mentés, egy áramszünet, egy összeomlás, egy hibás mod vagy egy halál csak egy percedbe kerül, nem a túlélődbe: válassz egy másolatot, kattints egy gombra, és játssz tovább.
+
+[h2]Telepítés (egyszeri, csak Windows)[/h2]
+[olist]
+[*]Kattints a [b]Feliratkozás[/b] gombra
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Töltsd le a Better Saves segédprogramját[/url]
+Nyisd meg a fájlt.
+[*]Kapcsold be a modot a [b]Modok[/b] menüben, és játssz
+[/olist]
+
+A Build 42-vel működik, a 42.23-as verzión tesztelve. Csak egyjátékos módhoz. A mod magyar nyelvű.
+
+[h2]Amit kapsz[/h2]
+[list]
+[*][b]Automatikus mentés és másolat[/b] 60 másodpercenként, akadás és lag nélkül. A legújabb 50 másolat megmarad, és az utolsó 7 napból naponta még egy. Te döntöd el, milyen gyakran és mennyi.
+[*][b]Mentéskezelő a játékban:[/b] a főmenü, a szünetmenü és a Betöltés képernyő mutatja a másolataidat, képpel, a játékbeli dátummal és azzal, hogy élt-e a karaktered.
+[*][b]Áramszünet vagy sérült mentés?[/b] Fekete lyukakat hagyhat a térképeden. Térj vissza egy korábbi másolathoz, és a bázisod újra ép. Ha azt szeretnéd, hogy a halálaid számítsanak, csak ilyen esetekben használd a Better Savest.
+[*][b]Halál után[/b] kattints a [b]Vissza egy biztonsági másolathoz[/b] gombra. A legújabb másolat, amelyben a karaktered él, már ki van választva.
+[*][b]Megharaptak?[/b] A harapás előtti utolsó 10 másolat megmarad, és a halál után közülük a legújabb már ki van választva.
+[*][b]Gyorsmentés:[/b] kattints a [b]Másolat készítése most[/b] gombra, amikor csak szeretnéd.
+[*][b]Semmi sem vész el:[/b] minden másolatot ellenőriz, és a lecserélt mentésed is megmarad másolatként.
+[*][b]A már meglévő mentéseid[/b] is működnek, és a játék világában semmi sem változik.
+[/list]
+
+[h2]Jó tudni[/h2]
+[list]
+[*][b]Miért kell segédprogram?[/b] Egy mod nem tud fájlokat másolni, ezért ezt egy kis program végzi a háttérben.
+[*][b]Csatlakozik az internethez?[/b] Csak azért, hogy frissítse magát a projekt GitHub-kiadásaiból. Ezt a beállításokban kikapcsolhatod.
+[*][b]Elindul a Windowszal?[/b] Igen. Ezt a beállításokban kikapcsolhatod, a Start menüben pedig elindíthatod vagy leállíthatod a programot. A játék szól, ha a program ki van kapcsolva.
+[*][b]A Windows egy kék ablakot mutat?[/b] A Windows még nem ismeri a fájlt. Kattints a [b]További információ[/b], majd a [b]Futtatás mindenképpen[/b] lehetőségre.
+[*][b]Nem indul el a játék?[/b] Nyisd meg a [b]Better Saves - Go back to a backup[/b] elemet a Start menüben.
+[*][b]Valami nem működik?[/b] Kattints a [b]Probléma jelentése[/b] gombra a Better Saves ablakában, és illeszd be a jelentést a „Report a problem” témába a Témák között.
+[*][b]Törölsz egy mentett játékot?[/b] A másolatai még 30 napig megmaradnak, így visszahozhatod. Ha előbb törölnéd őket, nyisd meg a [b]Better Saves[/b] ablakát a főmenüben, válaszd ki a játékot, és kattints a [b]Törlés most[/b] gombra.
+[*][b]Hol vannak a másolatok?[/b] Itt: %USERPROFILE%\BetterSaves\backups, egyszerű zip-fájlokként.
+[*][b]Hogyan távolíthatom el?[/b] Iratkozz le, majd távolítsd el a Better Savest a Windows Gépházban, a „Telepített alkalmazások” között. A másolataid megmaradnak.
+[/list]
+
+Ez egy nem hivatalos, nyílt forráskódú mod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves a GitHubon[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

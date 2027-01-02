@@ -1,0 +1,45 @@
+Better Saves - Automaattitallennus, pikatallennus ja varmuuskopiot [B42]
+
+[h1]Automaattiset varmuuskopiot tallennuksestasi ja palautus suoraan pelissä[/h1]
+Better Saves varmuuskopioi tallennuksesi joka minuutti, kun pelaat. Vioittunut tallennus, sähkökatko, kaatuminen, rikkinäinen modi tai kuolema maksaa sinulle vain minuutin, ei selviytyjääsi: valitse varmuuskopio, paina yhtä painiketta ja jatka pelaamista.
+
+[h2]Asennus (kerran, vain Windows)[/h2]
+[olist]
+[*]Valitse [b]Tilaa[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Lataa Better Savesin apuohjelma[/url]
+Avaa tiedosto.
+[*]Ota modi käyttöön kohdassa [b]Modit[/b] ja pelaa
+[/olist]
+
+Toimii Build 42:ssa, testattu versiolla 42.23. Vain yksinpeliin. Modi on suomeksi.
+
+[h2]Mitä saat[/h2]
+[list]
+[*][b]Automaattitallennus ja varmuuskopio[/b] 60 sekunnin välein, ilman nykimistä ja viivettä. 50 uusinta varmuuskopiota säilyy ja lisäksi yksi päivää kohden viimeisten 7 päivän ajalta. Sinä päätät, kuinka usein ja kuinka monta.
+[*][b]Tallennusten hallinta pelissä:[/b] päävalikko, taukovalikko ja Lataa-näyttö luettelevat varmuuskopiosi ja näyttävät kuvan, pelin päivämäärän ja sen, oliko hahmosi elossa.
+[*][b]Sähkökatko tai vioittunut tallennus?[/b] Se voi jättää karttaasi mustia aukkoja. Palaa aiempaan varmuuskopioon, niin tukikohtasi on taas ehjä. Jos haluat, että kuolemasi ovat lopullisia, käytä Better Savesia vain tällaisissa tapauksissa.
+[*][b]Kuoleman jälkeen[/b] valitse [b]Palaa varmuuskopioon[/b]. Uusin varmuuskopio, jossa hahmosi on elossa, on jo valittuna.
+[*][b]Purtiinko sinua?[/b] Viimeiset 10 varmuuskopiota ajalta ennen puremaa säilyvät, ja kuoleman jälkeen uusin niistä on jo valittuna.
+[*][b]Pikatallennus:[/b] valitse [b]Varmuuskopioi nyt[/b], milloin haluat.
+[*][b]Mitään ei katoa:[/b] jokainen varmuuskopio tarkistetaan, ja myös korvaamasi tallennus säilyy varmuuskopiona.
+[*][b]Tallennukset, jotka sinulla jo on,[/b] toimivat myös, eikä mikään pelimaailmassa muutu.
+[/list]
+
+[h2]Hyvä tietää[/h2]
+[list]
+[*][b]Miksi apuohjelma?[/b] Modi ei voi kopioida tiedostoja, joten pieni ohjelma tekee sen taustalla.
+[*][b]Käyttääkö se verkkoa?[/b] Vain päivittääkseen itsensä tämän projektin GitHub-julkaisuista. Voit poistaa tämän käytöstä asetuksista.
+[*][b]Käynnistyykö se Windowsin mukana?[/b] Kyllä. Voit poistaa tämän käytöstä asetuksista ja käynnistää tai pysäyttää ohjelman aloitusvalikosta. Peli kertoo, kun ohjelma on pois päältä.
+[*][b]Näyttääkö Windows sinisen ikkunan?[/b] Windows ei vielä tunne tiedostoa. Valitse [b]Lisätietoja[/b] ja sitten [b]Suorita joka tapauksessa[/b].
+[*][b]Eikö peli käynnisty?[/b] Avaa [b]Better Saves - Go back to a backup[/b] aloitusvalikosta.
+[*][b]Onko jokin vialla?[/b] Valitse [b]Ilmoita ongelmasta[/b] Better Savesin ikkunassa ja liitä raportti Keskustelut-osion ketjuun ”Report a problem”.
+[*][b]Poistatko tallennetun pelin?[/b] Sen varmuuskopiot säilyvät 30 päivää, joten voit vielä palauttaa sen. Jos haluat poistaa ne aiemmin, avaa [b]Better Saves[/b] päävalikosta, valitse peli ja sitten [b]Poista nyt[/b].
+[*][b]Missä varmuuskopiot ovat?[/b] Kansiossa %USERPROFILE%\BetterSaves\backups tavallisina zip-tiedostoina.
+[*][b]Miten poistan sen?[/b] Peruuta tilaus ja poista sitten Better Saves Windowsin asetusten sovellusluettelosta. Varmuuskopiosi säilyvät.
+[/list]
+
+Tämä on epävirallinen avoimen lähdekoodin modi: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves GitHubissa[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

@@ -1,0 +1,45 @@
+Better Saves - Automatisch opslaan, snel opslaan en back-ups [B42]
+
+[h1]Automatische back-ups van je save, en terugzetten in het spel zelf[/h1]
+Better Saves maakt elke minuut een back-up van je save terwijl je speelt. Een beschadigde save, een stroomstoring, een crash, een kapotte mod of de dood kost je een minuut, niet je overlevende: kies een back-up, klik op één knop en speel verder.
+
+[h2]Installatie (eenmalig, alleen Windows)[/h2]
+[olist]
+[*]Klik op [b]Abonneren[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Download het hulpprogramma van Better Saves[/url]
+Open het bestand.
+[*]Zet de mod aan bij [b]Modificaties[/b] en speel
+[/olist]
+
+Werkt met Build 42, getest met 42.23. Alleen singleplayer. De mod is in het Nederlands.
+
+[h2]Wat je krijgt[/h2]
+[list]
+[*][b]Automatisch opslaan en back-up[/b] elke 60 seconden, zonder haperingen en zonder lag. De nieuwste 50 back-ups blijven bewaard, plus één per dag voor de laatste 7 dagen. Jij kiest hoe vaak en hoeveel.
+[*][b]Een savebeheerder in het spel:[/b] het hoofdmenu, het pauzemenu en het scherm Laden tonen je back-ups, met een afbeelding, de datum in het spel en of je personage nog leefde.
+[*][b]Stroomstoring of beschadigde save?[/b] Die kan zwarte gaten in je kaart achterlaten. Ga terug naar een eerdere back-up en je basis is weer heel. Wil je dat doodgaan echt telt, gebruik Better Saves dan alleen in zulke gevallen.
+[*][b]Na je dood[/b] klik je op [b]Terug naar een back-up[/b]. De nieuwste waarin je personage leeft, is al gekozen.
+[*][b]Gebeten?[/b] De laatste 10 back-ups van vóór de beet blijven bewaard, en na je dood is de nieuwste daarvan al gekozen.
+[*][b]Snel opslaan:[/b] klik op [b]Nu een back-up maken[/b] wanneer je maar wilt.
+[*][b]Er gaat niets verloren:[/b] elke back-up wordt gecontroleerd, en ook de save die je vervangt, blijft bewaard als back-up.
+[*][b]Saves die je al hebt,[/b] werken ook, en in de spelwereld verandert niets.
+[/list]
+
+[h2]Goed om te weten[/h2]
+[list]
+[*][b]Waarom een hulpprogramma?[/b] Een mod kan geen bestanden kopiëren, dus doet een klein programma dat op de achtergrond.
+[*][b]Gaat het online?[/b] Alleen om zichzelf bij te werken, met de releases van dit project op GitHub. Dat kun je uitzetten in de opties.
+[*][b]Start het met Windows?[/b] Ja. Dat kun je uitzetten in de opties, en in het startmenu kun je het starten of stoppen. Het spel laat het je weten als het hulpprogramma uitstaat.
+[*][b]Toont Windows een blauw venster?[/b] Windows kent het bestand nog niet. Klik op [b]Meer informatie[/b] en dan op [b]Toch uitvoeren[/b].
+[*][b]Start het spel niet?[/b] Open [b]Better Saves - Go back to a backup[/b] in het startmenu.
+[*][b]Is er iets mis?[/b] Klik op [b]Probleem melden[/b] in het venster van Better Saves en plak het verslag in de discussie “Report a problem” bij Discussies.
+[*][b]Verwijder je een save?[/b] De back-ups blijven 30 dagen bewaard, dus je kunt de save nog terughalen. Wil je ze eerder verwijderen, open dan [b]Better Saves[/b] in het hoofdmenu, kies de save en klik op [b]Nu verwijderen[/b].
+[*][b]Waar staan de back-ups?[/b] In %USERPROFILE%\BetterSaves\backups, als gewone zipbestanden.
+[*][b]Hoe verwijder ik het?[/b] Klik op “Uitschrijven” en verwijder Better Saves daarna in de instellingen van Windows, bij “Geïnstalleerde apps”. Je back-ups blijven.
+[/list]
+
+Dit is een onofficiële opensourcemod: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves op GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

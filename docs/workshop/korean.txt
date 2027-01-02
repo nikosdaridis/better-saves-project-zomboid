@@ -1,0 +1,45 @@
+Better Saves - 자동 저장, 빠른 저장, 백업 [B42]
+
+[h1]저장된 게임을 자동으로 백업하고 게임 안에서 복원[/h1]
+Better Saves는 플레이하는 동안 1분마다 저장된 게임을 백업합니다. 저장된 게임의 손상, 정전, 충돌, 고장 난 모드, 캐릭터의 죽음으로 잃는 것은 1분뿐이고, 생존자를 잃지는 않습니다. 백업을 고르고 버튼 하나만 누르면 계속 플레이할 수 있습니다.
+
+[h2]설치 (한 번만, Windows 전용)[/h2]
+[olist]
+[*][b]구독[/b]을 누릅니다
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Better Saves 도우미를 다운로드합니다[/url]
+받은 파일을 엽니다.
+[*][b]모드[/b]에서 이 모드를 켜고 플레이합니다
+[/olist]
+
+빌드 42에서 작동하며, 42.23에서 확인했습니다. 싱글플레이 전용입니다. 이 모드는 한국어를 지원합니다.
+
+[h2]주요 기능[/h2]
+[list]
+[*][b]자동 저장과 백업[/b]을 60초마다 합니다. 멈춤도 렉도 없습니다. 최신 백업 50개를 보관하고, 최근 7일은 하루에 하나씩 더 보관합니다. 간격과 개수는 직접 정할 수 있습니다.
+[*][b]게임 내 저장 관리:[/b] 주 메뉴, 일시 정지 메뉴, 불러오기 화면에 백업 목록이 나옵니다. 이미지와 게임 속 날짜, 캐릭터가 살아 있었는지도 볼 수 있습니다.
+[*][b]정전이 되었거나 저장된 게임이 손상되었나요?[/b] 지도에 검은 구멍이 생길 수 있습니다. 그 전의 백업으로 돌아가면 기지가 다시 온전해집니다. 죽음을 되돌리고 싶지 않다면 이럴 때만 Better Saves를 사용하세요.
+[*][b]캐릭터가 죽으면:[/b] [b]백업으로 돌아가기[/b]를 누르세요. 캐릭터가 살아 있는 최신 백업이 이미 선택되어 있습니다.
+[*][b]물렸나요?[/b] 물리기 전의 마지막 백업 10개가 남아 있고, 죽은 뒤에는 그중 최신 백업이 이미 선택되어 있습니다.
+[*][b]빠른 저장:[/b] 원할 때 언제든지 [b]지금 백업[/b]을 누르세요.
+[*][b]아무것도 사라지지 않습니다:[/b] 모든 백업을 검사하고, 바꾸기 전의 저장된 게임도 백업으로 보관합니다.
+[*][b]이미 플레이하던 게임[/b]에도 사용할 수 있고, 게임 세계는 아무것도 바뀌지 않습니다.
+[/list]
+
+[h2]알아 두면 좋은 점[/h2]
+[list]
+[*][b]도우미가 왜 필요한가요?[/b] 모드는 파일을 복사할 수 없어서 작은 프로그램이 백그라운드에서 대신합니다.
+[*][b]인터넷에 연결하나요?[/b] 이 프로젝트의 GitHub 릴리스에서 스스로 업데이트할 때만 연결합니다. 설정에서 끌 수 있습니다.
+[*][b]Windows와 함께 시작하나요?[/b] 네. 설정에서 끌 수 있고, 시작 메뉴에서 시작하거나 중지할 수 있습니다. 꺼져 있으면 게임이 알려 줍니다.
+[*][b]Windows에 파란 창이 뜨나요?[/b] Windows가 처음 보는 파일이라서 그렇습니다. [b]추가 정보[/b]를 누른 다음 [b]실행[/b]을 누르세요.
+[*][b]게임이 시작되지 않나요?[/b] 시작 메뉴에서 [b]Better Saves - Go back to a backup[/b]을 여세요.
+[*][b]문제가 있나요?[/b] Better Saves 창에서 [b]문제 신고[/b]를 누른 다음, 토론의 “Report a problem” 글에 보고서를 붙여 넣으세요.
+[*][b]저장된 게임을 삭제했나요?[/b] 백업은 30일 동안 남아 있어서 아직 되찾을 수 있습니다. 더 빨리 삭제하려면 주 메뉴에서 [b]Better Saves[/b]를 열고 게임을 선택한 다음 [b]지금 삭제[/b]를 누르세요.
+[*][b]백업은 어디에 있나요?[/b] %USERPROFILE%\BetterSaves\backups 폴더에 일반 zip 파일로 있습니다.
+[*][b]어떻게 제거하나요?[/b] 구독을 취소한 다음 Windows 설정의 “설치된 앱”에서 Better Saves를 제거하세요. 백업은 그대로 남습니다.
+[/list]
+
+비공식 오픈 소스 모드입니다: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]GitHub의 Better Saves[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

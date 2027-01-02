@@ -1,0 +1,45 @@
+Better Saves - Tự động lưu, lưu nhanh và sao lưu [B42]
+
+[h1]Tự động sao lưu bản lưu của bạn và khôi phục ngay trong game[/h1]
+Better Saves sao lưu bản lưu của bạn mỗi phút trong khi bạn chơi. Bản lưu bị hỏng, mất điện, game bị văng, mod bị lỗi hay một cái chết chỉ khiến bạn mất một phút, chứ không phải người sống sót của bạn: chọn một bản sao lưu, nhấn một nút và chơi tiếp.
+
+[h2]Cài đặt (một lần, chỉ dành cho Windows)[/h2]
+[olist]
+[*]Nhấn [b]Đăng ký[/b]
+[*][url=https://github.com/nikosdaridis/better-saves-project-zomboid/releases/download/v1.0.5/BetterSavesSetup.msi]Tải chương trình hỗ trợ của Better Saves[/url]
+Mở tệp vừa tải.
+[*]Bật mod trong [b]Mods[/b] rồi chơi
+[/olist]
+
+Chạy với Build 42, đã thử trên 42.23. Chỉ dành cho chơi đơn. Mod dùng tiếng Anh vì game không có tiếng Việt.
+
+[h2]Những gì bạn nhận được[/h2]
+[list]
+[*][b]Tự động lưu và sao lưu[/b] mỗi 60 giây, không khựng, không lag. 50 bản sao lưu mới nhất được giữ lại, thêm mỗi ngày một bản trong 7 ngày gần nhất. Bạn tự chọn tần suất và số lượng.
+[*][b]Trình quản lý bản lưu trong game:[/b] menu chính, menu tạm dừng và màn hình Load liệt kê các bản sao lưu của bạn, kèm hình ảnh, ngày trong game và cho biết nhân vật còn sống hay không.
+[*][b]Mất điện hay bản lưu bị hỏng?[/b] Bản đồ của bạn có thể có những mảng đen. Hãy quay lại một bản sao lưu trước đó và căn cứ của bạn sẽ nguyên vẹn trở lại. Nếu bạn không muốn đảo ngược cái chết, hãy chỉ dùng Better Saves trong những trường hợp như vậy.
+[*][b]Sau khi chết,[/b] nhấn [b]Go back to a backup[/b] (quay lại một bản sao lưu). Bản mới nhất mà nhân vật còn sống đã được chọn sẵn.
+[*][b]Bị cắn?[/b] 10 bản sao lưu cuối cùng trước khi bị cắn được giữ lại, và sau khi chết, bản mới nhất trong số đó đã được chọn sẵn.
+[*][b]Lưu nhanh:[/b] nhấn [b]Back up now[/b] (sao lưu ngay) bất cứ khi nào bạn muốn.
+[*][b]Không mất gì cả:[/b] mọi bản sao lưu đều được kiểm tra, và bản lưu bị thay thế cũng được giữ lại làm bản sao lưu.
+[*][b]Các bản lưu bạn đã có[/b] cũng dùng được, và không có gì trong thế giới game thay đổi.
+[/list]
+
+[h2]Những điều nên biết[/h2]
+[list]
+[*][b]Vì sao cần chương trình hỗ trợ?[/b] Mod không thể sao chép tệp, nên một chương trình nhỏ làm việc đó ở chế độ nền.
+[*][b]Nó có kết nối mạng không?[/b] Chỉ để tự cập nhật từ các bản phát hành của dự án này trên GitHub. Bạn có thể tắt điều đó trong phần tùy chọn.
+[*][b]Nó có khởi động cùng Windows không?[/b] Có. Bạn có thể tắt điều đó trong phần tùy chọn, và khởi động hoặc dừng nó trong menu Bắt đầu. Game sẽ báo cho bạn khi chương trình đang tắt.
+[*][b]Windows hiện một hộp màu xanh dương?[/b] Windows chưa nhận diện được tệp này. Hãy chọn [b]xem thêm thông tin[/b], rồi chọn [b]vẫn chạy[/b].
+[*][b]Game không khởi động?[/b] Mở [b]Better Saves - Go back to a backup[/b] trong menu Bắt đầu.
+[*][b]Có gì đó không ổn?[/b] Nhấn [b]Report a problem[/b] (báo cáo sự cố) trong cửa sổ Better Saves, rồi dán báo cáo vào chủ đề “Report a problem” trong phần Thảo luận.
+[*][b]Bạn xóa một bản lưu?[/b] Các bản sao lưu của nó vẫn còn trong 30 ngày, nên bạn vẫn có thể lấy lại. Để xóa chúng sớm hơn, hãy mở [b]Better Saves[/b] trong menu chính, chọn bản lưu đó và nhấn [b]Delete now[/b] (xóa ngay).
+[*][b]Các bản sao lưu nằm ở đâu?[/b] Trong %USERPROFILE%\BetterSaves\backups, dưới dạng tệp zip thông thường.
+[*][b]Làm sao để gỡ bỏ?[/b] Hủy đăng ký, rồi gỡ cài đặt Better Saves trong phần cài đặt của Windows, ở mục “Ứng dụng đã cài đặt”. Các bản sao lưu của bạn vẫn còn.
+[/list]
+
+Đây là một mod không chính thức, mã nguồn mở: [url=https://github.com/nikosdaridis/better-saves-project-zomboid]Better Saves trên GitHub[/url]
+
+Thanks to The Indie Stone for creating [url=https://projectzomboid.com/]Project Zomboid[/url], which made this possible. This is an unofficial fan production for non-commercial purposes made under the [url=https://projectzomboid.com/blog/support/terms-conditions/]Indie Stone Terms[/url].
+
+[img]https://raw.githubusercontent.com/nikosdaridis/better-saves-project-zomboid/main/assets/rate-and-favorite.gif[/img]

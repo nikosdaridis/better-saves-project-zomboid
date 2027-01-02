@@ -419,10 +419,16 @@ function ISModalRichText:new(x, y, width, height, text, isYesNo, target, onClick
     return dialog
 end
 
--- The game closes the dialog before it says which button it was.
-function ISModalRichText:answer(buttonName)
+-- The game ends the pause here, even while its pause menu is open.
+function ISModalRichText:destroy()
     self:setVisible(false)
     self:removeFromUIManager()
+    setGameSpeed(1)
+end
+
+-- The game closes the dialog before it says which button it was.
+function ISModalRichText:answer(buttonName)
+    self:destroy()
     self.onclick(self.target, { internal = buttonName })
 end
 

@@ -74,6 +74,7 @@ internal sealed class ModScriptHost
     private const int GAME_DAY_FROM_ZERO = 11;
     private const int GAME_HOUR = 14;
     private const int GAME_MINUTES = 5;
+    private const int PAUSED_GAME_SPEED = 0;
 
     // A game day lasts one real hour, the game's default.
     private const double WORLD_AGE_HOURS_AT_START = 2_982.2;
@@ -149,6 +150,7 @@ internal sealed class ModScriptHost
     private readonly GameTranslation? _translation;
 
     private long _worldClockUnixMilliseconds;
+    private bool _isPausedByMenu;
 
     public ModScriptHost(
         string luaDirectoryPath,
@@ -254,7 +256,16 @@ internal sealed class ModScriptHost
 
     public bool IsPausedByKey { get; set; }
 
-    public bool IsPauseMenuOpen { get; set; }
+    // Opening the menu pauses the game, and a script can end that pause while the menu stays open.
+    public bool IsPauseMenuOpen
+    {
+        get;
+        set
+        {
+            field = value;
+            _isPausedByMenu = value;
+        }
+    }
 
     public bool IsWorldMapOpen { get; set; }
 
@@ -327,7 +338,7 @@ internal sealed class ModScriptHost
     public bool HasOptionsSection => _optionsScreen is not null && CallOptionsScreen("hasSection", DynValue.NewString(MOD_OPTIONS_SECTION_ID)).Boolean;
 
     // The world map pauses the game too, as the pause key and the pause menu do.
-    public bool IsPaused => IsPausedByKey || IsPauseMenuOpen || IsWorldMapOpen;
+    public bool IsPaused => IsPausedByKey || _isPausedByMenu || IsWorldMapOpen;
 
     public void StartGame()
     {
@@ -659,7 +670,16 @@ internal sealed class ModScriptHost
         Table renderer = CreateRenderer();
         globals.Set("getRenderer", DynValue.NewCallback((_, _) => DynValue.NewTable(renderer)));
 
-        globals.Set("setGameSpeed", DynValue.NewCallback((_, _) => DynValue.Nil));
+        globals.Set("setGameSpeed", DynValue.NewCallback((_, arguments) =>
+        {
+            if (arguments[0].Number > PAUSED_GAME_SPEED)
+            {
+                IsPausedByKey = false;
+                _isPausedByMenu = false;
+            }
+
+            return DynValue.Nil;
+        }));
         globals.Set("pauseSoundAndMusic", DynValue.NewCallback((_, _) => DynValue.Nil));
         globals.Set("setShowPausedMessage", DynValue.NewCallback((_, _) => DynValue.Nil));
         globals.Set("MainScreen", DynValue.NewTable(_mainScreen));

@@ -1102,6 +1102,11 @@ function BetterSavesWindow:confirm(text, onYes)
     local dialogY = math.floor((screenHeight - dialogHeight) / 2)
     local dialog = ISModalRichText:new(dialogX, dialogY, dialogWidth, dialogHeight, text, true, self, BetterSavesWindow.onConfirmationAnswered)
     dialog.onYes = onYes
+    -- The game's own version also ends the pause, even while the pause menu is open.
+    dialog.destroy = function()
+        dialog:setVisible(false)
+        dialog:removeFromUIManager()
+    end
     dialog:initialise()
     dialog:addToUIManager()
     dialog:setAlwaysOnTop(true)

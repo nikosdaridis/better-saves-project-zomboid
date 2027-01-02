@@ -312,6 +312,7 @@ public sealed class ModWindowTests : IDisposable
     public void AnsweringNoLeavesEverythingAsItIs()
     {
         StartGameWithBackups();
+        _mod.IsPauseMenuOpen = true;
         ClickMenuScreenButton();
         DrawFrame();
 
@@ -322,7 +323,30 @@ public sealed class ModWindowTests : IDisposable
         Assert.Null(_channel.TryReadCommand());
         Assert.Null(ReadConfirmationText());
         Assert.True(IsWindowButtonUsable(RESTORE_BUTTON));
+        Assert.True(_mod.IsPaused);
         Assert.Equal(0, _mod.ExitToMenuCallCount);
+    }
+
+    [Fact]
+    public void AGoBackFromThePauseMenuKeepsTheGamePausedUntilItLeavesForTheMainMenu()
+    {
+        StartGameWithBackups();
+        _mod.IsPauseMenuOpen = true;
+        ClickMenuScreenButton();
+        DrawFrame();
+        ClickWindowButton(RESTORE_BUTTON);
+        AnswerConfirmation(YES);
+        long commandId = _channel.TryReadCommand()?.CommandId ?? 0;
+        Announce(commandId: commandId, commandState: ModCommandState.Working);
+        AdvanceAndTick();
+
+        Assert.True(_mod.IsPaused);
+
+        Announce(commandId: commandId, commandState: ModCommandState.Ready);
+        AdvanceAndTick();
+
+        Assert.Equal(1, _mod.ExitToMenuCallCount);
+        Assert.False(_mod.IsPaused);
     }
 
     [Fact]
